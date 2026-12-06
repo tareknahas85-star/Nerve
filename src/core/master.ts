@@ -1,0 +1,441 @@
+import { hostOf } from './hosts'
+import OpenAI from 'openai'
+import { APPROVED_LOCAL_MASTERS, MASTER_MODELS } from './config'
+import { listCustomModels, getCustomModel, clientForCustomModel, CUSTOM_PREFIX } from './custom-models'
+import { getPrefs } from './prefs'
+import { getApiKey } from '../store/secure-store'
+import { apinexClient, apinexModelId, hasApinexKey, isApinexModel } from './apinex'
+import { skillCatalog } from '../skills/loader'
+import { emitProgress, currentSignal } from './progress'
+import { cliModelAlias, cliModelName, isCliModel, runClaudeCliEx } from './cli-models'
+import { subscriptionEnginesEnabled } from './feature-flags'
+import { modelBlockReason, noteModelFailure, noteRateLimit, noteModelOk, blockNote } from './model-health'
+import { isLocalBaseURL } from './local-guard'
+import { routeNativeAppSkill, ensureNativeAppSkill } from './native-app-route'
+import { getSkillsDir } from './paths'
+
+const LOCAL_BASE = 'http://127.0.0.1:11434'
+export type Analysis = {
+  complexity: 'simple' | 'medium' | 'complex'
+  type: 'chat' | 'code' | 'research' | 'file_task'
+  need_skill: 'none' | 'delegate-coding' | 'delegate-research' | 'delegate-file'
+  need_tools: boolean
+  reason: string
+  skill?: string // optional imported skill picked by the maestro
+  source?: string // which maestro answered: local | openrouter | fallback
+  masterModel?: string
+  masterError?: string // why the master the user picked did not answer (shown in the stats)
+  allowWeaker?: boolean // set only when the user approved continuing with a lighter model after a strong-model refusal
+}
+
+
+export const SYSTEM_PROMPT =
+  'You are a request classifier. Analyze the user request and return ONLY valid JSON without markdown. ' +
+  'Format: {"complexity":"simple|medium|complex","type":"chat|code|research|file_task","need_skill":"none|delegate-coding|delegate-research|delegate-file","need_tools":true/false,"reason":"short reason"} ' +
+  'Rules: simple=general chat/translation/summary, medium=simple code/explanation, complex=full project/file operations/multi-step. ' +
+  'If request mentions code/programming/bug/fix/write function -> need_skill=delegate-coding and need_tools=true. ' +
+  'If research/search -> delegate-research. ' +
+  'Set need_tools=true also when the user asks for live/system data (CPU, memory, disk, processes), reading files, searching the web, or using an external service or connected app. Also set need_tools=true when the user asks to operate/control the computer: open or close a program, click, type, take a screenshot, run a system command, or manage files on the PC.'
+
+const COMPLEXITIES: Analysis['complexity'][] = ['simple', 'medium', 'complex']
+const TYPES: Analysis['type'][] = ['chat', 'code', 'research', 'file_task']
+// need_skill values map to folders in src/skills/delegate-skills:
+// delegate-coding -> coding/, delegate-research -> research/, delegate-file -> file/ (not created yet)
+const SKILLS: Analysis['need_skill'][] = [
+  'none',
+  'delegate-coding',
+  'delegate-research',
+  'delegate-file'
+]
+
+function fallbackAnalysis(): Analysis {
+  return {
+    complexity: 'simple',
+    type: 'chat',
+    need_skill: 'none',
+    need_tools: true,
+    reason: 'fallback',
+    source: 'fallback'
+  }
+}
+
+let client: OpenAI | null = null
+let clientKey: string | undefined
+
+// Created lazily, and re-created if the key changes (e.g. saved from the Settings screen).
+function getClient(): OpenAI {
+  const apiKey = process.env.OPENROUTER_API_KEY
+  if (!client || clientKey !== apiKey + hostOf('openrouter')) {
+    client = new OpenAI({
+      baseURL: hostOf('openrouter'),
+      apiKey,
+      timeout: 25000, // fail fast so the next maestro model gets a turn
+      maxRetries: 0
+    })
+    clientKey = apiKey + hostOf('openrouter')
+  }
+  return client
+}
+
+export function parseAnalysis(text: string, skillNames: string[] = []): Analysis | null {
+  const match = text.match(/\{.*\}/s)
+  if (!match) return null
+
+  let raw: Record<string, unknown>
+  try {
+    raw = JSON.parse(match[0])
+  } catch {
+    return null
+  }
+
+  if (
+    !COMPLEXITIES.includes(raw.complexity as Analysis['complexity']) ||
+    !TYPES.includes(raw.type as Analysis['type']) ||
+    !SKILLS.includes(raw.need_skill as Analysis['need_skill']) ||
+    typeof raw.need_tools !== 'boolean'
+  ) {
+    return null
+  }
+
+  return {
+    complexity: raw.complexity as Analysis['complexity'],
+    type: raw.type as Analysis['type'],
+    need_skill: raw.need_skill as Analysis['need_skill'],
+    need_tools: raw.need_tools,
+    reason: typeof raw.reason === 'string' ? raw.reason : '',
+    skill: typeof raw.skill === 'string' && skillNames.includes(raw.skill) ? raw.skill : undefined
+  }
+}
+
+
+const CODEISH =
+  /\b(sql|select|function|code|bug|script|python|javascript|typescript|powershell|regex|query|api|docker|kubernetes|terraform|yaml|debug|refactor|compile)\b|كود|دالة|سكربت|سكريبت|استعلام|برمجة/i
+const TOOLISH =
+  /\b(cpu|ram|memory|disk|process|processes|file|files|folder|directory|search|web|url|github|gcloud|kubectl|terraform|database|table|tables|email|gmail|drive|calendar|canva|outlook|onedrive|onenote|design|miro|notion|box|deepgram|assemblyai|browser-use|filesystem|jira|confluence|gcloud|kubernetes|k8s|terraform|cluster|pod|pods|image|images|picture|draw|hfspace|colab|composio|huggingface)\b|صورة|صور|ارسم|رسم|ولّد|كولاب|كومبوزيو|ميرو|نوشن|جيرا|كلاستر|بورد|خريطة ذهنية|كانفا|تصميم|اوتلوك|ون درايف|مايكروسوفت|ملف|مجلد|ايميل|إيميل|بريد|تقويم|كلندر|موعد|مواعيد|اجتماع|مهام|مهمة|ملاحظ|درايف|جهات الاتصال|مستند|عرض تقديمي|ابحث|بحث|معالج|رام|قرص|جدول|قاعدة بيانات|افتح|شغّل|شغل|اضغط|كبس|اكتب لي على|لقطة شاشة|سكرين|الشاشة|نافذة|برنامج|جهازي|الكمبيوتر|open|click|screenshot|notepad|calc/i
+
+// The small local maestro is lenient-parsed and corrected with a few deterministic rules,
+// because a 1.7B model often mislabels the type or puts a skill name in the wrong field.
+function parseLocal(text: string, skillNames: string[], input: string, boost?: string): Analysis | null {
+  const m = text.match(/\{.*\}/s)
+  if (!m) return null
+  let raw: Record<string, unknown>
+  try {
+    raw = JSON.parse(m[0])
+  } catch {
+    return null
+  }
+  let skill = typeof raw.skill === 'string' ? raw.skill : undefined
+  if (typeof raw.need_skill === 'string' && skillNames.includes(raw.need_skill)) skill = raw.need_skill
+  if (!skill || !skillNames.includes(skill)) skill = boost && skillNames.includes(boost) ? boost : undefined
+  const code = CODEISH.test(input)
+  const rawType = TYPES.includes(raw.type as Analysis['type']) ? (raw.type as Analysis['type']) : 'chat'
+  const type: Analysis['type'] = code && rawType === 'chat' ? 'code' : rawType
+  let complexity = COMPLEXITIES.includes(raw.complexity as Analysis['complexity'])
+    ? (raw.complexity as Analysis['complexity'])
+    : 'simple'
+  if (code && complexity === 'simple' && input.length > 40) complexity = 'medium'
+  const delegated = ['delegate-coding', 'delegate-research', 'delegate-file'].includes(String(raw.need_skill))
+  const need_skill: Analysis['need_skill'] = code
+    ? 'delegate-coding'
+    : delegated
+      ? (raw.need_skill as Analysis['need_skill'])
+      : 'none'
+  return {
+    complexity,
+    type,
+    need_skill,
+    need_tools: code || TOOLISH.test(input),
+    reason: typeof raw.reason === 'string' ? raw.reason : '',
+    skill
+  }
+}
+
+export async function warmLocalMaster(): Promise<void> {
+  const installed = await installedLocalModels()
+  const pick = APPROVED_LOCAL_MASTERS.find((m) => installed.includes(m))
+  if (!pick) return
+  try {
+    await fetch(LOCAL_BASE + '/api/generate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: pick, prompt: '', keep_alive: '5m' }),
+      signal: AbortSignal.timeout(90000)
+    })
+  } catch {
+    /* ollama busy */
+  }
+}
+
+// Primary cloud master: used whenever its key is in the app.
+const PRIMARY_MASTER = 'gemini-4-hydrogen'
+// Failures are kept in the app-wide health record (model-health.json, survives restarts): 429 cools down, 402/401/no credit blocks for a while.
+const coolingDown = (id: string): boolean => modelBlockReason(id) !== null
+function noteFailure(id: string, error: unknown): void {
+  noteModelFailure(id, error instanceof Error ? error.message : String(error))
+  noteRateLimit(id, error)
+}
+const utcDay = (): string => new Date().toISOString().slice(0, 10)
+
+// Strongest other Gemini chat model on the same Google key (picked once per day).
+let googleCache: { day: string; id: string | null } | null = null
+const NOT_CHAT = /embedding|image|tts|live|audio|aqa|veo|imagen|learnlm|computer|robotics/i
+function pickStrongestGoogle(ids: string[]): string | null {
+  const scored = ids
+    .map((raw) => raw.replace(/^models\//, ''))
+    .filter((id) => /^gemini-/.test(id) && !NOT_CHAT.test(id) && id !== PRIMARY_MASTER)
+    .map((id) => {
+      const v = parseFloat(id.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? '0')
+      const tier = /pro/.test(id) ? 2 : /flash/.test(id) && !/lite/.test(id) ? 1 : 0
+      const preview = /preview|exp/.test(id) ? -0.5 : 0
+      return { id, s: v * 10 + tier * 3 + preview }
+    })
+    .sort((a, b) => b.s - a.s)
+  return scored[0]?.id ?? null
+}
+// الماستر المختار من القائمة: موديل مخصص، أو موديل OpenRouter (المفتاح نفسه)، أو موديل apinex.
+export function masterClientFor(chosen: string): { client: OpenAI; modelId: string } | null {
+  if (isCliModel(chosen)) return null // subscription engines run through the signed-in CLI, not an API client
+  if (chosen.startsWith(CUSTOM_PREFIX)) {
+    const m = getCustomModel(chosen.slice(CUSTOM_PREFIX.length))
+    return m && !isLocalBaseURL(m.baseURL) ? clientForCustomModel(m) : null // a local model is never the master
+  }
+  if (isApinexModel(chosen)) return hasApinexKey() ? { client: apinexClient(), modelId: apinexModelId(chosen) } : null
+  const key = getApiKey('OPENROUTER_API_KEY').trim()
+  if (!key) return null
+  return { client: new OpenAI({ baseURL: hostOf('openrouter'), apiKey: key, timeout: 90000, maxRetries: 0 }), modelId: chosen }
+}
+
+// Master through the signed-in Claude account (official `claude` CLI, no API key). Only reachable while subscription engines are enabled.
+export async function askViaCli(chosen: string, system: string, userInput: string, names: string[], timeoutMs = 60000): Promise<Analysis | null> {
+  const r = await runClaudeCliEx(userInput, currentSignal(), cliModelAlias(chosen), timeoutMs, undefined, system)
+  return parseAnalysis(r.text, names)
+}
+
+async function googleFallbackModel(client: OpenAI): Promise<string | null> {
+  const day = utcDay()
+  if (googleCache?.day === day) return googleCache.id
+  try {
+    const ids: string[] = []
+    for await (const m of client.models.list()) ids.push(m.id)
+    const id = pickStrongestGoogle(ids)
+    googleCache = { day, id }
+    return id
+  } catch (error) {
+    console.warn('[Master] could not list Google models:', error)
+    return null
+  }
+}
+
+// Free OpenRouter models that support tools, refreshed once per day from the public catalog.
+let openRouterCache: { day: string; ids: string[] } | null = null
+async function openRouterFreeTools(): Promise<string[]> {
+  const day = utcDay()
+  if (openRouterCache?.day === day) return openRouterCache.ids
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(10000) })
+    const j = (await r.json()) as { data?: { id: string; context_length?: number; supported_parameters?: string[] }[] }
+    const ids = (j.data ?? [])
+      .filter((m) => m.id.endsWith(':free') && (m.supported_parameters ?? []).includes('tools'))
+      .sort((a, b) => (b.context_length ?? 0) - (a.context_length ?? 0))
+      .slice(0, 8)
+      .map((m) => m.id)
+    if (ids.length) {
+      openRouterCache = { day, ids }
+      return ids
+    }
+  } catch (error) {
+    console.warn('[Master] could not load free OpenRouter models:', error)
+  }
+  return MASTER_MODELS
+}
+
+async function installedLocalModels(): Promise<string[]> {
+  try {
+    const r = await fetch(LOCAL_BASE + '/api/tags', { signal: AbortSignal.timeout(1500) })
+    const j = (await r.json()) as { models?: { name: string }[] }
+    return (j.models ?? []).map((m) => m.name)
+  } catch {
+    return []
+  }
+}
+
+async function tryLocalMaster(userInput: string, system: string, names: string[]): Promise<Analysis | null> {
+  const installed = await installedLocalModels()
+  const pick = APPROVED_LOCAL_MASTERS.find((m) => installed.includes(m))
+  if (!pick) return null
+  try {
+    emitProgress('الماستر المحلي: ' + pick)
+    const cs = currentSignal()
+    const r = await fetch(LOCAL_BASE + '/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.any([AbortSignal.timeout(60000), ...(cs ? [cs] : [])]),
+      body: JSON.stringify({
+        model: pick,
+        stream: false,
+        think: false,
+        format: 'json',
+        keep_alive: '5m',
+        options: { temperature: 0, num_predict: 1000 },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: userInput }
+        ]
+      })
+    })
+    const j = (await r.json()) as { message?: { content?: string } }
+    const parsed = parseLocal(j.message?.content ?? '', names, userInput, undefined)
+    if (parsed) return { ...parsed, source: 'local', masterModel: pick }
+    console.warn('[Master] local master unparseable:', pick)
+  } catch (error) {
+    console.warn('[Master] local master failed:', pick, error)
+  }
+  return null
+}
+
+async function askCloud(client: OpenAI, modelId: string, system: string, userInput: string, names: string[]): Promise<Analysis | null> {
+  const completion = await client.chat.completions.create(
+    {
+      model: modelId,
+      temperature: 0.1,
+      max_tokens: 1000,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: userInput }
+      ]
+    },
+    { signal: currentSignal(), timeout: 25000, maxRetries: 0 }
+  )
+  return parseAnalysis(completion.choices[0]?.message?.content ?? '', names)
+}
+
+export async function analyzeRequest(userInput: string, localOnly = false): Promise<Analysis> {
+  ensureNativeAppSkill(getSkillsDir())
+  const a = await analyzeRequestRaw(userInput, localOnly)
+  let names: string[] = []
+  try {
+    names = (await skillCatalog()).map((c) => c.name)
+  } catch {
+    names = []
+  }
+  return routeNativeAppSkill(userInput, a, names)
+}
+
+async function analyzeRequestRaw(userInput: string, localOnly = false): Promise<Analysis> {
+  let catalog: { name: string; description: string }[] = []
+  try {
+    catalog = await skillCatalog()
+  } catch {
+    catalog = []
+  }
+  const names = catalog.map((c) => c.name)
+  emitProgress('الماستر يحلل الطلب…')
+  const system = catalog.length
+    ? SYSTEM_PROMPT +
+      ' Add an optional field "skill": the EXACT name of ONE skill from AVAILABLE_SKILLS only if it clearly fits the request, otherwise omit it or use null. ' +
+      'AVAILABLE_SKILLS:\n' +
+      catalog.map((c) => `- ${c.name}: ${c.description}`).join('\n')
+    : SYSTEM_PROMPT
+
+  if (localOnly) {
+    // Confidential project: the request text never goes to a cloud maestro.
+    const local = await tryLocalMaster(userInput, system, names)
+    if (local) return { ...local, complexity: 'complex' }
+    emitProgress('مشروع سري: ما في ماستر محلي قوي، وضع احتياطي')
+    return { ...fallbackAnalysis(), complexity: 'complex' }
+  }
+
+  // 1) Primary: gemini-4-hydrogen with the app's Google key.
+  const chosen = getPrefs().masterModel
+  // 5.21.41: the default maestro is the personal-account variant only. The API-key twin used to answer every request (paid); now it is never picked on its own.
+  const primary = listCustomModels().find((m) => m.model.includes(PRIMARY_MASTER) && m.auth === 'google')
+  const chosenClient = chosen ? masterClientFor(chosen) : null
+  const defaultClient = primary ? clientForCustomModel(primary) : null
+  let masterError = ''
+  // The model the user picked goes first; if it fails, the default (gemini-4-hydrogen) is tried before anything else, and the reason is kept.
+  const firstTries = [chosenClient, defaultClient].filter((c, i, arr): c is NonNullable<typeof c> => !!c && arr.findIndex((x) => x?.modelId === c.modelId) === i)
+  if (chosen && isCliModel(chosen)) {
+    if (!subscriptionEnginesEnabled()) {
+      masterError ||= cliModelName(chosen) + ': محركات الاشتراك مقفلة بهالنسخة'
+    } else if (coolingDown(chosen)) {
+      masterError ||= cliModelName(chosen) + ': ' + blockNote(chosen)
+    } else {
+      try {
+        emitProgress('الماستر: ' + cliModelName(chosen))
+        const a = await askViaCli(chosen, system, userInput, names)
+        if (a) {
+          noteModelOk(chosen)
+          return { ...a, source: 'cli', masterModel: cliModelName(chosen) }
+        }
+        masterError ||= cliModelName(chosen) + ': رد غير مفهوم'
+      } catch (error) {
+        noteFailure(chosen, error)
+        masterError ||= cliModelName(chosen) + ': ' + String((error as Error)?.message ?? error).slice(0, 140)
+        emitProgress('الماستر ' + cliModelName(chosen) + ' ما اشتغل، بنجرّب التالي')
+      }
+    }
+  }
+  for (const c of firstTries) {
+    if (coolingDown(c.modelId)) {
+      masterError ||= c.modelId + ': ' + blockNote(c.modelId)
+      continue
+    }
+    try {
+      emitProgress('الماستر: ' + c.modelId)
+      const a = await askCloud(c.client, c.modelId, system, userInput, names)
+      if (a) {
+        noteModelOk(c.modelId)
+        return { ...a, source: 'hydrogen', masterModel: c.modelId, ...(masterError ? { masterError } : {}) }
+      }
+      masterError ||= c.modelId + ': رد غير مفهوم'
+      console.warn('[Master] unparseable answer from', c.modelId)
+    } catch (error) {
+      noteFailure(c.modelId, error)
+      const why = error as { status?: number; message?: string } | null
+      masterError ||= c.modelId + ': ' + (why?.status ? why.status + ' ' : '') + String(why?.message ?? error).slice(0, 140)
+      console.warn('[Master] primary failed, switching:', error)
+      emitProgress('الماستر ' + c.modelId + ' ما اشتغل، بنجرّب التالي')
+    }
+  }
+
+  // 2) Strongest other Gemini model on the same Google key.
+  if (defaultClient) {
+    const gid = await googleFallbackModel(defaultClient.client)
+    if (gid && !coolingDown(gid)) {
+      try {
+        emitProgress('الماستر البديل (Google): ' + gid)
+        const a = await askCloud(defaultClient.client, gid, system, userInput, names)
+        if (a) return { ...a, source: 'google', masterModel: gid, ...(masterError ? { masterError } : {}) }
+      } catch (error) {
+        noteFailure(gid, error)
+        console.warn('[Master] google fallback failed:', error)
+      }
+    }
+  }
+
+  // 3) Local models are never used automatically: they are weaker. Only a confidential project (localOnly above) or a model the user picks by hand uses them.
+
+  // 4) Second provider: free OpenRouter models that support tools.
+  for (const model of await openRouterFreeTools()) {
+    if (currentSignal()?.aborted) break
+    if (coolingDown(model)) continue
+    try {
+      emitProgress('الماستر (OpenRouter): ' + model)
+      const a = await askCloud(getClient(), model, system, userInput, names)
+      if (a) return { ...a, source: 'openrouter', masterModel: model, ...(masterError ? { masterError } : {}) }
+      console.warn('[Master] unparseable answer from', model)
+    } catch (error) {
+      noteFailure(model, error)
+      console.warn('[Master] model failed, trying next:', model, error)
+    }
+  }
+  masterError ||= 'ما في ماستر سحابي ردّ (تأكد من الاتصال أو الـ VPN). الماستر المحلي ما بيشتغل تلقائياً، اختاره بإيدك من المحادثة إذا بدك'
+  emitProgress('الماستر ما قدر يحلل، الأدوات مفعّلة (وضع احتياطي)')
+  return { ...fallbackAnalysis(), ...(masterError ? { masterError } : {}) }
+}
+// --- Simple test (uncomment to try; needs OPENROUTER_API_KEY in the environment) ---
+// import 'dotenv/config'
+//
+// analyzeRequest('اكتبلي function بالـ TypeScript بتعمل sort لمصفوفة أرقام')
+//   .then((analysis) => console.log(analysis))
+//   .catch(console.error)

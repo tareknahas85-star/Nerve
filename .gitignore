@@ -1,0 +1,34 @@
+node_modules
+dist
+out
+.DS_Store
+.eslintcache
+*.log*
+
+# added for release
+.env
+.env.*
+!.env.example
+release
+.vite
+build
+**/build/
+**/.gradle/
+mobile/android/.cxx/
+*.apk
+*.aab
+
+# internal handoff notes (personal paths)
+HANDOFF.md
+
+# local scratch / build leftovers
+summary.docx
+ov2.tgz
+%TEMP%/
+dist-installer/
+*.tsbuildinfo
+mobile/air-final.ps1
+bench/
+.wrangler/
+*.bak*
+
