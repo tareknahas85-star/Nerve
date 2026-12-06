@@ -1,0 +1,75 @@
+appId: com.tareknahas.madaar
+productName: Madaar AI
+directories:
+  buildResources: resources
+  output: release
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{HANDOFF.md,*.tgz,*.tsbuildinfo,.env.example}'
+  - '!{dist-installer,release,out-test,.git}/**'
+  - '!*.{log,apk}'
+  - '!build-*.txt'
+  - '!{mobile,relay,tests,scripts,.github,.vscode}/**'
+  - '!archive/**'
+  - '!_to_delete/**'
+  - '!_local/**'
+extraResources:
+  - from: src/skills/delegate-skills
+    to: skills
+  - from: src/mcp/config.json
+    to: mcp/config.json
+  - from: resources/scrcpy-server.jar
+    to: scrcpy-server.jar
+asarUnpack:
+  - resources/**
+win:
+  executableName: madaar-ai
+  target:
+    - nsis
+  icon: resources/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Madaar-AI-${version}-setup.${ext}
+  shortcutName: Madaar AI
+  uninstallDisplayName: Madaar AI
+  createDesktopShortcut: always
+mac:
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    - NSCameraUsageDescription: Application requests access to the device's camera.
+    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
+    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
+    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+  notarize: false
+dmg:
+  artifactName: ${name}-${version}.${ext}
+linux:
+  executableName: madaar-ai
+  target:
+    - AppImage
+    - deb
+  maintainer: Tarek Nahas <tareknahas@live.com>
+  category: Utility
+  icon: resources/icon.png
+  executableArgs:
+    - --no-sandbox
+  desktop:
+    entry:
+      Name: Madaar AI
+      Comment: Multi-model AI agent studio with MCP connectors
+      Categories: Utility;Development;
+  artifactName: Madaar-AI-${version}-linux.${ext}
+appImage:
+  artifactName: Madaar-AI-${version}-linux.${ext}
+npmRebuild: false
+publish:
+  provider: github
+  owner: tareknahas85-star
+  repo: Madaar-AI
+  releaseType: release
