@@ -2,6 +2,7 @@
 // لما الموديل يرجّع "interrupted" (المستخدم قاطعو) بنوقّف الصوت فوراً.
 
 export interface LiveCallbacks {
+  projectId?: string | null
   onState: (s: 'listen' | 'speak') => void
   onTurn: (user: string, model: string) => void
   onClose: (msg: string) => void
@@ -24,7 +25,7 @@ function int16ToB64(a: Int16Array): string {
 
 export async function startLiveAudio(cb: LiveCallbacks): Promise<{ ok: boolean; error?: string; model?: string; stop: () => void }> {
   const nop = (): void => undefined
-  const r = await window.api.live.start()
+  const r = await window.api.live.start(cb.projectId ?? null)
   if (!r.ok) return { ok: false, error: r.error, stop: nop }
   let stream: MediaStream
   try {

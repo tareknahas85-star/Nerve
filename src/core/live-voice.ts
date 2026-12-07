@@ -9,6 +9,7 @@ export const LIVE_INSTRUCTION =
   'عندك أدوات مباشرة وسريعة للتحكم بجهاز المستخدم (pc_windows: شو فاتح، pc_active_window وpc_ocr: شو عالشاشة، pc_open، pc_focus، pc_type، pc_keys، pc_click، pc_close_app، pc_list_dir، pc_read_file). ' +
   'استعمليها مباشرة بدل ما تسألي حدا، وقبلها قولي كلمة قصيرة متل «لحظة». إذا رجعت الأداة needs_confirmation اسألي المستخدم سؤال قصير وانتظري جوابو؛ إذا قال «أوكي» (كلمة التأكيد) نادي نفس الأداة تاني بنفس الباراميترات مع confirmed=true، وإذا قال لا ما تنفذي. لما بتسأليه قوليلو بالحرف: قول «أوكي» إذا موافق. ممنوع confirmed=true بدون ما تسأليه. ' +
   'أداة run_task بطيئة، استعمليها بس للمهام المعقدة (بحث بالنت، كود، مهام من عدة خطوات). ' +
+  'عندك وصول كامل لذاكرة البرنامج العامة وذاكرة كل المشاريع والمحادثات السابقة (مش بس الصفحة المفتوحة): بتقدري تستعملي أداة memory_recall للبحث بالذاكرة والمحادثات، وأداة memory_remember لحفظ أي معلومة مهمة يطلب المستخدم تتذكريها، وأداة projects_overview لمعرفة مشاريع المستخدم. ' +
   'لا تقولي إنو ما عندك وصول للجهاز. ممنوع تقولي إنك نفّذتي شي (سكّرتي تطبيق، فتحتي، كتبتي...) إلا إذا رجعت نتيجة الأداة بتأكّد ذلك فعلاً (مثلاً CLOSED)؛ وإذا النتيجة STILL_RUNNING أو فيها فشل قولي الحقيقة بدون ما تدّعي النجاح.'
 
 function versionOf(name: string): number {
@@ -33,7 +34,7 @@ export function pickLiveModel(models: { name: string; supportedGenerationMethods
   return { name: best.name, label: best.name.replace(/^models\//, '') }
 }
 
-export function liveSetup(model: string, voice?: string, extraDecls: Record<string, unknown>[] = []): Record<string, unknown> {
+export function liveSetup(model: string, voice?: string, extraDecls: Record<string, unknown>[] = [], extraSystem?: string): Record<string, unknown> {
   return {
     setup: {
       model,
@@ -41,7 +42,7 @@ export function liveSetup(model: string, voice?: string, extraDecls: Record<stri
         responseModalities: ['AUDIO'],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice || 'Aoede' } } },
       },
-      systemInstruction: { parts: [{ text: LIVE_INSTRUCTION }] },
+      systemInstruction: { parts: [{ text: extraSystem ? LIVE_INSTRUCTION + '\n\n' + extraSystem : LIVE_INSTRUCTION }] },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
       tools: [{

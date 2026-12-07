@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { askConfirm } from './components/confirm'
-import { Plus, Trash2 } from 'lucide-react'
+import { Download, Plus, Trash2 } from 'lucide-react'
 import type { SkillInfo } from '../preload/index.d'
 import { Empty, Modal, PageShell, Toggle, ghostBtn, inputCls, primaryBtn } from './components/ui'
 
@@ -34,6 +34,26 @@ export function SkillsPage() {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<'all' | 'on' | 'off'>('all')
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [impBusy, setImpBusy] = useState<string | null>(null)
+  const [impMsg, setImpMsg] = useState('')
+
+  const runExtImport = async (src: 'claude' | 'chatgpt' | 'gemini' | 'all', label: string): Promise<void> => {
+    setImpBusy(src)
+    setImpMsg('')
+    try {
+      const r = await window.api.skills.importExternal(src)
+      setImpMsg(
+        r.added.length
+          ? `✅ تم استيراد ${r.added.length} سكيل جديد من ${label}${r.skipped.length ? ` (وموجود مسبقاً: ${r.skipped.length})` : ''}.`
+          : r.totalFound
+            ? `ℹ️ كل سكيلز ${label} (${r.totalFound}) موجودة مسبقاً.`
+            : `ℹ️ ما انوجدت سكيلز إضافية بمجلدات ${label} على جهازك.`
+      )
+      await load()
+    } finally {
+      setImpBusy(null)
+    }
+  }
 
   const load = useCallback(() => window.api.skills.list().then(setSkills), [])
   useEffect(() => {
@@ -82,11 +102,26 @@ export function SkillsPage() {
       title="السكيلز"
       subtitle="تعليمات جاهزة الماستر بيختارها لحاله حسب الطلب (coding / research / file) أو ضيف سكيلك."
       action={
-        <button className={primaryBtn + ' flex items-center gap-1'} onClick={() => setAdding(true)}>
-          <Plus size={16} /> ضيف سكيل
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={impBusy !== null} onClick={() => void runExtImport('claude', 'Claude')}>
+            <Download size={13} /> {impBusy === 'claude' ? 'جاري الاستيراد…' : 'استيراد من Claude'}
+          </button>
+          <button className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={impBusy !== null} onClick={() => void runExtImport('chatgpt', 'ChatGPT')}>
+            <Download size={13} /> {impBusy === 'chatgpt' ? 'جاري الاستيراد…' : 'استيراد من ChatGPT'}
+          </button>
+          <button className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={impBusy !== null} onClick={() => void runExtImport('gemini', 'Gemini')}>
+            <Download size={13} /> {impBusy === 'gemini' ? 'جاري الاستيراد…' : 'استيراد من Gemini'}
+          </button>
+          <button className={ghostBtn + ' flex items-center gap-1 border border-primary/40 text-xs text-primary'} disabled={impBusy !== null} onClick={() => void runExtImport('all', 'الكل')}>
+            ⚡ {impBusy === 'all' ? 'جاري الاستيراد…' : 'استيراد الكل'}
+          </button>
+          <button className={primaryBtn + ' flex items-center gap-1'} onClick={() => setAdding(true)}>
+            <Plus size={16} /> ضيف سكيل
+          </button>
+        </div>
       }
     >
+      {impMsg && <div className="mb-3 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">{impMsg}</div>}
       {skills.length > 0 && (
         <div className="mb-4 space-y-2">
           <input className={inputCls} placeholder="دوّر على سكيل…" value={q} onChange={(e) => setQ(e.target.value)} />

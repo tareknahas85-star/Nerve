@@ -4,7 +4,7 @@ import { electronAPI } from '@electron-toolkit/preload'
 // Custom APIs for renderer. All core logic (OpenRouter calls, skills, tools, key storage)
 // runs in the main process; the UI only talks to it through these calls.
 type ChatMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
-type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; persona?: string }
+type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean; orchestrator?: 'auto' | 'deep' | 'off'; persona?: string }
 type SpeechPartResult = { ok: boolean; id?: string; url?: string; done?: boolean; error?: string }
 type ToolEventInfo = { tabId: string; id: string; name: string; status: 'start' | 'done' | 'error'; argsPreview?: string; resultPreview?: string; ms?: number }
 type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
@@ -139,7 +139,8 @@ const api = {
     create: (name: string, content: string) => ipcRenderer.invoke('skills:create', name, content),
     delete: (name: string) => ipcRenderer.invoke('skills:delete', name),
     lint: (content: string): Promise<{ id: string; message: string }[]> => ipcRenderer.invoke('skills:lint', content),
-    toggle: (name: string) => ipcRenderer.invoke('skills:toggle', name)
+    toggle: (name: string) => ipcRenderer.invoke('skills:toggle', name),
+    importExternal: (source: 'claude' | 'chatgpt' | 'gemini' | 'all') => ipcRenderer.invoke('skills:importExternal', source)
   },
   mcp: {
     list: () => ipcRenderer.invoke('mcp:list'),
@@ -241,6 +242,7 @@ const api = {
     pick: (projectId?: string | null) => ipcRenderer.invoke('attach:pick', projectId ?? null),
     prepare: (paths: string[], projectId?: string | null) => ipcRenderer.invoke('attach:prepare', paths, projectId ?? null),
     savePasted: (name: string, data: ArrayBuffer, projectId?: string | null) => ipcRenderer.invoke('attach:savePasted', name, data, projectId ?? null),
+    describe: (path: string, projectId?: string | null): Promise<{ text?: string; note?: string }> => ipcRenderer.invoke('attach:describe', path, projectId ?? null),
     pathFor: (file: File): string => {
       try {
         return webUtils.getPathForFile(file)
@@ -270,6 +272,7 @@ const api = {
     toggle: (id: string) => ipcRenderer.invoke('memory:toggle', id),
     import: (entries: { title: string; content: string }[], source?: string) =>
       ipcRenderer.invoke('memory:import', entries, source),
+    importExternal: (source: 'claude' | 'chatgpt' | 'gemini' | 'all') => ipcRenderer.invoke('memory:importExternal', source),
     preview: () => ipcRenderer.invoke('memory:preview')
   },
   masterTest: { run: (): Promise<unknown> => ipcRenderer.invoke('masterTest:run') },
@@ -432,7 +435,7 @@ const api = {
   },
   live: {
     available: (): Promise<boolean> => ipcRenderer.invoke('live:available'),
-    start: (): Promise<{ ok: boolean; model?: string; error?: string }> => ipcRenderer.invoke('live:start'),
+    start: (projectId?: string | null): Promise<{ ok: boolean; model?: string; error?: string }> => ipcRenderer.invoke('live:start', projectId ?? null),
     audio: (b64: string): void => ipcRenderer.send('live:audio', b64),
     toolResponse: (id: string, name: string, result: string): void => ipcRenderer.send('live:toolResponse', { id, name, result }),
     stop: (): Promise<boolean> => ipcRenderer.invoke('live:stop'),

@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { analyzeRequest, type Analysis } from '../core/master'
+import { normalizeOrchestratorMode, type OrchestratorMode } from '../core/orchestrator'
 import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-route'
 import { getSkillsDir } from '../core/paths'
 import { skillCatalog } from '../skills/loader'
@@ -199,7 +200,7 @@ export function registerIpcHandlers(): void {
     else running--
   }
 
-  type Opts = { tabId: string; projectId: string | null; mode: RunMode; allowWeaker?: boolean; master?: boolean; persona?: string }
+  type Opts = { tabId: string; projectId: string | null; mode: RunMode; allowWeaker?: boolean; master?: boolean; orchestrator?: OrchestratorMode; persona?: string }
 
   // 5.21.46: a "free only" project never stops at the paid question: the UI waits for the free models to come back and continues by itself.
 const waitInfo = (none: boolean, projectPath?: string): { freeOnly?: boolean; waitSec?: number; waitKind?: string } => {
@@ -262,26 +263,25 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             masterMs = prev.masterMs
           } else {
             const confP = o.projectId ? listProjects().projects.find((p) => p.id === o.projectId) : null
-            // وضع المشاريع والمجلس: بدون مايسترو (المنفّذ والمراجع هنن يلي بتحددهم). المايسترو بس بالمحادثة العادية.
-            // 5.18.0: مربع «شغّل المايسترو» لكل تبويب (o.master). الافتراضي: بناء مشروع = مطفي (قائمة المعقّد، الأقوى أولاً)، باقي الأوضاع = شغّال.
-            const useMaster = o.master ?? o.mode.kind !== 'auto'
+            const orchMode = normalizeOrchestratorMode(o.orchestrator, o.master ?? o.mode.kind !== 'auto')
             // 5.21.8: الموافقة القصيرة («اي بلش») بتنحلّل مع طلبها الأصلي، ودايماً مع أدوات.
             const goAhead = isGoAhead(userMsg, history)
             const analyzed = async (): Promise<Analysis> => {
-              const a = await analyzeRequest(routingInput(userMsg, history), !!confP?.confidential)
+              const a = await analyzeRequest(routingInput(userMsg, history), !!confP?.confidential, orchMode === 'off' ? 'auto' : orchMode)
               return goAhead ? { ...a, need_tools: true, complexity: a.complexity === 'simple' ? 'medium' : a.complexity } : a
             }
-            // 5.21.14: موديل مختار يدوياً والمايسترو مطفي (الافتراضي): ما في تحليل ولا تحويل، الموديل المختار بيجاوب لحاله.
-            // 5.21.15: الواجهة بتبعت master=true تلقائياً لهالوضع مع إنو المربع معطّل، فما منعتمد عليها: الموديل المختار يدوياً ما بيمر بمايسترو أبداً.
-            if (o.mode.kind === 'model') analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'موديل مختار يدوياً: المايسترو مطفي', source: 'none' }
-            else if (o.mode.kind === 'auto') {
-              if (useMaster) {
+            // عند اختيار موديل يدوي والمنسّق على «تلقائي» (الافتراضي للموديل اليدوي بدون مايسترو)، لا تحليل إلا إذا طلب المستخدم تخطيط عميق (deep).
+            if (o.mode.kind === 'model') {
+              analysis =
+                orchMode === 'deep'
+                  ? await analyzed()
+                  : { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'موديل مختار يدوياً', source: 'none', orchestratorMode: 'off' }
+            } else if (o.mode.kind === 'auto') {
+              if (orchMode !== 'off') {
                 const a = await analyzed()
-                // بناء مشروع بأدوات: ما ننزل تحت «متوسط» ولا نلغي الأدوات.
                 analysis = { ...a, complexity: a.complexity === 'simple' ? 'medium' : a.complexity, need_tools: true }
               } else {
-                const base: Analysis = { complexity: 'complex', type: 'code', need_skill: 'none', need_tools: true, reason: 'بناء مشروع: المايسترو مطفي ← قائمة المعقّد (الأقوى أولاً)', source: 'none' }
-                // 5.21.40: even with the maestro off, a request to build a native Android app from a link gets the dedicated skill (no wrong web-clone skill, no WebView shortcut).
+                const base: Analysis = { complexity: 'complex', type: 'code', need_skill: 'none', need_tools: true, reason: 'بناء مشروع: Orchestrator متوقف ← الأقوى أولاً', source: 'none', orchestratorMode: 'off' }
                 ensureNativeAppSkill(getSkillsDir())
                 let skillNames: string[] = []
                 try {
@@ -291,12 +291,16 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
                 }
                 analysis = routeNativeAppSkill(routingInput(userMsg, history), base, skillNames)
               }
-            } else if (useMaster) analysis = await analyzed()
-            else if (o.mode.kind === 'council') analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'المجلس: المايسترو مطفي', source: 'none' }
-            else analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'محادثة عادية: المايسترو مطفي', source: 'none' }
+            } else if (orchMode !== 'off') {
+              analysis = await analyzed()
+            } else if (o.mode.kind === 'council') {
+              analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'المجلس: وضع مباشر', source: 'none', orchestratorMode: 'off' }
+            } else {
+              analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'محادثة عادية: وضع مباشر', source: 'none', orchestratorMode: 'off' }
+            }
             masterMs = Date.now() - started
           }
-          setRunMaster(o.mode.kind === 'model' ? false : (o.master ?? o.mode.kind !== 'auto'))
+          setRunMaster(o.mode.kind === 'model' ? o.orchestrator === 'deep' : normalizeOrchestratorMode(o.orchestrator, o.master ?? o.mode.kind !== 'auto') !== 'off')
           addStage('تحليل المايسترو', masterMs)
           if (signal.aborted) return { content: '', cancelled: true }
           console.log('[UI] Analysis:', analysis)
@@ -354,7 +358,8 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             why: (result.toolsUsed ?? []).length ? [needsFreshInfo(userMsg) ? 'الطلب بيحتاج معلومة حديثة أو خارجية فانفرضت أدوات البحث' : '', needsLocation(userMsg) ? 'الطلب عن مكانك فانعرضت أدوات الموقع' : '', analysis.need_tools ? 'المايسترو صنّف الطلب كبيحتاج أدوات' : ''].filter(Boolean).join(' + ') || 'الموديل اختارها لأنها بتناسب الطلب' : '',
             failures: (result.failures ?? []).map((f) => ({ ...f, model: f.model.startsWith(CUSTOM_PREFIX) ? (getCustomModel(f.model.slice(CUSTOM_PREFIX.length))?.model ?? f.model) + ' · ' + COST_LABEL[costClassOf(f.model, isCliModel)] : f.model })),
             stages: getStages(),
-            retried: retry
+            retried: retry,
+            plan: analysis.plan ?? []
           }
           const nm = (id?: string): string | undefined => (id && isCliModel(id) ? cliModelName(id) : id?.startsWith(CUSTOM_PREFIX) ? (getCustomModel(id.slice(CUSTOM_PREFIX.length))?.name ?? id) : id)
           const detail = (result as { modelDetail?: string }).modelDetail
@@ -395,9 +400,10 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
   }
 
   const tabOf = (o: unknown): Opts => {
-    const r = (o ?? {}) as { tabId?: unknown; projectId?: unknown; mode?: unknown; allowWeaker?: unknown; master?: unknown; persona?: unknown }
+    const r = (o ?? {}) as { tabId?: unknown; projectId?: unknown; mode?: unknown; allowWeaker?: unknown; master?: unknown; orchestrator?: unknown; persona?: unknown }
     return {
       master: typeof r.master === 'boolean' ? r.master : undefined,
+      orchestrator: r.orchestrator === 'auto' || r.orchestrator === 'deep' || r.orchestrator === 'off' ? r.orchestrator : undefined,
       tabId: typeof r.tabId === 'string' && r.tabId ? r.tabId : 'default',
       projectId: typeof r.projectId === 'string' ? r.projectId : null,
       mode: parseMode(r.mode),

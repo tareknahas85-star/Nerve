@@ -11,6 +11,7 @@ import { isTrivialChat, localSuitable, liveContext, tryLocalChat, preferGood, no
 import { computerEnabled } from '../computer/control'
 import { BROWSER_HINT, FRESH_HINT, LOCATION_HINT, SHAMI_HINT, needsBrowser, needsFreshInfo, needsLocation } from '../core/guidance'
 import { delegationHint, isGoAhead, modelInput, routingInput } from '../core/delegation'
+import { formatBlueprintForExecutor } from '../core/orchestrator'
 
 export async function executeWithSkill(userInput: string, analysis: Analysis, extraSystem?: string, exclude: string[] = [], history: { role: 'user' | 'assistant'; content: string }[] = [], project: Project | null = null) {
   let systemPrompt = 'You are a helpful assistant.'
@@ -40,6 +41,7 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   }
 
   if (extraSystem) systemPrompt += '\n\n' + extraSystem
+  if (analysis.plan?.length) systemPrompt += formatBlueprintForExecutor(analysis.plan, analysis.verifyCriteria)
   // 5.21.8: «اي بلش» / «لا مافي تعديلات» بترث الطلب الأصلي (أدوات، بحث، ملفات) بدل ما تنحسب دردشة بسيطة بلا أدوات.
   const go = isGoAhead(userInput, history)
   const ri = routingInput(userInput, history)

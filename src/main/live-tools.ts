@@ -1,11 +1,44 @@
 import type OpenAI from 'openai'
 import { addComputerTools, computerEnabled, runVoiceApproved } from '../computer/control'
+import { listMemory, saveMemoryEntry } from '../core/memory'
+import { getMasterMemory } from '../core/master-memory'
+import { getConversation, listConversations, listProjects } from '../core/workspace'
 
-// أدوات الجهاز المباشرة لـ Gemini Live (سعاد): بدون ما تمرّ على الماستر. نفس أدوات pc_* ونفس الحراس،
-// بس الموافقات بتصير بالصوت: الأداة بترجّع needs_confirmation، سعاد بتسألك، وإذا قلت «إي» بتنادي الأداة تاني مع confirmed=true.
+// أدوات الجهاز والذاكرة المباشرة لـ Gemini Live (سعاد): بدون ما تمرّ على المنسّق.
+// أدوات الذاكرة (memory_recall / memory_remember / projects_overview) شغّالة دائماً حتى لو التحكم بالجهاز مطفي.
 
 type Handler = (a: Record<string, unknown>) => Promise<string>
 const ALLOWED = ['pc_windows', 'pc_active_window', 'pc_open', 'pc_focus', 'pc_type', 'pc_keys', 'pc_click', 'pc_scroll', 'pc_ui_snapshot', 'pc_ocr', 'pc_list_dir', 'pc_read_file', 'pc_close_app']
+
+const MEMORY_DECLS: Record<string, unknown>[] = [
+  {
+    name: 'memory_recall',
+    description: 'يبحث ويقرأ من ذاكرة البرنامج الكاملة: تفضيلات المستخدم المحفوظة، ملخصات المشاريع، وآخر المحادثات.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'كلمة البحث أو الموضوع المطلوب (اتركه فاضياً لعرض أحدث الذاكرة)' }
+      }
+    }
+  },
+  {
+    name: 'memory_remember',
+    description: 'يحفظ معلومة أو تفضيلاً دائماً في ذاكرة البرنامج لتتذكره سعاد والمحادثات النصية لاحقاً.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'عنوان قصير للمعلومة' },
+        content: { type: 'STRING', description: 'نص المعلومة المراد حفظها' }
+      },
+      required: ['title', 'content']
+    }
+  },
+  {
+    name: 'projects_overview',
+    description: 'يعرض قائمة كل المشاريع المسجلة في البرنامج مع ملخصاتها وتقنياتها.',
+    parameters: { type: 'OBJECT', properties: {} }
+  }
+]
 
 let reg: { defs: OpenAI.Chat.ChatCompletionTool[]; handlers: Map<string, Handler> } | null = null
 function registry(): { defs: OpenAI.Chat.ChatCompletionTool[]; handlers: Map<string, Handler> } {
@@ -19,8 +52,8 @@ function registry(): { defs: OpenAI.Chat.ChatCompletionTool[]; handlers: Map<str
 }
 
 export function liveToolDecls(): Record<string, unknown>[] {
-  if (!computerEnabled()) return []
-  const out: Record<string, unknown>[] = []
+  const out: Record<string, unknown>[] = [...MEMORY_DECLS]
+  if (!computerEnabled()) return out
   for (const d of registry().defs) {
     if (d.type !== 'function' || !ALLOWED.includes(d.function.name)) continue
     const params = (d.function.parameters ?? {}) as { properties?: Record<string, { type?: string; description?: string }>; required?: string[] }
@@ -32,8 +65,61 @@ export function liveToolDecls(): Record<string, unknown>[] {
   return out
 }
 
+function handleMemoryRecall(query: string): string {
+  const q = query.trim().toLowerCase()
+  const mems = listMemory().filter((m) => m.enabled)
+  const matchedMems = q ? mems.filter((m) => (m.title + ' ' + m.content).toLowerCase().includes(q)) : mems
+  const mm = getMasterMemory()
+  const { projects } = listProjects()
+  const confIds = new Set(projects.filter((p) => p.confidential).map((p) => p.id))
+  const nonConfProjs = mm.projects.filter((p) => !confIds.has(p.id))
+  const matchedProjs = q
+    ? nonConfProjs.filter((p) => (p.name + ' ' + p.summary + ' ' + p.decisions.join(' ')).toLowerCase().includes(q))
+    : nonConfProjs
+
+  const convs = listConversations().filter((c) => !c.projectId || !confIds.has(c.projectId))
+  const matchedConvs = q ? convs.filter((c) => c.title.toLowerCase().includes(q)).slice(0, 5) : convs.slice(0, 5)
+  const convSnippets = matchedConvs.map((c) => {
+    const full = getConversation(c.id)
+    const tail = full?.messages.slice(-2).map((m) => `${m.role === 'user' ? 'س' : 'ج'}: ${m.content.replace(/\s+/g, ' ').slice(0, 140)}`).join(' | ') ?? ''
+    return `- ${c.title}${tail ? ` (${tail})` : ''}`
+  })
+
+  const parts: string[] = []
+  if (matchedMems.length) {
+    parts.push('الذاكرة المحفوظة:\n' + matchedMems.slice(0, 12).map((m) => `- ${m.title}: ${m.content.slice(0, 240)}`).join('\n'))
+  }
+  if (matchedProjs.length) {
+    parts.push('المشاريع:\n' + matchedProjs.slice(0, 8).map((p) => `- ${p.name}: ${p.summary || 'بدون ملخص'}`).join('\n'))
+  }
+  if (convSnippets.length) {
+    parts.push('أحدث المحادثات:\n' + convSnippets.join('\n'))
+  }
+  return parts.length ? parts.join('\n\n').slice(0, 5500) : 'ما لقيت نتائج مطابقة في ذاكرة البرنامج.'
+}
+
 export async function runLiveTool(name: string, args: Record<string, unknown>, heardYes: () => Promise<boolean>, trusted = false): Promise<string> {
-  if (!computerEnabled()) return 'التحكم بالجهاز مطفي. بيتفعّل من صفحة الإضافات (التحكم بالجهاز).'
+  if (name === 'memory_recall') {
+    return handleMemoryRecall(String(args.query ?? ''))
+  }
+  if (name === 'memory_remember') {
+    try {
+      const e = saveMemoryEntry({ title: String(args.title ?? 'ملاحظة صوتية'), content: String(args.content ?? ''), source: 'voice' })
+      return 'تم الحفظ في ذاكرة البرنامج بنجاح: ' + e.title
+    } catch (err) {
+      return 'تعذّر الحفظ: ' + (err instanceof Error ? err.message : String(err))
+    }
+  }
+  if (name === 'projects_overview') {
+    const mm = getMasterMemory()
+    if (!mm.projects.length) return 'ما في مشاريع مضافة بالبرنامج حالياً.'
+    return mm.projects
+      .map((p) => `- ${p.name}${p.tech.length ? ' [' + p.tech.join(', ') + ']' : ''}: ${p.summary || 'بدون ملخص'}`)
+      .join('\n')
+      .slice(0, 5000)
+  }
+
+  if (!computerEnabled()) return 'التحكم بالجهاز مطفي. بيتفعّل من صفحة الإعدادات ← عام.'
   const h = ALLOWED.includes(name) ? registry().handlers.get(name) : undefined
   if (!h) return 'Error: أداة غير معروفة: ' + name
   const confirmed = trusted || args.confirmed === true

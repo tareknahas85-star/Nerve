@@ -1747,3 +1747,70 @@ test('Nerve: cliModelName returns distinct labels for Codex, Gemini, and Claude 
   assert.match(cliModelName('cli:gemini'), /Gemini/)
   assert.match(cliModelName('cli:claude'), /Claude/)
 })
+
+test('Nerve v1.0.2: Orchestrator planning helpers handle auto, deep, and off modes cleanly', async () => {
+  const { normalizeOrchestratorMode, needsBlueprint, parseBlueprintFields, formatBlueprintForExecutor } = await import('../src/core/orchestrator')
+  assert.equal(normalizeOrchestratorMode(undefined, true), 'auto')
+  assert.equal(normalizeOrchestratorMode(undefined, false), 'off')
+  assert.equal(normalizeOrchestratorMode('deep', false), 'deep')
+  assert.equal(needsBlueprint('مرحبا', 'off', 'complex', true), false)
+  assert.equal(needsBlueprint('مرحبا', 'deep', 'simple', false), true)
+  assert.equal(needsBlueprint('مرحبا', 'auto', 'simple', false), false)
+  assert.equal(needsBlueprint('ابني موقع متكامل مع قاعدة بيانات', 'auto', 'medium', false), true)
+  const bp = parseBlueprintFields({ plan: ['تحليل المتطلبات', 'كتابة الكود', '  '], verify: 'تشغيل الاختبارات' })
+  assert.deepEqual(bp.plan, ['تحليل المتطلبات', 'كتابة الكود'])
+  assert.equal(bp.verifyCriteria, 'تشغيل الاختبارات')
+  const fmt = formatBlueprintForExecutor(bp.plan, bp.verifyCriteria)
+  assert.match(fmt, /ORCHESTRATOR EXECUTION BLUEPRINT/)
+  assert.match(fmt, /1\. تحليل المتطلبات/)
+  assert.match(fmt, /تشغيل الاختبارات/)
+})
+
+test('Nerve v1.0.2: ai-import scans & imports skills and safe memories from Claude, ChatGPT, and Gemini', async () => {
+  const { scanExternalSkills, importExternalSkills, collectExternalMemories } = await import('../src/core/ai-import')
+  const fakeHome = tmp()
+  const targetSkills = tmp()
+  const mkSkill = (rel: string, content: string): void => {
+    const dir = path.join(fakeHome, rel)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), content, 'utf8')
+  }
+  mkSkill('.claude/skills/claude-helper', '# Claude Helper\nUse TypeScript cleanly.')
+  mkSkill('.codex/skills/codex-helper', '# Codex Helper\nAlways verify outputs.')
+  mkSkill('.gemini/skills/gemini-helper', '# Gemini Helper\nUse crisp UI design.')
+
+  const hits = scanExternalSkills('all', fakeHome, targetSkills)
+  assert.equal(hits.length, 3)
+  assert.deepEqual(hits.map((h) => h.name).sort(), ['claude-helper', 'codex-helper', 'gemini-helper'])
+
+  const imp = importExternalSkills('claude', fakeHome, targetSkills)
+  assert.deepEqual(imp.added, ['claude-helper'])
+  assert.ok(fs.existsSync(path.join(targetSkills, 'claude-helper', 'SKILL.md')))
+
+  fs.writeFileSync(
+    path.join(fakeHome, '.claude', 'CLAUDE.md'),
+    '# Style\nPrefer clean modular Arabic responses and concise summaries.\n\n# Secret\nmy api_key = AIzaSyA1234567890123456789012\n',
+    'utf8'
+  )
+  fs.mkdirSync(path.join(fakeHome, '.codex', 'memories'), { recursive: true })
+  fs.writeFileSync(
+    path.join(fakeHome, '.codex', 'memories', 'MEMORY.md'),
+    '# Project Stack\nUses Electron, React, TypeScript, and Tailwind CSS across desktop apps.\n',
+    'utf8'
+  )
+  const mems = collectExternalMemories('all', fakeHome)
+  assert.ok(mems.some((m) => m.origin === 'Claude' && /modular Arabic/i.test(m.content)))
+  assert.ok(mems.some((m) => m.origin === 'ChatGPT' && /Electron/i.test(m.content)))
+  assert.ok(!mems.some((m) => m.content.includes('AIzaSy')))
+})
+
+test('Nerve v1.0.2: liveSetup includes memory context and liveToolDecls always exposes memory tools', async () => {
+  const { liveToolDecls } = await import('../src/main/live-tools')
+  const setup = liveSetup('models/gemini-live', 'Aoede', [], 'USER MEMORY\nName: Tarek') as { setup: { systemInstruction: { parts: { text: string }[] } } }
+  assert.match(setup.setup.systemInstruction.parts[0].text, /Name: Tarek/)
+  assert.match(setup.setup.systemInstruction.parts[0].text, /memory_recall/)
+  const declNames = liveToolDecls().map((d) => String(d.name ?? ''))
+  assert.ok(declNames.includes('memory_recall'))
+  assert.ok(declNames.includes('memory_remember'))
+  assert.ok(declNames.includes('projects_overview'))
+})
