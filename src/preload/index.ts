@@ -4,7 +4,7 @@ import { electronAPI } from '@electron-toolkit/preload'
 // Custom APIs for renderer. All core logic (OpenRouter calls, skills, tools, key storage)
 // runs in the main process; the UI only talks to it through these calls.
 type ChatMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
-type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean }
+type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; persona?: string }
 type SpeechPartResult = { ok: boolean; id?: string; url?: string; done?: boolean; error?: string }
 type ToolEventInfo = { tabId: string; id: string; name: string; status: 'start' | 'done' | 'error'; argsPreview?: string; resultPreview?: string; ms?: number }
 type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
@@ -16,6 +16,8 @@ const api = {
   chat: (userInput: string, history: { role: 'user' | 'assistant'; content: string }[] | undefined, opts: ChatOpts): Promise<ChatResult> =>
     ipcRenderer.invoke('chat:send', userInput, history, opts),
   retryChat: (opts: ChatOpts): Promise<ChatResult> => ipcRenderer.invoke('chat:retry', opts),
+  enhancePrompt: (text: string, domain?: string): Promise<{ ok: boolean; text?: string; error?: string }> => ipcRenderer.invoke('chat:enhancePrompt', text, domain),
+  openrouterOauth: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('openrouter:oauth'),
   cancelChat: (tabId: string): Promise<boolean> => ipcRenderer.invoke('chat:cancel', tabId),
   injectChat: (tabId: string, text: string): Promise<boolean> => ipcRenderer.invoke('chat:inject', tabId, text),
   takeLeftover: (tabId: string): Promise<string[]> => ipcRenderer.invoke('chat:takeLeftover', tabId),
@@ -161,6 +163,8 @@ const api = {
   models: {
     list: () => ipcRenderer.invoke('models:list'),
     detectLocal: () => ipcRenderer.invoke('models:detectLocal'),
+    directList: (p: 'openai' | 'anthropic') => ipcRenderer.invoke('models:directList', p),
+    toggleDirect: (p: 'openai' | 'anthropic', model: string): Promise<boolean> => ipcRenderer.invoke('models:toggleDirect', p, model),
     setPosition: (id: string, last: boolean) => ipcRenderer.invoke('models:setPosition', id, last),
     setKey: (id: string, key: string) => ipcRenderer.invoke('models:setKey', id, key),
     add: (m: unknown) => ipcRenderer.invoke('models:add', m),

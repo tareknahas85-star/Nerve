@@ -1,25 +1,27 @@
-# Privacy Policy · سياسة الخصوصية — Alto AI
+# Privacy Policy · سياسة الخصوصية — Nerve
 
-_Last updated: 2026-11-11_
+_Last updated: 2026-12-07_
 
 ## English
 
-Alto AI is a desktop and mobile app that runs on your own device. It has no server of its own and does not collect, sell, or share your personal data.
+**Nerve** is a desktop application that runs locally on your own device. It has no central Nerve server of its own and does not collect, sell, or share your personal data.
 
-- **Local storage:** Chats, notes, settings and API keys stay on your device. Keys are stored encrypted with the operating system's secure storage.
-- **Google Drive (optional):** If you choose to connect Google Drive, the app asks for read-only access (`drive.readonly`) so it can read the files you pick as sources. Access tokens are stored encrypted on your device only. Files are read locally and are not sent anywhere except to the AI model you choose to ask. You can revoke access any time at https://myaccount.google.com/permissions.
-- **AI providers:** Messages you send are forwarded to the AI provider or local model you select (for example Google, OpenRouter, or a local Ollama model). Their own privacy policies apply.
-- **No analytics:** The app does not include advertising or tracking.
+- **Local storage:** Chats, notes, settings, and API keys stay on your device under `%APPDATA%\Nerve`. Keys are stored encrypted with the operating system's secure storage.
+- **Google Drive / OAuth (optional):** If you connect OpenRouter via OAuth PKCE or link Google services, access tokens are stored encrypted locally on your device only.
+- **AI providers:** Messages and files you send are forwarded solely to the AI provider or local Ollama model you select; their respective privacy policies apply.
+- **Side Browser & AI Web Dock:** Runs in isolated local browser partitions (`WebContentsView`) for your manual use; Nerve never scrapes or automates your personal web logins in the background.
+- **No analytics:** Nerve does not include advertising, telemetry, or tracking.
 
-Contact: open an issue at https://github.com/tareknahas85-star/Alto-AI/issues
+Contact: https://github.com/tareknahas85-star/Nerve/issues
 
 ## بالعربي (شامي)
 
-Alto AI برنامج بيشتغل عجهازك أنت، وما إلو سيرفر خاص فيه. ما بيجمع بياناتك ولا بيبيعها ولا بيشاركها مع حدا.
+**Nerve** برنامج بيشتغل عجهازك أنت، وما إلو سيرفر خاص فيه. ما بيجمع بياناتك ولا بيبيعها ولا بيشاركها مع حدا.
 
-- **التخزين محلي:** المحادثات والملاحظات والإعدادات ومفاتيح الـAPI كلها بتضل عجهازك، والمفاتيح مخزّنة مشفّرة بتخزين النظام الآمن.
-- **Google Drive (اختياري):** إذا ربطت Drive بيطلب البرنامج صلاحية قراءة بس (`drive.readonly`) ليقرا الملفات يلي بتختارها كمصادر. التوكنات مخزّنة مشفّرة عجهازك بس. الملفات بتنقرا محلياً وما بتنبعت لأي مكان إلا لموديل الذكاء الاصطناعي يلي بتسألو. بتقدر تسحب الصلاحية بأي وقت من https://myaccount.google.com/permissions.
-- **مزوّدو الذكاء الاصطناعي:** رسايلك بتنبعت للمزوّد أو الموديل المحلي يلي بتختارو، وبتنطبق عليهم سياسات الخصوصية تبعتهم.
+- **التخزين محلي:** المحادثات والملاحظات والإعدادات ومفاتيح الـ API كلها بتضل عجهازك داخل `%APPDATA%\Nerve`، والمفاتيح مخزّنة مشفّرة بتخزين النظام الآمن.
+- **تسجيل الدخول السريع / الربط الاختياري:** إذا سجّلت دخول عبر OpenRouter OAuth أو ربطت خدمات Google، التوكنات بتتحفظ مشفّرة عجهازك أنت بس.
+- **مزوّدو الذكاء الاصطناعي:** رسايلك بتنبعت للمزوّد أو الموديل المحلي (Ollama) يلي بتختارو فقط، وبتنطبق عليهم سياسات الخصوصية تبعتهم.
+- **المتصفح الجانبي وحوض مواقع الذكاء:** بيشتغل بجلسات معزولة لاستعمالك اليدوي المباشر؛ البرنامج ما بيعمل أي سحب أو أتمتة مخفية لحساباتك الشخصية.
 - **ما في تتبّع:** ما في إعلانات ولا تحليلات بالبرنامج.
 
-للتواصل: افتح issue على https://github.com/tareknahas85-star/Alto-AI/issues
+للتواصل: افتح issue على https://github.com/tareknahas85-star/Nerve/issues

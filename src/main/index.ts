@@ -39,10 +39,10 @@ function createTray(): void {
   if (tray) return
   const img = nativeImage.createFromPath(icon).resize({ width: 16, height: 16 })
   tray = new Tray(img)
-  tray.setToolTip('Madaar AI — مَدار')
+  tray.setToolTip('Nerve')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'فتح Madaar AI', click: showMain },
+      { label: 'فتح Nerve', click: showMain },
       { type: 'separator' },
       {
         label: 'خروج',
@@ -126,7 +126,7 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows (matches electron-builder.yml appId)
-  electronApp.setAppUserModelId('com.tareknahas.madaar')
+  electronApp.setAppUserModelId('com.tareknahas.nerve')
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.

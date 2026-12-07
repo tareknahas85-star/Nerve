@@ -7,6 +7,7 @@ import { isChatKind, normKind } from './media-custom'
 import { googleLoggedIn } from './google-gemini'
 import { googleNativeFetch } from './google-native'
 import { orderCustom, type Prefer, type ScanLite } from './custom-order'
+import { curateModels } from './model-curator'
 
 export type Tier = 'TIER_1_FREE' | 'TIER_2_CHEAP' | 'TIER_3_EXPENSIVE'
 export type CustomModel = {
@@ -50,6 +51,7 @@ const DIRECT: Record<string, { label: string; baseURL: string; keyRef: 'OPENAI_A
   anthropic: { label: 'Anthropic', baseURL: 'https://api.anthropic.com/v1/', keyRef: 'ANTHROPIC_API_KEY' }
 }
 const DIRECT_FILE = 'direct-models.json'
+const DIRECT_ENABLED_FILE = 'direct-enabled.json'
 const NOT_CHAT = /(tts|whisper|transcribe|embedding|image|dall-e|moderation|realtime|audio|search|computer-use|babbage|davinci|curie|ada|sora|codex-mini|instruct)/i
 const OPENAI_CHAT = /^(gpt-|o[134]\b|o[134]-|chatgpt-)/i
 export function setDirectModels(p: string, ids: string[]): void {
@@ -63,16 +65,51 @@ export function setDirectModels(p: string, ids: string[]): void {
   })
   writeJson(DIRECT_FILE, all)
 }
-function directView(p: string, model: string): CustomModel {
+function directView(p: string, model: string, enabled = true): CustomModel {
   const d = DIRECT[p]
   const tier: Tier = /(mini|nano|haiku|flash)/i.test(model) ? 'TIER_2_CHEAP' : 'TIER_3_EXPENSIVE'
-  return { id: `d:${p}:${model}`, name: `${model} (${d.label})`, model, baseURL: d.baseURL, tier, enabled: true, last: true, keyRef: d.keyRef }
+  return { id: `d:${p}:${model}`, name: `${model} (${d.label})`, model, baseURL: d.baseURL, tier, enabled, last: true, keyRef: d.keyRef }
+}
+function enabledSetFor(p: string, ids: string[]): Set<string> {
+  const saved = readJson<Record<string, string[]>>(DIRECT_ENABLED_FILE, {})
+  if (Array.isArray(saved[p])) return new Set(saved[p])
+  if (ids.length <= 4) return new Set(ids)
+  return new Set(curateModels(ids.map((id) => ({ id }))).recommended.map((x) => x.id))
+}
+export function listDirectModelsForUi(p: 'openai' | 'anthropic'): { id: string; model: string; label: string; tier: Tier; enabled: boolean }[] {
+  const all = readJson<Record<string, string[]>>(DIRECT_FILE, {})
+  const ids = all[p] ?? []
+  const on = enabledSetFor(p, ids)
+  const d = DIRECT[p]
+  return ids.map((model) => ({
+    id: `d:${p}:${model}`,
+    model,
+    label: `${model} (${d.label})`,
+    tier: /(mini|nano|haiku|flash)/i.test(model) ? 'TIER_2_CHEAP' : 'TIER_3_EXPENSIVE',
+    enabled: on.has(model)
+  }))
+}
+export function toggleDirectModel(p: 'openai' | 'anthropic', model: string): boolean {
+  const all = readJson<Record<string, string[]>>(DIRECT_FILE, {})
+  const ids = all[p] ?? []
+  const on = enabledSetFor(p, ids)
+  const nextState = !on.has(model)
+  if (nextState) on.add(model)
+  else on.delete(model)
+  const saved = readJson<Record<string, string[]>>(DIRECT_ENABLED_FILE, {})
+  saved[p] = [...on]
+  writeJson(DIRECT_ENABLED_FILE, saved)
+  return nextState
 }
 function directModels(): CustomModel[] {
   const all = readJson<Record<string, string[]>>(DIRECT_FILE, {})
   return Object.keys(DIRECT)
     .filter((p) => !!getApiKey(DIRECT[p].keyRef)?.trim())
-    .flatMap((p) => (all[p] ?? []).map((m) => directView(p, m)))
+    .flatMap((p) => {
+      const ids = all[p] ?? []
+      const on = enabledSetFor(p, ids)
+      return ids.filter((m) => on.has(m)).map((m) => directView(p, m, true))
+    })
 }
 const keyOf = (m: CustomModel): string => (m.keyRef ? getApiKey(m.keyRef) ?? '' : getSecret(`model:${m.id}`) ?? '')
 

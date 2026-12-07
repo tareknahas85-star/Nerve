@@ -165,7 +165,7 @@ export function addAndroidTools(defs: OpenAI.Chat.ChatCompletionTool[], handlers
   handlers.set('android_screenshot', async () => {
     try {
       const png = await adb.screenshotPng()
-      const dir = join(tmpdir(), 'madaar-android')
+      const dir = join(tmpdir(), 'nerve-android')
       mkdirSync(dir, { recursive: true })
       const file = join(dir, `screen-${Date.now()}.png`)
       writeFileSync(file, png)

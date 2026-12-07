@@ -7,7 +7,7 @@ type Ov = Awaited<ReturnType<typeof window.api.platforms.overview>>
 const bar = (s: number): string => (s >= 85 ? 'bg-success' : s >= 65 ? 'bg-primary' : s >= 50 ? 'bg-warning' : 'bg-muted')
 
 // 5.18.0: كل المنصات والموديلات المحمّلة منها + ترتيب عام من الأقوى للأضعف (تقدير من الاسم والحجم، مو قياس فعلي).
-export function PlatformsPage() {
+export function PlatformsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [ov, setOv] = useState<Ov | null>(null)
   const [freeOnly, setFreeOnly] = useState(true)
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -50,8 +50,8 @@ export function PlatformsPage() {
   const ranking = ov?.ranking ?? []
   const shown = showAll ? ranking : ranking.slice(0, 25)
 
-  return (
-    <PageShell title="المنصات" subtitle="كل المنصات بموديلاتها المحمّلة، وترتيب عام من الأقوى للأضعف بغض النظر عن المنصة. الدرجة تقدير من الاسم والحجم (مو قياس فعلي).">
+  const inner = (
+    <>
       <label className="mb-3 flex items-center gap-2 text-sm">
         <input type="checkbox" checked={freeOnly} onChange={(e) => setFreeOnly(e.target.checked)} />
         المجاني فقط
@@ -138,6 +138,11 @@ export function PlatformsPage() {
         </button>
         {addMsg && <p className="text-xs">{addMsg}</p>}
       </div>
+    </>
+  )
+  return embedded ? inner : (
+    <PageShell title="المنصات" subtitle="كل المنصات بموديلاتها المحمّلة، وترتيب عام من الأقوى للأضعف بغض النظر عن المنصة. الدرجة تقدير من الاسم والحجم (مو قياس فعلي).">
+      {inner}
     </PageShell>
   )
 }

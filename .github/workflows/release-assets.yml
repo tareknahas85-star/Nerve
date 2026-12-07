@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to attach the files to (e.g. v5.9.8)
+        description: Release tag to attach the files to (e.g. v1.0.0)
         required: true
 permissions:
   contents: write
@@ -23,7 +23,7 @@ jobs:
       - run: npx electron-builder --linux AppImage deb --publish never
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.inputs.tag }}" release/Alto-AI-*-linux.* --clobber
+        run: gh release upload "${{ github.event.inputs.tag }}" release/Nerve-*-linux.* --clobber
   windows:
     runs-on: windows-latest
     steps:
@@ -41,11 +41,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          f=$(ls release/Alto-AI-*-setup.exe | head -1)
-          v=$(echo "$f" | sed -E 's/.*Alto-AI-(.*)-setup.exe/\1/')
-          cp "$f" "release/Alto-AI-$v-windows-setup.exe"
-          gh release upload "${{ github.event.inputs.tag }}" "release/Alto-AI-$v-windows-setup.exe" --clobber
-          gh release upload "${{ github.event.inputs.tag }}" docs/Alto-AI-Guide.html --clobber
+          f=$(ls release/Nerve-*-setup.exe | head -1)
+          gh release upload "${{ github.event.inputs.tag }}" "$f" --clobber
   checksums:
     needs: [linux, windows]
     runs-on: ubuntu-latest
@@ -55,6 +52,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           mkdir dl && cd dl
-          gh release download "${{ github.event.inputs.tag }}" --pattern 'Alto-AI-*'
-          sha256sum Alto-AI-* > SHA256SUMS.txt
+          gh release download "${{ github.event.inputs.tag }}" --pattern 'Nerve-*'
+          sha256sum Nerve-* > SHA256SUMS.txt
           gh release upload "${{ github.event.inputs.tag }}" SHA256SUMS.txt --clobber

@@ -170,7 +170,7 @@ async function pageDateOf(url: string): Promise<string> {
     const u = new URL(url)
     if (!/^https?:$/.test(u.protocol) || PRIVATE_HOST.test(u.hostname)) return 'غير معروف'
     const hint = urlDate(url) || 'غير معروف' // used when the site blocks the request or has no date inside the page
-    const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(7000), headers: { 'user-agent': 'Mozilla/5.0 Madaar-AI', accept: 'text/html;q=0.9,*/*;q=0.3' } })
+    const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(7000), headers: { 'user-agent': 'Mozilla/5.0 Nerve', accept: 'text/html;q=0.9,*/*;q=0.3' } })
     if (!r.ok || !/html/i.test(r.headers.get('content-type') ?? '')) return hint
     if (PRIVATE_HOST.test(new URL(r.url).hostname)) return 'غير معروف'
     const head = Buffer.from(await r.arrayBuffer()).subarray(0, 400_000).toString('utf8')
@@ -193,7 +193,7 @@ export async function webFetch(url: string, maxChars: number): Promise<string> {
   if (!/^https?:$/.test(u.protocol)) return 'Error: بس http/https'
   if (PRIVATE_HOST.test(u.hostname)) return 'Error: العناوين المحلية/الداخلية ممنوعة بهالأداة'
   try {
-    const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(25000), headers: { 'user-agent': 'Mozilla/5.0 Madaar-AI', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' } })
+    const r = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(25000), headers: { 'user-agent': 'Mozilla/5.0 Nerve', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' } })
     const fin = new URL(r.url)
     if (PRIVATE_HOST.test(fin.hostname)) return 'Error: التحويل راح لعنوان داخلي'
     const ct = r.headers.get('content-type') ?? ''
@@ -214,7 +214,7 @@ const RECENT_DF: Record<string, string> = { day: 'd', week: 'w', month: 'm', yea
 export async function webSearch(q: string, n: number, recent = ''): Promise<string> {
   try {
     const df = RECENT_DF[recent] ? '&df=' + RECENT_DF[recent] : ''
-    const r = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + df, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Mozilla/5.0 Madaar-AI' } })
+    const r = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + df, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Mozilla/5.0 Nerve' } })
     if (!r.ok) return `Error: HTTP ${r.status}`
     const html = await r.text()
     const hits: { title: string; href: string; snippet: string }[] = []

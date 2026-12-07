@@ -2,13 +2,13 @@ import { createContext, useContext, useEffect, useLayoutEffect, useState, type R
 
 export type Theme = 'light' | 'dark'
 
-export type Palette = 'obsidian' | 'syrian' | 'amber' | 'ocean'
+export type Palette = 'nerve' | 'obsidian' | 'syrian' | 'amber'
 
 export const PALETTES: { id: Palette; label: string; color: string }[] = [
-  { id: 'obsidian', label: 'أوبسيديان مَدار', color: '#6366f1' },
+  { id: 'nerve', label: 'السيان العصبي (Nerve)', color: '#00c8ff' },
+  { id: 'obsidian', label: 'أوبسيديان بنفسجي', color: '#6366f1' },
   { id: 'syrian', label: 'الهوية السورية', color: '#054239' },
-  { id: 'amber', label: 'عنبر دافئ', color: '#d97706' },
-  { id: 'ocean', label: 'محيط سماوي', color: '#0891b2' }
+  { id: 'amber', label: 'عنبر دافئ', color: '#d97706' }
 ]
 
 type ThemeContextValue = { theme: Theme; toggleTheme: () => void; palette: Palette; setPalette: (p: Palette) => void; togglePalette: () => void }
@@ -20,10 +20,10 @@ const PALETTE_KEY = 'palette'
 function getInitialPalette(): Palette {
   try {
     const saved = localStorage.getItem(PALETTE_KEY)
-    if (saved === 'syrian' || saved === 'amber' || saved === 'ocean') return saved
-    return 'obsidian'
+    if (saved === 'obsidian' || saved === 'syrian' || saved === 'amber') return saved
+    return 'nerve'
   } catch {
-    return 'obsidian'
+    return 'nerve'
   }
 }
 
@@ -43,7 +43,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     const cl = document.documentElement.classList
-    cl.remove('obsidian', 'syrian', 'amber', 'ocean')
+    cl.remove('nerve', 'obsidian', 'syrian', 'amber', 'ocean')
     cl.add(palette)
     try {
       localStorage.setItem(PALETTE_KEY, palette)

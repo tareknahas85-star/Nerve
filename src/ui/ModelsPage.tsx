@@ -13,6 +13,8 @@ import { HostField } from './HostField'
 import { toneOf } from '../core/check-soften'
 import { CheckButton, CheckPanel, useFullCheck } from './FullCheck'
 import { Chip, Empty, Modal, PageShell, TIER_LABEL, Toggle, cardCls, ghostBtn, inputCls, primaryBtn, useTab } from './components/ui'
+import { curateModels } from '../core/model-curator'
+import { PlatformsPage } from './PlatformsPage'
 import { SpendPanel } from './SpendPanel'
 import { ClaudeAccountsPanel } from './ClaudeAccountsPanel'
 
@@ -31,8 +33,111 @@ const PROVIDERS = [
   { id: 'anthropic', name: 'Anthropic', key: 'ANTHROPIC_API_KEY' },
   { id: 'claude', name: 'الحسابات الأساسية' },
   { id: 'local', name: 'محلي (Ollama / LM Studio)' },
+  { id: 'ranking', name: '📊 الترتيب الشامل للمنصات' },
   { id: 'custom', name: 'موديلات مخصصة' }
 ] as const
+
+type DirectUiModel = { id: string; model: string; label: string; tier: Tier; enabled: boolean }
+
+function DirectModelList({
+  providerName,
+  list,
+  onToggle
+}: {
+  providerName: string
+  list: DirectUiModel[]
+  onToggle: (model: string) => Promise<void>
+}): ReactElement {
+  const [showAll, setShowAll] = useState(false)
+  const [q, setQ] = useState('')
+  if (list.length === 0) {
+    return <Empty text={`اضغط «جرّب المفتاح» بعد حفظ مفتاح ${providerName} لسحب النماذج المقترحة تلقائياً.`} />
+  }
+  const { recommended, others } = curateModels(list.map((m) => ({ ...m, id: m.model })))
+  const filteredOthers = q.trim()
+    ? others.filter((m) => (m.model + ' ' + m.label).toLowerCase().includes(q.trim().toLowerCase()))
+    : others
+  const row = (m: DirectUiModel & { badge?: string }): ReactNode => (
+    <div key={m.model} className={cardCls + ' flex items-center justify-between gap-2 py-2.5'}>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span dir="ltr" className="truncate text-sm font-medium">{m.model}</span>
+          {m.badge && <Chip cls="bg-primary/15 text-primary">{m.badge}</Chip>}
+          <Chip cls={TIER_LABEL[m.tier]?.cls ?? ''}>{TIER_LABEL[m.tier]?.label ?? m.tier}</Chip>
+        </div>
+      </div>
+      <Toggle checked={m.enabled} label={`تفعيل ${m.model}`} onChange={() => void onToggle(m.model)} />
+    </div>
+  )
+  return (
+    <div className="mt-4 space-y-3">
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">⭐ النماذج المقترحة إلك ({recommended.length})</h3>
+        <div className="space-y-1.5">{recommended.map((m) => row(m))}</div>
+      </div>
+      {others.length > 0 && (
+        <div>
+          <button type="button" className={ghostBtn + ' border border-outline'} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'إخفاء باقي النماذج' : `➕ عرض وإضافة باقي النماذج المتوفرة (${others.length})`}
+          </button>
+          {showAll && (
+            <div className="mt-2 space-y-2">
+              <input className={inputCls} dir="ltr" placeholder="ابحث باسم النموذج…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <div className="max-h-72 space-y-1.5 overflow-y-auto">{filteredOthers.map((m) => row(m))}</div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CuratedChecklist<T extends { id: string; added: boolean; free?: boolean }>({
+  items,
+  sel,
+  onToggle,
+  extraChip
+}: {
+  items: T[]
+  sel: Set<string>
+  onToggle: (id: string, checked: boolean) => void
+  extraChip?: (item: T) => ReactNode
+}): ReactElement {
+  const [showAll, setShowAll] = useState(false)
+  const [q, setQ] = useState('')
+  const { recommended, others } = curateModels(items)
+  const filteredOthers = q.trim() ? others.filter((x) => x.id.toLowerCase().includes(q.trim().toLowerCase())) : others
+  const renderRow = (x: T & { badge?: string }): ReactNode => (
+    <label key={x.id} className="flex items-center gap-2 text-xs">
+      <input type="checkbox" disabled={x.added} checked={x.added || sel.has(x.id)} onChange={(e) => onToggle(x.id, e.target.checked)} />
+      <span dir="ltr" className="font-mono">{x.id}</span>
+      {x.badge && <Chip cls="bg-primary/15 text-primary">{x.badge}</Chip>}
+      {x.added && <Chip>مضاف</Chip>}
+      {extraChip?.(x)}
+    </label>
+  )
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="mb-1 text-xs font-semibold text-primary">⭐ المقترح إلك (النخبة)</div>
+        <div className="space-y-1.5">{recommended.map((x) => renderRow(x))}</div>
+      </div>
+      {others.length > 0 && (
+        <div>
+          <button type="button" className={ghostBtn + ' border border-outline text-xs'} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'إخفاء الباقي' : `➕ عرض وإضافة باقي النماذج المتوفرة (${others.length})`}
+          </button>
+          {showAll && (
+            <div className="mt-2 space-y-2">
+              <input className={inputCls} dir="ltr" placeholder="ابحث…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <div className="max-h-56 space-y-1 overflow-y-auto">{filteredOthers.map((x) => renderRow(x))}</div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 // APInex: which free source goes first in the normal chat, and a manual refresh of its free list.
 function ApinexPanel() {
   const [first, setFirst] = useState<'openrouter' | 'apinex'>('openrouter')
@@ -86,10 +191,12 @@ function ApinexPanel() {
   )
 }
 
-// OpenRouter: زر سحب + قائمة المجاني بس، بدون تفعيل ولا تسكير (نفس بساطة APInex).
-function OpenRouterSimplePanel() {
+// OpenRouter: تسجيل دخول بنقرة + عرض النماذج المجانية المقترحة مع إمكانية التوسيع.
+function OpenRouterSimplePanel({ onOAuthDone }: { onOAuthDone: () => void }) {
   const [models, setModels] = useState<{ id: string; name: string; pricePerM: number }[]>([])
   const [busy, setBusy] = useState(false)
+  const [oauthBusy, setOauthBusy] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const [msg, setMsg] = useState('')
   const load = async (): Promise<void> => {
     const c = await window.api.catalog.list()
@@ -109,22 +216,67 @@ function OpenRouterSimplePanel() {
       setBusy(false)
     }
   }
+  const oauth = async (): Promise<void> => {
+    setOauthBusy(true)
+    setMsg('')
+    try {
+      const r = await window.api.openrouterOauth()
+      setMsg(r.ok ? '✅ تم تسجيل الدخول وربط OpenRouter تلقائياً!' : '❌ ' + (r.error ?? 'فشل الربط'))
+      if (r.ok) {
+        onOAuthDone()
+        await load()
+      }
+    } finally {
+      setOauthBusy(false)
+    }
+  }
+  const sorted = models.slice().sort((a, b) => estimateStrength(b.id) - estimateStrength(a.id))
+  const { recommended, others } = curateModels(sorted.map((m) => ({ ...m, free: true })))
   return (
-    <div className={`mt-3 ${cardCls}`}>
-      <h3 className="mb-2 text-sm font-semibold">الموديلات المجانية من OpenRouter</h3>
+    <div className={`mt-3 space-y-3 ${cardCls}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+        <div>
+          <div className="text-sm font-semibold">🚀 ربط سريع بحساب Google / GitHub</div>
+          <div className="text-xs text-muted">سجّل دخول عبر OpenRouter بضغطة واحدة بدون ما تنسخ أي مفتاح بإيدك.</div>
+        </div>
+        <button type="button" className={primaryBtn} onClick={() => void oauth()} disabled={oauthBusy}>
+          {oauthBusy ? 'بانتظار المتصفح…' : 'سجّل دخول بضغطة'}
+        </button>
+      </div>
       <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold">الموديلات المجانية من OpenRouter</h3>
         <button className={ghostBtn} onClick={() => void pull()} disabled={busy}>
           {busy ? 'جاري السحب…' : 'اسحب الموديلات'}
         </button>
         {models.length > 0 && <span className="text-xs text-muted">{models.length} موديل مجاني</span>}
       </div>
-      {msg && <p className="mt-2 text-xs">{msg}</p>}
-      {models.length > 0 && (
-        <ul className="mt-2 max-h-72 list-disc overflow-auto pr-5 text-xs text-muted" dir="ltr">
-          {models.slice().sort((a, b) => estimateStrength(b.id) - estimateStrength(a.id)).map((m) => (
-            <li key={m.id}>{m.id} <span className="text-[10px]">· {Math.round(estimateStrength(m.id))}</span></li>
-          ))}
-        </ul>
+      {msg && <p className="text-xs">{msg}</p>}
+      {recommended.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-xs font-semibold text-primary">⭐ المقترح إلك:</div>
+          <ul className="space-y-1 text-xs" dir="ltr">
+            {recommended.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface2/60 px-2.5 py-1.5">
+                <span className="truncate font-mono">{m.id}</span>
+                <Chip cls="bg-primary/15 text-primary">{m.badge}</Chip>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {others.length > 0 && (
+        <div>
+          <button type="button" className={ghostBtn + ' border border-outline'} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'إخفاء الباقي' : `➕ عرض باقي المجاني المتوفر (${others.length})`}
+          </button>
+          {showAll && (
+            <ul className="mt-2 max-h-60 list-disc overflow-auto pr-5 text-xs text-muted" dir="ltr">
+              {others.map((m) => (
+                <li key={m.id}>{m.id} <span className="text-[10px]">· {Math.round(estimateStrength(m.id))}</span></li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   )
@@ -177,7 +329,7 @@ function PriceRow({ m, onSaved }: { m: CustomModelInfo; onSaved: () => void }): 
   )
 }
 
-export function ModelsPage() {
+export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const chk = useFullCheck('models')
   const [prov, pickProv] = useTab('air.models.prov', PROVIDERS.map((x) => x.id), 'openrouter')
   const [has, setHas] = useState<Record<string, boolean>>({})
@@ -190,10 +342,14 @@ export function ModelsPage() {
     void window.api.catalog.list().then((c) => setCapMap(Object.fromEntries(c.models.map((x) => [x.id, { vision: x.vision, tools: x.tools, reasoning: x.reasoning }]))))
   }, [])
   const [models, setModels] = useState<CustomModelInfo[]>([])
-  const [directPicker, setDirectPicker] = useState<{ value: string; label: string; tier: string; keyed?: boolean }[]>([])
-  const loadDirect = useCallback(() => window.api.modelPicker().then(setDirectPicker), [])
+  const [openaiList, setOpenaiList] = useState<DirectUiModel[]>([])
+  const [anthropicList, setAnthropicList] = useState<DirectUiModel[]>([])
+  const loadDirect = useCallback(() => {
+    void window.api.models.directList('openai').then(setOpenaiList)
+    void window.api.models.directList('anthropic').then(setAnthropicList)
+  }, [])
   useEffect(() => {
-    void loadDirect()
+    loadDirect()
   }, [loadDirect])
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(empty)
@@ -225,14 +381,16 @@ export function ModelsPage() {
     const r = await window.api.gemini.list()
     if (!r.ok) return setGemMsg('✗ ' + (r.error ?? 'فشل'))
     setGemMsg('')
-    setGem({ list: r.models, sel: new Set() })
+    const rec = curateModels(r.models).recommended.filter((x) => !x.added).map((x) => x.id)
+    setGem({ list: r.models, sel: new Set(rec) })
   }
   const fetchRemote = async (m: CustomModelInfo, all = false): Promise<void> => {
     setRemoteBusy(m.id)
     const r = await window.api.models.fetchRemote(m.id, all)
     setRemoteBusy(null)
     if (!r.ok || !r.models) return setResults((p) => ({ ...p, [m.id]: { ok: false, message: r.error ?? 'فشل الجلب' } }))
-    setRemote({ src: m, all, list: r.models, sel: new Set(r.models.filter((x) => x.recommended && x.free && !x.added).map((x) => x.id)) })
+    const rec = curateModels(r.models).recommended.filter((x) => !x.added).map((x) => x.id)
+    setRemote({ src: m, all, list: r.models, sel: new Set(rec.length ? rec : r.models.filter((x) => x.recommended && x.free && !x.added).map((x) => x.id)) })
   }
   const load = useCallback(() => window.api.models.list().then(setModels), [])
   useEffect(() => {
@@ -364,8 +522,9 @@ export function ModelsPage() {
   )
   const head = (title: string): ReactNode => <h2 className="mb-4 text-lg font-semibold">{title}</h2>
 
-  return (
-    <PageShell title="الموديلات" subtitle="اختار المزوّد من القائمة: المفتاح، الموديلات، والتجربة بمكان واحد." action={<CheckButton c={chk} label="فحص المفاتيح والموديلات" />}>
+  const content = (
+    <>
+      {embedded && <div className="mb-3 flex justify-end"><CheckButton c={chk} label="فحص المفاتيح والموديلات" /></div>}
       <KeysNotice />
       <UsagePanel />
       <CheckPanel c={chk} />
@@ -418,7 +577,7 @@ export function ModelsPage() {
             <>
               {head('OpenRouter')}
               <KeyField name="OPENROUTER_API_KEY" verify={() => window.api.catalog.test()} onChange={setKeyHas('OPENROUTER_API_KEY')} />
-              <OpenRouterSimplePanel />
+              <OpenRouterSimplePanel onOAuthDone={() => setKeyHas('OPENROUTER_API_KEY')(true)} />
               <UsageChart />
               <h3 className="mb-2 mt-6 text-sm font-semibold text-muted">الموديلات المدمجة (حسب الطبقة)</h3>
               <div className="grid gap-3 md:grid-cols-3">
@@ -457,37 +616,22 @@ export function ModelsPage() {
                 name="OPENAI_API_KEY"
                 onChange={(v) => {
                   setKeyHas('OPENAI_API_KEY')(v)
-                  void loadDirect()
+                  loadDirect()
                 }}
                 verify={async () => {
                   const r = await window.api.providers.check('openai')
-                  void loadDirect()
+                  loadDirect()
                   return r
                 }}
               />
-              {(() => {
-                const list = directPicker.filter((m) => m.value.startsWith('custom:d:openai:'))
-                return (
-                  <div className="mt-4">
-                    <h3 className="mb-2 text-sm font-semibold text-muted">موديلات OpenAI المباشرة ({list.length})</h3>
-                    {list.length === 0 ? (
-                      <Empty text="اضغط «جرّب المفتاح» بعد حفظ OPENAI_API_KEY لسحب موديلات الدردشة المتاحة تلقائياً." />
-                    ) : (
-                      <div className="space-y-1.5">
-                        {list.map((m) => (
-                          <div key={m.value} className={cardCls + ' flex items-center justify-between gap-2 py-2.5'}>
-                            <div className="min-w-0">
-                              <div className="truncate text-sm font-medium">{m.label}</div>
-                              <div dir="ltr" className="truncate text-start text-xs text-muted">{m.value.replace('custom:d:openai:', '')}</div>
-                            </div>
-                            <Chip cls={TIER_LABEL[m.tier as keyof typeof TIER_LABEL]?.cls ?? ''}>{TIER_LABEL[m.tier as keyof typeof TIER_LABEL]?.label ?? m.tier}</Chip>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )
-              })()}
+              <DirectModelList
+                providerName="OpenAI"
+                list={openaiList}
+                onToggle={async (model) => {
+                  await window.api.models.toggleDirect('openai', model)
+                  loadDirect()
+                }}
+              />
             </>
           )}
           {prov === 'anthropic' && (
@@ -497,37 +641,22 @@ export function ModelsPage() {
                 name="ANTHROPIC_API_KEY"
                 onChange={(v) => {
                   setKeyHas('ANTHROPIC_API_KEY')(v)
-                  void loadDirect()
+                  loadDirect()
                 }}
                 verify={async () => {
                   const r = await window.api.providers.check('anthropic')
-                  void loadDirect()
+                  loadDirect()
                   return r
                 }}
               />
-              {(() => {
-                const list = directPicker.filter((m) => m.value.startsWith('custom:d:anthropic:'))
-                return (
-                  <div className="mt-4">
-                    <h3 className="mb-2 text-sm font-semibold text-muted">موديلات Claude المباشرة ({list.length})</h3>
-                    {list.length === 0 ? (
-                      <Empty text="اضغط «جرّب المفتاح» بعد حفظ ANTHROPIC_API_KEY لسحب موديلات Claude المتاحة تلقائياً." />
-                    ) : (
-                      <div className="space-y-1.5">
-                        {list.map((m) => (
-                          <div key={m.value} className={cardCls + ' flex items-center justify-between gap-2 py-2.5'}>
-                            <div className="min-w-0">
-                              <div className="truncate text-sm font-medium">{m.label}</div>
-                              <div dir="ltr" className="truncate text-start text-xs text-muted">{m.value.replace('custom:d:anthropic:', '')}</div>
-                            </div>
-                            <Chip cls={TIER_LABEL[m.tier as keyof typeof TIER_LABEL]?.cls ?? ''}>{TIER_LABEL[m.tier as keyof typeof TIER_LABEL]?.label ?? m.tier}</Chip>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )
-              })()}
+              <DirectModelList
+                providerName="Anthropic"
+                list={anthropicList}
+                onToggle={async (model) => {
+                  await window.api.models.toggleDirect('anthropic', model)
+                  loadDirect()
+                }}
+              />
             </>
           )}
           {prov === 'claude' && (
@@ -573,6 +702,12 @@ export function ModelsPage() {
         </div>
       )}
               {customList(localModels)}
+            </>
+          )}
+          {prov === 'ranking' && (
+            <>
+              {head('الترتيب الشامل للمنصات')}
+              <PlatformsPage embedded />
             </>
           )}
           {prov === 'custom' && (
@@ -637,16 +772,17 @@ export function ModelsPage() {
       {gem && (
         <Modal title="موديلات Gemini" onClose={() => setGem(null)}>
           <div className="space-y-3">
-            <p className="text-xs text-muted">{gem.list.length} موديل. بتنضاف بنفس مفتاح Gemini المحفوظ؛ الـ pro بطبقة "قوي" والباقي بـ "رخيص".</p>
-            <div className="max-h-80 space-y-1 overflow-y-auto">
-              {gem.list.map((x) => (
-                <label key={x.id} className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" disabled={x.added} checked={x.added || gem.sel.has(x.id)} onChange={(e) => { const s2 = new Set(gem.sel); if (e.target.checked) s2.add(x.id); else s2.delete(x.id); setGem({ ...gem, sel: s2 }) }} />
-                  <span dir="ltr" className="font-mono">{x.id}</span>
-                  {x.added && <Chip>مضاف</Chip>}
-                </label>
-              ))}
-            </div>
+            <p className="text-xs text-muted">النخبة مقترحة تلقائياً بالأعلى. اختار ما يناسبك ({gem.list.length} متوفر).</p>
+            <CuratedChecklist
+              items={gem.list}
+              sel={gem.sel}
+              onToggle={(id, checked) => {
+                const s2 = new Set(gem.sel)
+                if (checked) s2.add(id)
+                else s2.delete(id)
+                setGem({ ...gem, sel: s2 })
+              }}
+            />
             <div className="flex justify-end gap-2">
               <button className={ghostBtn} onClick={() => setGem(null)}>إلغاء</button>
               <button className={primaryBtn} disabled={!gem.sel.size} onClick={async () => { await window.api.gemini.import([...gem.sel]); setGem(null); load() }}>ضيف المحدد ({gem.sel.size})</button>
@@ -655,23 +791,24 @@ export function ModelsPage() {
         </Modal>
       )}
       {remote && (
-        <Modal title={`موديلات مجانية من ${remote.src.baseURL}`} onClose={() => setRemote(null)}>
+        <Modal title={`موديلات من ${remote.src.baseURL}`} onClose={() => setRemote(null)}>
           <div className="space-y-3">
-            <p className="text-xs text-muted">{remote.list.length} موديل مجاني. الـcoding-* مو محددة افتراضي (غالباً محصورة بأدوات البرمجة). بتنضاف بآخر السلسلة وبنفس المفتاح المحفوظ.</p>
+            <p className="text-xs text-muted">النخبة مبرزة أولاً ({remote.list.length} متوفر).</p>
             <label className="flex items-center gap-2 text-xs">
               <input type="checkbox" checked={remote.all} onChange={(e) => fetchRemote(remote.src, e.target.checked)} />
-              عرض كل الموديلات (بما فيها المدفوعة). غير المجانية بتنضاف بطبقة "رخيص" فما بتنستخدم إلا إذا سمحت بالمدفوع.
+              عرض كل الموديلات (بما فيها المدفوعة)
             </label>
-            <div className="max-h-80 space-y-1 overflow-y-auto">
-              {remote.list.map((x) => (
-                <label key={x.id} className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" disabled={x.added} checked={x.added || remote.sel.has(x.id)} onChange={(e) => { const s = new Set(remote.sel); if (e.target.checked) s.add(x.id); else s.delete(x.id); setRemote({ ...remote, sel: s }) }} />
-                  <span dir="ltr" className="font-mono">{x.id}</span>
-                  {x.added && <Chip>مضاف</Chip>}
-                  {!x.free && <Chip>مدفوع/غير مؤكد</Chip>}
-                </label>
-              ))}
-            </div>
+            <CuratedChecklist
+              items={remote.list}
+              sel={remote.sel}
+              onToggle={(id, checked) => {
+                const s = new Set(remote.sel)
+                if (checked) s.add(id)
+                else s.delete(id)
+                setRemote({ ...remote, sel: s })
+              }}
+              extraChip={(x) => (!x.free ? <Chip>مدفوع</Chip> : null)}
+            />
             <div className="flex justify-end gap-2">
               <button className={ghostBtn} onClick={() => setRemote(null)}>إلغاء</button>
               <button className={primaryBtn} disabled={!remote.sel.size} onClick={async () => { await window.api.models.importRemote(remote.src.id, remote.list.filter((x) => remote.sel.has(x.id)).map((x) => ({ id: x.id, free: x.free }))); setRemote(null); load() }}>ضيف المحدد ({remote.sel.size})</button>
@@ -690,6 +827,12 @@ export function ModelsPage() {
           </div>
         </Modal>
       )}
+    </>
+  )
+
+  return embedded ? content : (
+    <PageShell title="الموديلات" subtitle="اختار المزوّد من القائمة: المفتاح، الموديلات، والتجربة بمكان واحد." action={<CheckButton c={chk} label="فحص المفاتيح والموديلات" />}>
+      {content}
     </PageShell>
   )
 }
@@ -748,7 +891,8 @@ function GoogleAccountPanel({ onChanged }: { onChanged: () => void }): ReactElem
                 const r = await window.api.gauth.list()
                 setBusy('')
                 if (!r.ok) return setMsg({ ok: false, text: '✗ ' + (r.error ?? 'فشل') })
-                setList({ list: r.models, sel: new Set() })
+                const rec = curateModels(r.models).recommended.filter((x) => !x.added).map((x) => x.id)
+                setList({ list: r.models, sel: new Set(rec) })
               }}
             >
               {busy === 'list' ? 'عم أجلب…' : 'اسحب الموديلات'}
@@ -767,16 +911,17 @@ function GoogleAccountPanel({ onChanged }: { onChanged: () => void }): ReactElem
       {list && (
         <Modal title="موديلات Gemini (حساب غوغل)" onClose={() => setList(null)}>
           <div className="space-y-3">
-            <p className="text-xs text-muted">{list.list.length} موديل. بتنضاف بدخول حسابك؛ الـ pro بطبقة "قوي" والباقي بـ "رخيص".</p>
-            <div className="max-h-80 space-y-1 overflow-y-auto">
-              {list.list.map((x) => (
-                <label key={x.id} className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" disabled={x.added} checked={x.added || list.sel.has(x.id)} onChange={(e) => { const s2 = new Set(list.sel); if (e.target.checked) s2.add(x.id); else s2.delete(x.id); setList({ ...list, sel: s2 }) }} />
-                  <span dir="ltr" className="font-mono">{x.id}</span>
-                  {x.added && <Chip>مضاف</Chip>}
-                </label>
-              ))}
-            </div>
+            <p className="text-xs text-muted">النخبة مقترحة تلقائياً بالأعلى ({list.list.length} متوفر).</p>
+            <CuratedChecklist
+              items={list.list}
+              sel={list.sel}
+              onToggle={(id, checked) => {
+                const s2 = new Set(list.sel)
+                if (checked) s2.add(id)
+                else s2.delete(id)
+                setList({ ...list, sel: s2 })
+              }}
+            />
             <div className="flex justify-end gap-2">
               <button className={ghostBtn} onClick={() => setList(null)}>إلغاء</button>
               <button className={primaryBtn} disabled={!list.sel.size} onClick={async () => { await window.api.gauth.import([...list.sel]); setList(null); onChanged() }}>ضيف المحدد ({list.sel.size})</button>

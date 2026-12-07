@@ -1,5 +1,5 @@
-appId: com.tareknahas.madaar
-productName: Madaar AI
+appId: com.tareknahas.nerve
+productName: Nerve
 directories:
   buildResources: resources
   output: release
@@ -28,16 +28,16 @@ extraResources:
 asarUnpack:
   - resources/**
 win:
-  executableName: madaar-ai
+  executableName: nerve
   target:
     - nsis
   icon: resources/icon.png
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  artifactName: Madaar-AI-${version}-setup.${ext}
-  shortcutName: Madaar AI
-  uninstallDisplayName: Madaar AI
+  artifactName: Nerve-${version}-setup.${ext}
+  shortcutName: Nerve
+  uninstallDisplayName: Nerve
   createDesktopShortcut: always
 mac:
   entitlementsInherit: build/entitlements.mac.plist
@@ -50,7 +50,7 @@ mac:
 dmg:
   artifactName: ${name}-${version}.${ext}
 linux:
-  executableName: madaar-ai
+  executableName: nerve
   target:
     - AppImage
     - deb
@@ -61,15 +61,15 @@ linux:
     - --no-sandbox
   desktop:
     entry:
-      Name: Madaar AI
-      Comment: Multi-model AI agent studio with MCP connectors
+      Name: Nerve
+      Comment: Your Digital Nervous System — Universal AI Studio & Desktop Agent
       Categories: Utility;Development;
-  artifactName: Madaar-AI-${version}-linux.${ext}
+  artifactName: Nerve-${version}-linux.${ext}
 appImage:
-  artifactName: Madaar-AI-${version}-linux.${ext}
+  artifactName: Nerve-${version}-linux.${ext}
 npmRebuild: false
 publish:
   provider: github
   owner: tareknahas85-star
-  repo: Madaar-AI
+  repo: Nerve
   releaseType: release

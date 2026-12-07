@@ -21,6 +21,15 @@ type Props = {
 
 const EMPTY_INFO: ViewInfo = { open: false, host: '', zoom: 1, font: 'افتراضي', reader: false, bookmarked: false, local: false }
 
+const WEB_DOCK: { label: string; url: string }[] = [
+  { label: 'ChatGPT', url: 'https://chatgpt.com' },
+  { label: 'Claude', url: 'https://claude.ai' },
+  { label: 'Gemini', url: 'https://gemini.google.com' },
+  { label: 'Perplexity', url: 'https://www.perplexity.ai' },
+  { label: 'Canva', url: 'https://www.canva.com' },
+  { label: 'Pinterest', url: 'https://www.pinterest.com' }
+]
+
 export function SideBrowserPanel({ width, onWidthChange, onClose }: Props): ReactElement {
   const [address, setAddress] = useState('')
   const [page, setPage] = useState<SideState>({ open: false, url: null, width, canGoBack: false })
@@ -245,9 +254,30 @@ export function SideBrowserPanel({ width, onWidthChange, onClose }: Props): Reac
           </button>
         </div>
 
+        <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-outline bg-surface2/50 px-2 text-[11px]" dir="ltr">
+          {WEB_DOCK.map((d) => {
+            const active = (page.url ?? '').includes(new URL(d.url).hostname.replace(/^www\./, ''))
+            return (
+              <button
+                key={d.url}
+                type="button"
+                onClick={() => {
+                  setAddress(d.url)
+                  void go(d.url)
+                }}
+                className={`shrink-0 rounded-full border px-2.5 py-0.5 transition ${
+                  active ? 'border-primary bg-primary/15 font-semibold text-primary' : 'border-outline bg-surface hover:bg-surface2'
+                }`}
+              >
+                {d.label}
+              </button>
+            )
+          })}
+        </div>
+
         {/* Address suggestions. data-side-overlay hides the native page so this list is visible above it. */}
         {showSugs && (
-          <ul data-side-overlay role="listbox" dir="ltr" className="absolute start-2 end-2 top-11 z-40 max-h-72 overflow-auto rounded-xl border border-outline bg-surface p-1 shadow-lg">
+          <ul data-side-overlay role="listbox" dir="ltr" className="absolute start-2 end-2 top-20 z-40 max-h-72 overflow-auto rounded-xl border border-outline bg-surface p-1 shadow-lg">
             {sugs.map((s) => (
               <li key={s.url} role="option" aria-selected={false}>
                 <button
@@ -271,7 +301,7 @@ export function SideBrowserPanel({ width, onWidthChange, onClose }: Props): Reac
         )}
 
         {menu && (
-          <div data-side-overlay role="menu" className="absolute start-2 end-2 top-11 z-40 max-h-[80vh] overflow-auto rounded-xl border border-outline bg-surface p-2 shadow-lg">
+          <div data-side-overlay role="menu" className="absolute start-2 end-2 top-20 z-40 max-h-[80vh] overflow-auto rounded-xl border border-outline bg-surface p-2 shadow-lg">
             {menu === 'menu' && (
               <>
                 <button className={itemCls} disabled={busy} onClick={() => void act(() => window.api.side.openFile())}>

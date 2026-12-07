@@ -1,6 +1,7 @@
 import { DEFAULT_ALLOWED, classifyApp } from '../core/hands-guard'
 import { readJson, writeJson } from '../core/json-store'
-import { fetchRemoteModels, importRemoteModels, setCustomModelKey, setCustomModelPosition } from '../core/custom-models'
+import { fetchRemoteModels, importRemoteModels, setCustomModelKey, setCustomModelPosition, listDirectModelsForUi, toggleDirectModel } from '../core/custom-models'
+import { startOpenRouterOAuth } from './openrouter-oauth'
 import { listDirShallow } from '../core/project-files'
 import { lintSkill } from '../skills/lint'
 import { freeOnly, setFreeOnly } from '../core/spend'
@@ -221,6 +222,11 @@ export function registerManagementHandlers(): void {
   // ---- Custom models
   ipcMain.handle('models:list', () => listAllCustomModelViews())
   ipcMain.handle('models:detectLocal', () => detectLocalModels())
+  ipcMain.handle('models:directList', (_e, p: unknown) => (p === 'openai' || p === 'anthropic' ? listDirectModelsForUi(p) : []))
+  ipcMain.handle('models:toggleDirect', (_e, p: unknown, model: unknown) =>
+    (p === 'openai' || p === 'anthropic') && typeof model === 'string' ? toggleDirectModel(p, model) : false
+  )
+  ipcMain.handle('openrouter:oauth', () => startOpenRouterOAuth())
   // ---- Ollama: install / start / download / delete from inside the app
   ipcMain.handle('ollama:status', async () => ({
     state: await ollamaState(),
