@@ -28,7 +28,7 @@ const DEFAULTS: Prefs = {
   securityToolsEnabled: false,
   autoMemoryEnabled: true,
   masterModel: '',
-  subscriptionEngines: false
+  subscriptionEngines: true
 }
 
 export function getPrefs(): Prefs {
@@ -45,7 +45,7 @@ export function getPrefs(): Prefs {
     securityToolsEnabled: s.securityToolsEnabled === true,
     autoMemoryEnabled: s.autoMemoryEnabled !== false,
     masterModel: typeof s.masterModel === 'string' ? s.masterModel : '',
-    subscriptionEngines: s.subscriptionEngines === true
+    subscriptionEngines: s.subscriptionEngines !== false
   }
 }
 

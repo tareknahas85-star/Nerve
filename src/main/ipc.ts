@@ -162,10 +162,10 @@ export function registerIpcHandlers(): void {
     ...(hasNvidiaKey() ? nvidiaFreeIds().map((id) => ({ value: id, label: id.replace(/^nvidia:/, '') + ' (NVIDIA)', tier: 'TIER_1_FREE' })) : []),
     // 5.18.0: موديلات Hugging Face المجانية يلي بتدعم الأدوات (بعد سحب القائمة من الإعدادات).
     ...hfFreeCached().filter((m) => m.tools).map((m) => ({ value: 'hf:' + m.id, label: m.id + ' (HF)', tier: 'TIER_1_FREE' })),
-    // Subscription accounts through their official CLI: hidden unless TRL_DEV_SUBSCRIPTION_ENGINES=1 (انظر feature-flags.ts).
-    ...(subscriptionEnginesEnabled() && geminiCliPath() ? [{ value: GEMINI_CLI, label: 'Gemini (Antigravity)', tier: 'SUBSCRIPTION' }] : []),
-    ...(subscriptionEnginesEnabled() && codexCliPath() ? [{ value: CODEX_CLI, label: 'ChatGPT Codex (حسابك، الافتراضي)', tier: 'SUBSCRIPTION' }] : []),
-    ...(subscriptionEnginesEnabled() && codexCliPath() ? codexModelsList().map((slug) => ({ value: CODEX_MODEL_PREFIX + slug, label: 'ChatGPT Codex: ' + slug, tier: 'SUBSCRIPTION' })) : []),
+    // Subscription accounts through their official CLI (enabled by default in prefs).
+    ...(subscriptionEnginesEnabled() && geminiCliPath() ? [{ value: GEMINI_CLI, label: 'Google Gemini (حسابك — اشتراك)', tier: 'SUBSCRIPTION' }] : []),
+    ...(subscriptionEnginesEnabled() && codexCliPath() ? [{ value: CODEX_CLI, label: 'ChatGPT (حسابك — الافتراضي)', tier: 'SUBSCRIPTION' }] : []),
+    ...(subscriptionEnginesEnabled() && codexCliPath() ? codexModelsList().map((slug) => ({ value: CODEX_MODEL_PREFIX + slug, label: 'ChatGPT: ' + slug + ' (حسابك)', tier: 'SUBSCRIPTION' })) : []),
     ...(subscriptionEnginesEnabled() && claudeCliPath() ? [CLAUDE_CLI, ...CLAUDE_CLI_MODELS.map((x) => x.id)].map((id) => ({ value: id, label: cliModelName(id), tier: 'SUBSCRIPTION' })) : [])
   ]
   const parseMode = (raw: unknown): RunMode => {

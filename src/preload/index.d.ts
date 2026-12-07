@@ -565,7 +565,15 @@ declare global {
         get: () => Promise<Record<string, { value: string; default: string; custom: boolean }>>
         set: (id: string, url: string) => Promise<{ ok: boolean; error?: string; value: string }>
       }
-      engineAccounts: { status: () => Promise<{ gemini: { installed: boolean; loggedIn: boolean }; codex: { installed: boolean; loggedIn: boolean }; claude: { installed: boolean; loggedIn: boolean } }>; login: (k: string) => Promise<{ ok: boolean; error?: string }> }
+      engineAccounts: {
+        status: () => Promise<{
+          gemini: { installed: boolean; loggedIn: boolean; email?: string; plan?: string; mode?: 'subscription' | 'key' | 'none' }
+          codex: { installed: boolean; loggedIn: boolean; email?: string; plan?: string }
+          claude: { installed: boolean; loggedIn: boolean; email?: string; plan?: string }
+        }>
+        login: (k: string) => Promise<{ ok: boolean; error?: string }>
+        test: (k: 'gemini' | 'codex' | 'claude') => Promise<{ ok: boolean; message: string }>
+      }
       agentMode: { get: () => Promise<boolean>; set: (v: boolean) => Promise<boolean> }
       claudeAcct: {
         get: () => Promise<{ cfg: { active: 'work' | 'personal'; auto: boolean }; work: { installed: boolean; loggedIn: boolean; email?: string; plan?: string }; personal: { installed: boolean; loggedIn: boolean; email?: string; plan?: string } }>

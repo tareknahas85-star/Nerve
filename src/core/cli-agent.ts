@@ -4,7 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { findOnPath, isWin } from './platform'
-import { claudeCliPath, claudeCliStatus, cleanEnv, getClaudeAcctCfg } from './cli-models'
+import { claudeCliPath, claudeCliStatus, cleanEnv, cliModelAlias, getClaudeAcctCfg, runClaudeCliEx } from './cli-models'
 import { readJson, writeJson } from './json-store'
 import { getApiKey } from '../store/secure-store'
 import { recordClaudeRun } from './claude-usage'
@@ -31,11 +31,17 @@ export function codexModelsList(): string[] {
   }
 }
 export const GEMINI_CLI = 'cli:gemini'
-// Order of preference when an engine fails: Google first (paid plan), then Claude, then ChatGPT (free plan, small limit).
-// مخفية افتراضياً (انظر feature-flags.ts). فاضية = ما في محركات اشتراك في الفولباك ولا في المراجعة.
+// Order of preference when an engine fails: Google first (paid plan), then Claude, then ChatGPT.
+export const engineOrder = (): string[] => (subscriptionEnginesEnabled() ? [GEMINI_CLI, 'cli:claude', CODEX_CLI] : [])
 export const ENGINE_ORDER: string[] = subscriptionEnginesEnabled() ? [GEMINI_CLI, 'cli:claude', CODEX_CLI] : []
 export const isAgentEngine = (m: string): boolean =>
-  subscriptionEnginesEnabled() && (m === CODEX_CLI || m.startsWith(CODEX_MODEL_PREFIX) || m === GEMINI_CLI || m === 'cli:claude' || m.startsWith('cli:claude:'))
+  subscriptionEnginesEnabled() && (m === CODEX_CLI || m.startsWith(CODEX_MODEL_PREFIX) || m === GEMINI_CLI || m.startsWith('cli:gemini:') || m === 'cli:claude' || m.startsWith('cli:claude:'))
+
+export function resolveCliEngine(m: string): 'codex' | 'gemini' | 'claude' {
+  if (m === CODEX_CLI || m.startsWith(CODEX_MODEL_PREFIX)) return 'codex'
+  if (m === GEMINI_CLI || m.startsWith('cli:gemini:')) return 'gemini'
+  return 'claude'
+}
 
 // "وضع الاستقلال الكامل": OFF by default. ON = the engines run without any permission prompts or sandbox.
 // OFF = Claude limited to edits + an allow-list of tools, Codex sandboxed to the working folder.
@@ -240,7 +246,7 @@ async function runCodexAgentOnce(prompt: string, o: Opts): Promise<AgentResult> 
   const env = { ...process.env }
   delete env.OPENAI_API_KEY // use the signed-in ChatGPT account, not a billed key
   const sandbox = getFullAutonomy() ? 'danger-full-access' : 'workspace-write'
-  const args = ['exec', '--json', '--skip-git-repo-check', '-s', sandbox, '-C', o.cwd || os.homedir(), '-o', outFile, '-m', o.model || 'gpt-5.6-terra', '-']
+  const args = ['exec', '--ignore-user-config', '--json', '--skip-git-repo-check', '-s', sandbox, '-C', o.cwd || os.homedir(), '-o', outFile, '-m', o.model || 'gpt-5.6-terra', '-']
   const tools: string[] = []
   let lastMsg = ''
   try {
@@ -271,8 +277,44 @@ async function runCodexAgentOnce(prompt: string, o: Opts): Promise<AgentResult> 
     fs.rm(outFile, { force: true }, () => undefined)
   }
 }
-// Google engine = Antigravity CLI (agy). Google shut down Gemini CLI sign-in for personal accounts, and the account route returns 403
-// (managed project), so agy runs with the Gemini API key. It runs in its own isolated profile (own settings, none of the global MCP servers).
+
+/** Plain chat answer via the signed-in ChatGPT (Codex CLI) subscription without workspace modifications. */
+export async function runCodexCliEx(prompt: string, signal?: AbortSignal, model?: string, timeoutMs = 180000, system?: string): Promise<{ text: string; model?: string }> {
+  const exe = codexCliPath()
+  if (!exe) throw new Error('أداة codex مو مثبّتة')
+  if (!codexLoggedIn()) throw new Error('حساب ChatGPT غير مسجّل الدخول بعد (اضغط تسجيل الدخول في الحسابات الأساسية)')
+  const t0 = Date.now()
+  const outFile = path.join(os.tmpdir(), 'nerve-codex-chat-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6) + '.txt')
+  const env = { ...process.env }
+  delete env.OPENAI_API_KEY
+  const args = ['exec', '--ignore-user-config', '--json', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-C', os.tmpdir(), '-o', outFile, ...(model ? ['-m', model] : []), '-']
+  const input = (system ? 'INSTRUCTIONS:\n' + system + '\n\n' : '') + prompt
+  let lastMsg = ''
+  try {
+    const r = await runProc(exe, args, input, { signal, timeoutMs, cwd: os.tmpdir() }, env, (l) => {
+      let j: { type?: string; item?: { type?: string; text?: string } }
+      try {
+        j = JSON.parse(l)
+      } catch {
+        return
+      }
+      if (j.type === 'item.completed' && j.item?.type === 'agent_message' && j.item.text) lastMsg = j.item.text
+    })
+    let text = ''
+    try {
+      text = fs.readFileSync(outFile, 'utf8').trim()
+    } catch {
+      /* none */
+    }
+    text = text || lastMsg.trim()
+    if (!text) throw new Error('codex: ' + short(r.err || 'ما رجع جواب (' + r.code + ')', 160))
+    return { text, model: model || 'ChatGPT' }
+  } finally {
+    recordEngineRun(CODEX_CLI, (Date.now() - t0) / 60000)
+    fs.rm(outFile, { force: true }, () => undefined)
+  }
+}
+
 export function geminiCliPath(): string | null {
   const p = path.join(process.env.LOCALAPPDATA ?? '', 'agy', 'bin', isWin ? 'agy.exe' : 'agy')
   if (fs.existsSync(p)) return p
@@ -287,12 +329,84 @@ function geminiKey(): string {
     return ''
   }
 }
-export const geminiLoggedIn = (): boolean => !!geminiKey()
-function ensureGeminiHome(): void {
-  const d = path.join(geminiHome(), '.gemini', 'antigravity-cli')
-  fs.mkdirSync(d, { recursive: true })
-  const f = path.join(d, 'settings.json')
-  fs.writeFileSync(f, JSON.stringify({ modelProvider: 'gemini', trustedWorkspaces: [os.homedir(), os.tmpdir()] }, null, 2))
+
+function agyStateSources(): string[] {
+  const list = [path.join(os.homedir(), '.gemini', 'antigravity-cli', 'jetski_state.pbtxt')]
+  try {
+    list.push(path.join(geminiHome(), '.gemini', 'antigravity-cli', 'jetski_state.pbtxt'))
+    const appData = app.getPath('appData')
+    if (appData) list.push(path.join(appData, 'Alto AI', 'agy-home', '.gemini', 'antigravity-cli', 'jetski_state.pbtxt'))
+  } catch {
+    /* outside Electron app context */
+  }
+  return list
+}
+
+export function hasAgySubscription(): boolean {
+  try {
+    return agyStateSources().some((p) => fs.existsSync(p) && fs.statSync(p).size > 20)
+  } catch {
+    return false
+  }
+}
+
+export const geminiLoggedIn = (): boolean => hasAgySubscription() || !!geminiKey()
+
+function ensureGeminiHome(): { useSubscription: boolean; home: string; env: NodeJS.ProcessEnv } {
+  const home = geminiHome()
+  const cliDir = path.join(home, '.gemini', 'antigravity-cli')
+  const cfgDir = path.join(home, '.gemini', 'config')
+  fs.mkdirSync(cliDir, { recursive: true })
+  fs.mkdirSync(cfgDir, { recursive: true })
+  fs.writeFileSync(path.join(cfgDir, 'mcp_config.json'), '{"mcpServers":{}}', 'utf8')
+
+  const dstState = path.join(cliDir, 'jetski_state.pbtxt')
+  const syncSources: string[] = [path.join(os.homedir(), '.gemini', 'antigravity-cli', 'jetski_state.pbtxt')]
+  try {
+    const appData = app.getPath('appData')
+    if (appData) syncSources.push(path.join(appData, 'Alto AI', 'agy-home', '.gemini', 'antigravity-cli', 'jetski_state.pbtxt'))
+  } catch {
+    /* optional */
+  }
+  let newestSrc = ''
+  let newestMtime = 0
+  for (const s of syncSources) {
+    try {
+      if (fs.existsSync(s)) {
+        const st = fs.statSync(s)
+        if (st.size > 20 && st.mtimeMs > newestMtime) {
+          newestMtime = st.mtimeMs
+          newestSrc = s
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  if (newestSrc) {
+    try {
+      const dstMtime = fs.existsSync(dstState) ? fs.statSync(dstState).mtimeMs : 0
+      if (newestMtime > dstMtime) fs.copyFileSync(newestSrc, dstState)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const useSubscription = fs.existsSync(dstState) && fs.statSync(dstState).size > 20
+  const settingsObj = useSubscription
+    ? { trustedWorkspaces: [os.homedir(), os.tmpdir()] }
+    : { modelProvider: 'gemini', trustedWorkspaces: [os.homedir(), os.tmpdir()] }
+  fs.writeFileSync(path.join(cliDir, 'settings.json'), JSON.stringify(settingsObj, null, 2), 'utf8')
+
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    USERPROFILE: home,
+    HOME: home,
+    APPDATA: path.join(home, 'AppData', 'Roaming')
+  }
+  if (useSubscription) delete env.GEMINI_API_KEY
+  else env.GEMINI_API_KEY = geminiKey()
+  return { useSubscription, home, env }
 }
 // Claude Code default for the agent engine: newest Sonnet; aliases from the picker map to full ids.
 const CLAUDE_AGENT_DEFAULT = 'claude-sonnet-5-5'
@@ -312,11 +426,9 @@ export async function runGeminiAgent(prompt: string, o: Opts): Promise<AgentResu
 async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult> {
   const exe = geminiCliPath()
   if (!exe) throw new Error('agy (Antigravity) مو مثبّتة')
-  const key = geminiKey()
-  if (!key) throw new Error('agy: ما في مفتاح Gemini (حطو من الإعدادات)')
-  ensureGeminiHome()
-  const home = geminiHome()
-  const env: NodeJS.ProcessEnv = { ...process.env, USERPROFILE: home, HOME: home, APPDATA: path.join(home, 'AppData', 'Roaming'), GEMINI_API_KEY: key }
+  const g = ensureGeminiHome()
+  if (!g.useSubscription && !geminiKey()) throw new Error('حساب Google غير مسجّل الدخول وما في مفتاح Gemini (سجّل دخول من الحسابات الأساسية أو أضف مفتاح)')
+  const env = g.env
   // The task goes through a file (command-line length / Arabic safe); the argument only points at it.
   const taskFile = path.join(os.tmpdir(), 'trl-agy-task-' + Date.now() + '.txt')
   fs.writeFileSync(taskFile, (o.system ? o.system + '\n' : '') + AUTONOMY_RULES + '\n\nالمهمة:\n' + prompt, 'utf8')
@@ -347,25 +459,165 @@ async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult>
         else errMsg = j.result.error ?? 'status ' + j.result.status
       }
     })
-    if (errMsg && !text.trim()) throw new Error('agy: ' + short(errMsg, 160))
-    if (!text.trim()) throw new Error('agy: ' + short(r.err || 'ما رجع جواب (' + r.code + ')', 160))
-    return { text: text.trim(), tools }
+    if (text.trim()) return { text: text.trim(), tools }
+    if (errMsg) throw new Error('agy: ' + short(errMsg, 160))
+    throw new Error('agy: ' + short(r.err || 'ما رجع جواب (' + r.code + ')', 160))
   } finally {
     fs.rm(taskFile, { force: true }, () => undefined)
   }
 }
 
+/** Plain chat answer via Google Antigravity CLI (signed-in Google account or Gemini key fallback). */
+export async function runGeminiCliEx(prompt: string, signal?: AbortSignal, model?: string, timeoutMs = 120000, system?: string): Promise<{ text: string; model?: string }> {
+  const exe = geminiCliPath()
+  if (!exe) throw new Error('أداة Google Antigravity (agy) مو مثبّتة')
+  const g = ensureGeminiHome()
+  if (!g.useSubscription && !geminiKey()) throw new Error('حساب Google غير مسجّل الدخول بعد (اضغط تسجيل الدخول في الحسابات الأساسية)')
+  const t0 = Date.now()
+  const fullPrompt = ((system ? 'INSTRUCTIONS:\n' + system + '\n\n' : '') + prompt).slice(-24000)
+  const sec = Math.max(25, Math.min(180, Math.round(timeoutMs / 1000)))
+  const args = ['--sandbox', '--disable-slash-commands', '--output-format', 'json', '--print-timeout', sec + 's', ...(model ? ['--model', model] : []), '-p', fullPrompt]
+  let text = ''
+  let errMsg = ''
+  try {
+    const r = await runProc(exe, args, '', { signal, timeoutMs: (sec + 10) * 1000, cwd: os.tmpdir() }, g.env, (l) => {
+      let j: { status?: string; response?: string; error?: string; event?: string; result?: { status?: string; response?: string; error?: string } }
+      try {
+        j = JSON.parse(l)
+      } catch {
+        return
+      }
+      if (j.status === 'SUCCESS' && typeof j.response === 'string') text = j.response
+      else if (j.event === 'result' && j.result?.status === 'SUCCESS') text = j.result.response ?? ''
+      else if (j.error) errMsg = String(j.error)
+      else if (j.result?.error) errMsg = String(j.result.error)
+    })
+    if (text.trim()) return { text: text.trim(), model: model || 'gemini-antigravity' }
+    throw new Error('gemini: ' + short(errMsg || r.err || 'ما رجع جواب (' + r.code + ')', 160))
+  } finally {
+    recordEngineRun(GEMINI_CLI, (Date.now() - t0) / 60000)
+  }
+}
+
+/** Unified plain-chat CLI dispatcher: routes cli:codex*, cli:gemini*, or cli:claude* to its matching engine. */
+export async function runCliChatEx(modelId: string, prompt: string, signal?: AbortSignal, timeoutMs = 180000, effort?: string, system?: string): Promise<{ text: string; model?: string }> {
+  const kind = resolveCliEngine(modelId)
+  if (kind === 'codex') return runCodexCliEx(prompt, signal, codexModelOf(modelId), timeoutMs, system)
+  if (kind === 'gemini') return runGeminiCliEx(prompt, signal, undefined, timeoutMs, system)
+  return runClaudeCliEx(prompt, signal, cliModelAlias(modelId), timeoutMs, effort, system)
+}
+
 export const codexLoggedIn = (): boolean => fs.existsSync(path.join(os.homedir(), '.codex', 'auth.json'))
 
-export type AcctKind = 'gemini' | 'codex' | 'claude'
-export async function accountsStatus(): Promise<{ gemini: { installed: boolean; loggedIn: boolean }; codex: { installed: boolean; loggedIn: boolean }; claude: { installed: boolean; loggedIn: boolean } }> {
-  const c = await claudeCliStatus('work').catch(() => ({ installed: !!claudeCliPath(), loggedIn: false }))
-  return { gemini: { installed: !!geminiCliPath(), loggedIn: geminiLoggedIn() }, codex: { installed: !!codexCliPath(), loggedIn: codexLoggedIn() }, claude: { installed: c.installed, loggedIn: c.loggedIn } }
+function codexAccountMeta(): { loggedIn: boolean; email?: string; plan?: string } {
+  const p = path.join(os.homedir(), '.codex', 'auth.json')
+  if (!fs.existsSync(p)) return { loggedIn: false }
+  try {
+    const j = JSON.parse(fs.readFileSync(p, 'utf8')) as { auth_mode?: string; tokens?: { id_token?: string } }
+    const tok = j.tokens?.id_token
+    if (typeof tok === 'string') {
+      const parts = tok.split('.')
+      if (parts.length >= 2) {
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+          email?: string
+          'https://api.openai.com/auth'?: { chatgpt_plan_type?: string }
+        }
+        const email = typeof payload.email === 'string' ? payload.email : undefined
+        const plan = payload['https://api.openai.com/auth']?.chatgpt_plan_type
+        return { loggedIn: true, email, plan }
+      }
+    }
+    return { loggedIn: true, plan: typeof j.auth_mode === 'string' ? j.auth_mode : undefined }
+  } catch {
+    return { loggedIn: true }
+  }
 }
+
+function googleCliEmailHint(): string | undefined {
+  const cands = [path.join(os.homedir(), '.gemini', 'google_accounts.json')]
+  try {
+    const appData = app.getPath('appData')
+    if (appData) cands.push(path.join(appData, 'Alto AI', 'gemini-home', '.gemini', 'google_accounts.json'))
+  } catch {
+    /* optional */
+  }
+  for (const p of cands) {
+    try {
+      if (!fs.existsSync(p)) continue
+      const j = JSON.parse(fs.readFileSync(p, 'utf8')) as { active?: string }
+      if (typeof j.active === 'string' && j.active.trim()) return j.active.trim()
+    } catch {
+      /* ignore */
+    }
+  }
+  return undefined
+}
+
+export type AcctKind = 'gemini' | 'codex' | 'claude'
+export async function accountsStatus(): Promise<{
+  gemini: { installed: boolean; loggedIn: boolean; email?: string; plan?: string; mode?: 'subscription' | 'key' | 'none' }
+  codex: { installed: boolean; loggedIn: boolean; email?: string; plan?: string }
+  claude: { installed: boolean; loggedIn: boolean; email?: string; plan?: string }
+}> {
+  const cfg = getClaudeAcctCfg()
+  const fallbackClaude = (): { installed: boolean; loggedIn: boolean; email?: string; plan?: string } => ({ installed: !!claudeCliPath(), loggedIn: false })
+  let c = await claudeCliStatus(cfg.active).catch(fallbackClaude)
+  if (!c.loggedIn) {
+    const other = cfg.active === 'work' ? 'personal' : 'work'
+    const c2 = await claudeCliStatus(other).catch(fallbackClaude)
+    if (c2.loggedIn) c = c2
+  }
+  const agySub = hasAgySubscription()
+  const hasGKey = !!geminiKey()
+  const codexMeta = codexAccountMeta()
+  return {
+    gemini: {
+      installed: !!geminiCliPath(),
+      loggedIn: geminiLoggedIn(),
+      email: agySub ? googleCliEmailHint() : undefined,
+      plan: agySub ? 'اشتراك Google متصل' : hasGKey ? 'عبر مفتاح API فقط' : undefined,
+      mode: agySub ? 'subscription' : hasGKey ? 'key' : 'none'
+    },
+    codex: { installed: !!codexCliPath(), ...codexMeta },
+    claude: { installed: c.installed, loggedIn: c.loggedIn, email: c.email, plan: c.plan }
+  }
+}
+
+export async function testEngineAccount(kind: AcctKind): Promise<{ ok: boolean; message: string }> {
+  try {
+    const modelId = kind === 'codex' ? CODEX_CLI : kind === 'gemini' ? GEMINI_CLI : 'cli:claude'
+    const r = await runCliChatEx(modelId, 'رد بكلمة واحدة فقط بدون شرح: شغال', undefined, 45000, undefined, 'أجب بكلمة واحدة فقط بالعربية.')
+    return { ok: true, message: 'شغّال ✓ — الرد: ' + r.text.slice(0, 80) }
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 // Opens a visible terminal so the user signs in himself in the browser. The app never sees or stores the tokens.
 export function accountLogin(kind: AcctKind): { ok: boolean; error?: string } {
   if (kind === 'gemini') {
-    void shell.openExternal('https://aistudio.google.com/apikey')
+    const agyExe = geminiCliPath()
+    if (!agyExe) {
+      void shell.openExternal('https://antigravity.google')
+      return { ok: true }
+    }
+    if (!isWin) return { ok: false, error: 'شغّل بالتيرمينال: agy' }
+    const bat = path.join(os.tmpdir(), 'trl-login-gemini.bat')
+    fs.writeFileSync(
+      bat,
+      [
+        '@echo off',
+        'chcp 65001 >nul',
+        'title Login Google (Antigravity)',
+        'echo افتح نافذة تسجيل الدخول بحساب Google، ثم أغلق النافذة واضغط تحديث في Nerve.',
+        'call "' + agyExe + '"',
+        'echo.',
+        'echo Done. You can close this window, then press Refresh in the app.',
+        'pause',
+        ''
+      ].join('\r\n')
+    )
+    spawn('cmd.exe', ['/c', 'start', '', bat], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
     return { ok: true }
   }
   const exe = kind === 'codex' ? codexCliPath() : claudeCliPath()

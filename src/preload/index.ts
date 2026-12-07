@@ -314,7 +314,8 @@ const api = {
   },
   engineAccounts: {
     status: () => ipcRenderer.invoke('accounts:status'),
-    login: (k: string) => ipcRenderer.invoke('accounts:login', k)
+    login: (k: string) => ipcRenderer.invoke('accounts:login', k),
+    test: (k: 'gemini' | 'codex' | 'claude') => ipcRenderer.invoke('accounts:test', k)
   },
   agentMode: {
     get: () => ipcRenderer.invoke('agentMode:get'),

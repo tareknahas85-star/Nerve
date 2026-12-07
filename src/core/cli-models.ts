@@ -19,7 +19,16 @@ export const CLAUDE_CLI_MODELS: { id: string; alias: string; label: string }[] =
 export const cliModelAlias = (m: string): string | undefined => CLAUDE_CLI_MODELS.find((x) => x.id === m)?.alias
 
 export const isCliModel = (m: string): boolean => m.startsWith(CLI_PREFIX)
-export const cliModelName = (m: string): string => (m === CLAUDE_CLI ? 'Claude (حسابك عبر Claude Code)' : (CLAUDE_CLI_MODELS.find((x) => x.id === m)?.label ?? m))
+export const isClaudeCliModel = (m: string): boolean => m === CLAUDE_CLI || m.startsWith('cli:claude:')
+export function cliModelName(m: string): string {
+  if (m === CLAUDE_CLI) return 'Claude (حسابك — اشتراك)'
+  const claudeSub = CLAUDE_CLI_MODELS.find((x) => x.id === m)
+  if (claudeSub) return claudeSub.label
+  if (m === 'cli:codex') return 'ChatGPT (حسابك — اشتراك)'
+  if (m.startsWith('cli:codex:')) return 'ChatGPT ' + m.slice('cli:codex:'.length) + ' (حسابك)'
+  if (m === 'cli:gemini') return 'Google Gemini (حسابك — اشتراك)'
+  return m
+}
 
 export function claudeCliPath(): string | null {
   const onPath = findOnPath('claude')
@@ -43,7 +52,61 @@ export const setClaudeAcctCfg = (p: Partial<AcctCfg>): AcctCfg => {
   return n
 }
 export const personalClaudeDir = (): string => path.join(app.getPath('userData'), 'claude-personal')
-const hasCreds = (a: ClaudeAcct): boolean => a === 'work' || fs.existsSync(path.join(personalClaudeDir(), '.credentials.json'))
+
+// Read-only one-time seed: if Nerve's personal Claude folder has no credentials yet,
+// copy existing credentials/meta from Alto AI's claude-personal folder without modifying Alto AI.
+function seedPersonalClaudeFromAlto(): void {
+  try {
+    const pDir = personalClaudeDir()
+    const dstCreds = path.join(pDir, '.credentials.json')
+    if (fs.existsSync(dstCreds)) return
+    const appDataDir = app.getPath('appData')
+    if (!appDataDir) return
+    const srcDir = path.join(appDataDir, 'Alto AI', 'claude-personal')
+    const srcCreds = path.join(srcDir, '.credentials.json')
+    if (!fs.existsSync(srcCreds)) return
+    fs.mkdirSync(pDir, { recursive: true })
+    fs.copyFileSync(srcCreds, dstCreds)
+    const srcCfg = path.join(srcDir, '.claude.json')
+    const dstCfg = path.join(pDir, '.claude.json')
+    if (fs.existsSync(srcCfg) && !fs.existsSync(dstCfg)) {
+      fs.copyFileSync(srcCfg, dstCfg)
+    }
+  } catch {
+    /* optional migration */
+  }
+}
+
+function readClaudeOauthMeta(acct: ClaudeAcct): { email?: string; plan?: string } {
+  try {
+    const cfgPath = acct === 'work' ? path.join(os.homedir(), '.claude.json') : path.join(personalClaudeDir(), '.claude.json')
+    if (!fs.existsSync(cfgPath)) return {}
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+      oauthAccount?: {
+        emailAddress?: string
+        organizationName?: string
+        seatTier?: string
+        billingType?: string
+      }
+    }
+    const oa = parsed.oauthAccount
+    if (!oa) return {}
+    const email = typeof oa.emailAddress === 'string' && oa.emailAddress ? oa.emailAddress : undefined
+    const plan =
+      oa.organizationName ||
+      oa.seatTier ||
+      (oa.billingType === 'stripe_subscription' ? 'اشتراك مفعّل' : undefined)
+    return { email, plan }
+  } catch {
+    return {}
+  }
+}
+
+const hasCreds = (a: ClaudeAcct): boolean => {
+  if (a === 'work') return true
+  seedPersonalClaudeFromAlto()
+  return fs.existsSync(path.join(personalClaudeDir(), '.credentials.json'))
+}
 
 export function cleanEnv(acct: ClaudeAcct = 'work'): NodeJS.ProcessEnv {
   const env = { ...process.env }
@@ -78,10 +141,18 @@ export function claudeCliStatus(acct: ClaudeAcct = 'work'): Promise<{ installed:
   return new Promise((resolve) => {
     const exe = claudeCliPath()
     if (!exe) return resolve({ installed: false, loggedIn: false })
+    if (acct === 'personal') seedPersonalClaudeFromAlto()
     execFile(exe, ['auth', 'status'], { timeout: 20000, windowsHide: true, env: cleanEnv(acct), cwd: os.tmpdir() }, (_e, out) => {
       try {
         const j = JSON.parse(String(out))
-        resolve({ installed: true, loggedIn: !!j.loggedIn, email: j.email, plan: j.subscriptionType })
+        const loggedIn = !!j.loggedIn
+        const meta = loggedIn ? readClaudeOauthMeta(acct) : {}
+        resolve({
+          installed: true,
+          loggedIn,
+          email: j.email || meta.email,
+          plan: j.subscriptionType || meta.plan
+        })
       } catch {
         resolve({ installed: true, loggedIn: false })
       }

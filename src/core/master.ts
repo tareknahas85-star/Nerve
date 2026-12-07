@@ -7,7 +7,8 @@ import { getApiKey } from '../store/secure-store'
 import { apinexClient, apinexModelId, hasApinexKey, isApinexModel } from './apinex'
 import { skillCatalog } from '../skills/loader'
 import { emitProgress, currentSignal } from './progress'
-import { cliModelAlias, cliModelName, isCliModel, runClaudeCliEx } from './cli-models'
+import { cliModelName, isCliModel } from './cli-models'
+import { runCliChatEx } from './cli-agent'
 import { subscriptionEnginesEnabled } from './feature-flags'
 import { modelBlockReason, noteModelFailure, noteRateLimit, noteModelOk, blockNote } from './model-health'
 import { isLocalBaseURL } from './local-guard'
@@ -205,9 +206,9 @@ export function masterClientFor(chosen: string): { client: OpenAI; modelId: stri
   return { client: new OpenAI({ baseURL: hostOf('openrouter'), apiKey: key, timeout: 90000, maxRetries: 0 }), modelId: chosen }
 }
 
-// Master through the signed-in Claude account (official `claude` CLI, no API key). Only reachable while subscription engines are enabled.
+// Master through the signed-in subscription CLI (Claude / ChatGPT / Gemini, no API key).
 export async function askViaCli(chosen: string, system: string, userInput: string, names: string[], timeoutMs = 60000): Promise<Analysis | null> {
-  const r = await runClaudeCliEx(userInput, currentSignal(), cliModelAlias(chosen), timeoutMs, undefined, system)
+  const r = await runCliChatEx(chosen, userInput, currentSignal(), timeoutMs, undefined, system)
   return parseAnalysis(r.text, names)
 }
 
