@@ -24,6 +24,7 @@ const BUILTIN: { tier: Tier; models: string[] }[] = [
   { tier: 'TIER_3_EXPENSIVE', models: ['anthropic/claude-sonnet-5', 'openai/gpt-4o'] }
 ]
 const PROVIDERS = [
+  { id: 'claude', name: '🔑 الحسابات الأساسية (تسجيل دخول)' },
   { id: 'general', name: 'عام: المجاني والتكلفة' },
   { id: 'openrouter', name: 'OpenRouter', key: 'OPENROUTER_API_KEY' },
   { id: 'apinex', name: 'APInex', key: 'APINEX_API_KEY' },
@@ -31,7 +32,6 @@ const PROVIDERS = [
   { id: 'gemini', name: 'Gemini', key: 'GEMINI_API_KEY' },
   { id: 'openai', name: 'OpenAI', key: 'OPENAI_API_KEY' },
   { id: 'anthropic', name: 'Anthropic', key: 'ANTHROPIC_API_KEY' },
-  { id: 'claude', name: 'الحسابات الأساسية' },
   { id: 'local', name: 'محلي (Ollama / LM Studio)' },
   { id: 'ranking', name: '📊 الترتيب الشامل للمنصات' },
   { id: 'custom', name: 'موديلات مخصصة' }
@@ -285,20 +285,15 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai/'
 const empty = { name: '', model: '', baseURL: '', apiKey: '', tier: 'TIER_2_CHEAP' as Tier, kind: 'chat' as 'chat' | 'image' | 'audio' | 'video', desc: '', limit: '' }
 const KIND_LABEL = { chat: 'محادثة', image: 'توليد صور', audio: 'توليد صوت', video: 'توليد فيديو' } as const
 
-// شرح المفاتيح + التنبيه: البرنامج ما بيستعمل حسابات الاشتراك الشخصية، كل واحد يضيف مفاتيحه من حسابه.
+// شرح نظام الحساب المزدوج + المفاتيح: حساب اشتراك أساسي (Claude / ChatGPT / Google) + مفاتيح API إضافية.
 function KeysNotice(): ReactElement {
   return (
     <div className={`${cardCls} mb-4 space-y-2 p-4 text-[12px] leading-6`}>
-      <div className="font-semibold">كيف تجيب مفتاح لكل مزوّد</div>
+      <div className="font-semibold">نظام الحساب المزدوج والمفاتيح في Nerve</div>
       <ul className="list-disc space-y-1 ps-5">
-        <li>Google (Gemini): مفتاح من AI Studio على aistudio.google.com ← API key. فيه طبقة مجانية، بس شوف شروطها الحالية.</li>
-        <li>Anthropic (Claude): مفتاح من console.anthropic.com ← API Keys. هذا مدفوع حسب الاستخدام.</li>
-        <li>OpenAI (ChatGPT / GPT): مفتاح من platform.openai.com ← API keys. هذا مدفوع حسب الاستخدام.</li>
-        <li>OpenRouter: مفتاح واحد يفتح كثير موديلات، وفيه موديلات مجانية (:free).</li>
+        <li><b>١. الحسابات الأساسية (تسجيل دخول بالاشتراك):</b> لـ <b>Claude</b> و<b>ChatGPT</b> و<b>Google Gemini</b> — للاستفادة من رصيد اشتراكك الأسبوعي أو الشهري مباشرة بدون صرف رصيد API.</li>
+        <li><b>٢. حسابات المفاتيح الإضافية (API Keys):</b> يمكنك وضع مفتاح API بجانب الحساب الأساسي لكل مزوّد، أو استخدام مفاتيح OpenRouter وNVIDIA وAPInex.</li>
       </ul>
-      <div className="rounded-card border border-warning/40 bg-warning/10 p-2 text-[11px]">
-        البرنامج ما يستعمل حسابات الاشتراك الشخصية (Claude أو Google AI أو ChatGPT) لتسجيل الدخول، لأن شروط هالخدمات تمنع ذلك. كل مستخدم يضيف مفاتيح API الخاصة فيه من حسابه. أنت مسؤول عن الالتزام بشروط كل مزوّد، وبالقوانين المعمول فيها ببلدك. المطوّر ما يوفّر حسابات أو مفاتيح، ولا يتحمّل مسؤولية الاستخدام اللي يخالف الشروط.
-      </div>
     </div>
   )
 }
@@ -331,11 +326,16 @@ function PriceRow({ m, onSaved }: { m: CustomModelInfo; onSaved: () => void }): 
 
 export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const chk = useFullCheck('models')
-  const [prov, pickProv] = useTab('air.models.prov', PROVIDERS.map((x) => x.id), 'openrouter')
+  const [prov, pickProv] = useTab('air.models.prov', PROVIDERS.map((x) => x.id), 'claude')
   const [has, setHas] = useState<Record<string, boolean>>({})
+  const [engStatus, setEngStatus] = useState<Awaited<ReturnType<typeof window.api.engineAccounts.status>> | null>(null)
+  const loadEngStatus = useCallback(() => {
+    void window.api.engineAccounts.status().then(setEngStatus)
+  }, [])
   useEffect(() => {
     for (const p of PROVIDERS) if ('key' in p) void window.api.getKey(p.key).then((v) => setHas((h) => ({ ...h, [p.key]: !!v.trim() })))
-  }, [])
+    loadEngStatus()
+  }, [loadEngStatus])
   const setKeyHas = (k: KeyName) => (v: boolean): void => setHas((h) => ({ ...h, [k]: v }))
   const [capMap, setCapMap] = useState<Record<string, Caps>>({})
   useEffect(() => {
@@ -428,11 +428,36 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
     setAdding(true)
   }
   const dot = (id: string): boolean => {
+    if (id === 'claude') return !!(engStatus?.claude.loggedIn || engStatus?.codex.loggedIn || engStatus?.gemini.mode === 'subscription')
     const p = PROVIDERS.find((x) => x.id === id)
     if (p && 'key' in p) return !!has[p.key]
     if (id === 'custom') return otherModels.length > 0
     if (id === 'local') return localModels.length > 0
     return false
+  }
+  const subBanner = (kind: 'claude' | 'codex' | 'gemini', label: string): ReactNode => {
+    const st = engStatus?.[kind]
+    const active = kind === 'gemini' ? st && 'mode' in st && st.mode === 'subscription' : !!st?.loggedIn
+    const detail = st && 'email' in st && st.email ? st.email : st && 'plan' in st && st.plan ? st.plan : ''
+    return (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-primary/30 bg-primary/5 p-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            <span>١. الحساب الأساسي ({label} — اشتراك)</span>
+            {active ? <Chip cls="bg-success/15 text-success">متصل ✓</Chip> : <Chip cls="bg-surface2 text-muted">غير مسجّل</Chip>}
+          </div>
+          <div className="text-xs text-muted">{active ? detail || 'يعمل عبر اشتراكك المسجّل في «الحسابات الأساسية».' : 'سجّل الدخول بحساب اشتراكك للاستعمال بدون صرف من مفتاح API.'}</div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={ghostBtn + ' border border-outline text-xs'} onClick={() => void window.api.engineAccounts.login(kind).then(() => setTimeout(loadEngStatus, 3000))}>
+            {active ? 'تبديل الحساب' : 'تسجيل الدخول'}
+          </button>
+          <button type="button" className={ghostBtn + ' border border-outline text-xs'} onClick={() => pickProv('claude')}>
+            إدارة الحسابات
+          </button>
+        </div>
+      </div>
+    )
   }
   const customList = (list: CustomModelInfo[]): ReactNode => (
     <>
@@ -594,7 +619,9 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
           )}
           {prov === 'gemini' && (
             <>
-              {head('Gemini')}
+              {head('Gemini (الحساب الأساسي + المفتاح)')}
+              {subBanner('gemini', 'Google Gemini')}
+              <h3 className="mb-2 text-sm font-semibold">٢. المفتاح الإضافي (Gemini API Key)</h3>
               <KeyField name="GEMINI_API_KEY" onChange={setKeyHas('GEMINI_API_KEY')} verify={() => window.api.providers.check('gemini')} />
               <HostField id="gemini" />
               <GoogleAccountPanel onChanged={load} />
@@ -611,7 +638,9 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
           )}
           {prov === 'openai' && (
             <>
-              {head('OpenAI')}
+              {head('OpenAI / ChatGPT (الحساب الأساسي + المفتاح)')}
+              {subBanner('codex', 'ChatGPT / Codex')}
+              <h3 className="mb-2 text-sm font-semibold">٢. المفتاح الإضافي (OpenAI API Key)</h3>
               <KeyField
                 name="OPENAI_API_KEY"
                 onChange={(v) => {
@@ -636,7 +665,9 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
           )}
           {prov === 'anthropic' && (
             <>
-              {head('Anthropic')}
+              {head('Anthropic / Claude (الحساب الأساسي + المفتاح)')}
+              {subBanner('claude', 'Claude Code')}
+              <h3 className="mb-2 text-sm font-semibold">٢. المفتاح الإضافي (Anthropic API Key)</h3>
               <KeyField
                 name="ANTHROPIC_API_KEY"
                 onChange={(v) => {
@@ -661,8 +692,8 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
           )}
           {prov === 'claude' && (
             <>
-              {head('الحسابات الأساسية (غووغل / Claude / ChatGPT)')}
-              <ClaudeAccountsPanel />
+              {head('الحسابات الأساسية (Claude / ChatGPT / Google)')}
+              <ClaudeAccountsPanel onChanged={loadEngStatus} />
             </>
           )}
           {prov === 'local' && (

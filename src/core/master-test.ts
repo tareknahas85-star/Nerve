@@ -1,6 +1,7 @@
 import { clientForCustomModel, listCustomModels } from './custom-models'
 import { SYSTEM_PROMPT, parseAnalysis, masterClientFor } from './master'
-import { cliModelAlias, cliModelName, isCliModel, runClaudeCliEx } from './cli-models'
+import { cliModelName, isCliModel } from './cli-models'
+import { runCliChatEx } from './cli-agent'
 import { subscriptionEnginesEnabled } from './feature-flags'
 
 type TestCase = { q: string; tools: boolean; type: string }
@@ -72,7 +73,7 @@ const askApi =
   }
 const askCli =
   (hint: string): Ask =>
-  async (q) => (await runClaudeCliEx(q, undefined, cliModelAlias(hint), 90000, undefined, SYSTEM_PROMPT)).text
+  async (q) => (await runCliChatEx(hint, q, undefined, 90000, undefined, SYSTEM_PROMPT)).text
 
 // Never return an empty reason: a bare 'Error' or an empty message still has to tell the user something.
 function errText(e: unknown): string {

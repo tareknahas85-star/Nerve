@@ -33,7 +33,7 @@ import { clearAlwaysAllow, computerState, resetComputerSession, setAutoApprove, 
 import { addSchedule, listSchedules, removeSchedule, runScheduleNow, runningSchedules, updateSchedule } from '../core/scheduler'
 import { importServers, parseAny, scanSources } from '../mcp/import'
 import { importPlugins, scanPlugins } from '../mcp/plugins'
-import { accountLogin, accountsStatus, getFullAutonomy, setFullAutonomy, type AcctKind } from '../core/cli-agent'
+import { accountLogin, accountsStatus, testEngineAccount, getFullAutonomy, setFullAutonomy, type AcctKind } from '../core/cli-agent'
 import { CLAUDE_CLI_MODELS, claudeCliPath, claudeCliStatus, claudePersonalLogin, getClaudeAcctCfg, setClaudeAcctCfg } from '../core/cli-models'
 import { subscriptionEnginesEnabled } from '../core/feature-flags'
 import fsp from 'fs/promises'
@@ -574,6 +574,7 @@ export function registerManagementHandlers(): void {
   })
   ipcMain.handle('accounts:status', () => accountsStatus())
   ipcMain.handle('accounts:login', (_e, k: unknown) => accountLogin(k === 'gemini' || k === 'codex' || k === 'claude' ? (k as AcctKind) : 'gemini'))
+  ipcMain.handle('accounts:test', (_e, k: unknown) => testEngineAccount(k === 'gemini' || k === 'codex' || k === 'claude' ? (k as AcctKind) : 'claude'))
   ipcMain.handle('agentMode:get', () => getFullAutonomy())
   ipcMain.handle('agentMode:set', (_e, v: unknown) => setFullAutonomy(v === true))
   ipcMain.handle('claudeAcct:get', async () => ({ cfg: getClaudeAcctCfg(), work: await claudeCliStatus('work'), personal: await claudeCliStatus('personal') }))

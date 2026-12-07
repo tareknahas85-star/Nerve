@@ -31,7 +31,7 @@ import { CUSTOM_PREFIX, clientForCustomModel, getCustomModel } from './custom-mo
 import { isTinyModelId } from './model-size'
 import { textProtocol, textToolLoop } from './text-tools'
 import { effortExtra, getEffort, type EffortRoute } from './effort'
-import { buildCliPrompt, cliModelAlias, isCliModel, runClaudeCliEx } from './cli-models'
+import { buildCliPrompt, cliModelAlias, isCliModel } from './cli-models'
 
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -119,7 +119,7 @@ export type FallbackResult = {
 import { independentReview, repairFromReview, masterReviewer, traceOf, redoNote } from './review'
 import { scanAppProject, mergeScanIntoReview } from './app-scan'
 import { isNativeRequest } from './native-app-route'
-import { isAgentEngine, runClaudeAgent, runCodexAgent, runGeminiAgent, geminiLoggedIn, codexModelOf, CODEX_CLI, GEMINI_CLI, ENGINE_ORDER } from './cli-agent'
+import { isAgentEngine, runClaudeAgent, runCodexAgent, runGeminiAgent, runCliChatEx, hasAgySubscription, geminiLoggedIn, codexModelOf, CODEX_CLI, GEMINI_CLI, engineOrder } from './cli-agent'
 import { getRoles } from './roles'
 import { looksLooping, ENDS_WITH_STALL, REFUSES_TOOLS, BUILD_TEST_CLAIM, hasBuildProof, WEAK_MODEL } from './reply-quality'
 import { deadClaimedPorts } from './claim-check'
@@ -143,6 +143,7 @@ const FAST_GEMINI_API_MODEL = 'google/gemini-3.8-flash'
 const FAST_Q_MAX_CHARS = 200
 const ACTION_HINT = /```|[\\/]|https?:|\.\w{2,4}\b|ملف|مجلد|افتح|اكتب|اعمل|عدّل|عدل|احذف|ثبّت|ثبت|شغّل|شغل|نفّذ|نفذ|ابحث|ارسل|أرسل|create|write|open|run|edit|install|delete|fix|build|deploy|file|folder|code|script/i
 function fastGeminiRoute(models: string[], userInput: string): string[] {
+  if (currentMode()?.kind === 'model' || hasAgySubscription()) return models
   const text = (userInput || '').trim()
   if (!models.includes(GEMINI_CLI) || !geminiLoggedIn() || !process.env.GEMINI_API_KEY) return models
   if (!text || text.length > FAST_Q_MAX_CHARS || ACTION_HINT.test(text)) return models
@@ -503,7 +504,8 @@ async function executeWithFallbackInner(
           const execEngine = !pickedByHand && roleExec !== 'auto' && isAgentEngine(roleExec) ? roleExec : model
           let usedEng = execEngine
           let lastErr: unknown = null
-          for (const eng of [execEngine, ...ENGINE_ORDER.filter((e) => e !== execEngine && !(e === 'cli:claude' && model.startsWith('cli:claude')))]) {
+          const candidates = pickedByHand ? [execEngine] : [execEngine, ...engineOrder().filter((e) => e !== execEngine && !(e === 'cli:claude' && model.startsWith('cli:claude')))]
+          for (const eng of candidates) {
             try {
               if (eng !== model) emitProgress('جرّب محرّك تاني: ' + eng)
               ar = await runEngine(eng)
@@ -527,7 +529,7 @@ async function executeWithFallbackInner(
           emitStream('chunk', ar.text)
           return {
             content: ar.text,
-            modelUsed: model,
+            modelUsed: usedEng,
             modelDetail,
             engine: usedEng,
             startedAt: t0,
@@ -553,7 +555,7 @@ async function executeWithFallbackInner(
               toolsUsed.push(n)
             },
             call: async (p) => {
-              const r1 = await runClaudeCliEx(buildCliPrompt(undefined, history, userInput + p), signal, alias, 180000, getEffort(), sys)
+              const r1 = await runCliChatEx(model, buildCliPrompt(undefined, history, userInput + p), signal, 180000, getEffort(), sys)
               if (r1.model) modelDetail = r1.model
               return r1.text
             }
@@ -586,7 +588,7 @@ async function executeWithFallbackInner(
           }
         }
         // Signed-in account via the official CLI: plain chat answer when the request needs no tools.
-        const r0 = await runClaudeCliEx(buildCliPrompt(undefined, history, userInput), signal, alias, 180000, getEffort(), sysBase + capabilityBlock(model, null, false, true))
+        const r0 = await runCliChatEx(model, buildCliPrompt(undefined, history, userInput), signal, 180000, getEffort(), sysBase + capabilityBlock(model, null, false, true))
         const text = r0.text
         if (r0.model) modelDetail = r0.model
         effortApplied = getEffort() === 'auto' ? '' : getEffort()

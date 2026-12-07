@@ -66,14 +66,18 @@ test('العدّاد يسجّل ويطلع تنبيه عند 70% ومرة وحد
   assert.match(fired[1]!, /90%/)
 })
 
-test('الأدوار: محركات الاشتراك مخفية افتراضياً، والمنفّذ المخصص مقبول، والدمج ما بيمسح الباقي', () => {
+test('الأدوار: محركات الاشتراك مفعّلة افتراضياً، وتُحجب عند إطفائها، والمنفّذ المخصص مقبول', async () => {
+  const { setPrefs } = await import('../src/core/prefs')
   const prevFlag = process.env.TRL_DEV_SUBSCRIPTION_ENGINES
   delete process.env.TRL_DEV_SUBSCRIPTION_ENGINES
   try {
     process.env.TRL_TEST_DATA = tmp()
     assert.deepEqual(getRoles(), { manager: 'auto', executor: 'auto', reviewer: 'auto' })
-    // محرك اشتراك محفوظ قديماً يرجع لـ auto لأن العلم مغلق
+    // افتراضياً مفعّلة: اختيار cli:claude مقبول مباشرة
     setRoles({ executor: 'cli:claude' })
+    assert.equal(getRoles().executor, 'cli:claude')
+    // عند إيقاف محركات الاشتراك من الإعدادات يرجع لـ auto
+    setPrefs({ subscriptionEngines: false })
     assert.equal(getRoles().executor, 'auto')
     // موديل مخصص من مزوّد عنده مفتاح: قيمة صالحة
     setRoles({ executor: 'custom:abc123' })
@@ -81,7 +85,7 @@ test('الأدوار: محركات الاشتراك مخفية افتراضيا�
     const r = getRoles()
     assert.equal(r.executor, 'custom:abc123')
     assert.equal(r.reviewer, 'auto')
-    // عند تفعيل محركات الاشتراك بالإعدادات بتصير صالحة ديناميكياً بدون إعادة تشغيل
+    // عند إعادة التفعيل أو وضع متغير المطوّر يرجع مقبولاً ديناميكياً بدون إعادة تشغيل
     process.env.TRL_DEV_SUBSCRIPTION_ENGINES = '1'
     setRoles({ executor: 'cli:claude' })
     assert.equal(getRoles().executor, 'cli:claude')
@@ -91,9 +95,13 @@ test('الأدوار: محركات الاشتراك مخفية افتراضيا�
   }
 })
 
-test('feature flag: محركات الاشتراك مغلقة إلا بمتغير المطوّر', async () => {
+test('feature flag: محركات الاشتراك مفعّلة افتراضياً وتُتحكّم بها الإعدادات أو متغير المطوّر', async () => {
   const { subscriptionEnginesEnabled } = await import('../src/core/feature-flags')
+  const { setPrefs } = await import('../src/core/prefs')
+  process.env.TRL_TEST_DATA = tmp()
   delete process.env.TRL_DEV_SUBSCRIPTION_ENGINES
+  assert.equal(subscriptionEnginesEnabled(), true)
+  setPrefs({ subscriptionEngines: false })
   assert.equal(subscriptionEnginesEnabled(), false)
   process.env.TRL_DEV_SUBSCRIPTION_ENGINES = '1'
   assert.equal(subscriptionEnginesEnabled(), true)
@@ -1721,4 +1729,21 @@ test('Nerve: curateModels keeps <=4 items as recommended and isolates noisy snap
   assert.ok(big.recommended.some((m) => m.id === 'gpt-4o-mini'))
   assert.ok(!big.recommended.some((m) => m.id === 'gpt-4o-2024-08-06'))
   assert.ok(big.others.some((m) => m.id === 'gpt-4o-2024-08-06'))
+})
+
+test('Nerve: resolveCliEngine routes Codex, Gemini, and Claude models without cross-talk', async () => {
+  const { resolveCliEngine } = await import('../src/core/cli-agent')
+  assert.equal(resolveCliEngine('cli:codex'), 'codex')
+  assert.equal(resolveCliEngine('cli:codex:gpt-5.6-luna'), 'codex')
+  assert.equal(resolveCliEngine('cli:gemini'), 'gemini')
+  assert.equal(resolveCliEngine('cli:claude'), 'claude')
+  assert.equal(resolveCliEngine('cli:claude:sonnet'), 'claude')
+})
+
+test('Nerve: cliModelName returns distinct labels for Codex, Gemini, and Claude subscription models', async () => {
+  const { cliModelName } = await import('../src/core/cli-models')
+  assert.match(cliModelName('cli:codex'), /ChatGPT/)
+  assert.match(cliModelName('cli:codex:gpt-5.6-luna'), /gpt-5\.6-luna/)
+  assert.match(cliModelName('cli:gemini'), /Gemini/)
+  assert.match(cliModelName('cli:claude'), /Claude/)
 })
