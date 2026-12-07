@@ -15,7 +15,7 @@ export function setPhoneLocationProvider(fn: typeof phoneProvider): void {
   phoneProvider = fn
 }
 
-const UA = 'Madaar-AI/1.0 (personal desktop assistant)'
+const UA = 'Nerve/1.0 (personal desktop assistant)'
 
 function windowsFix(): Promise<Fix | null> {
   if (process.platform !== 'win32') return Promise.resolve(null)

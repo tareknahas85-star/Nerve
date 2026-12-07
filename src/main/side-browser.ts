@@ -20,8 +20,8 @@ let pageHook: ((wc: Electron.WebContents) => void) | null = null
 export function setSidePageHook(fn: (wc: Electron.WebContents) => void): void { pageHook = fn }
 export const sideWebContents = (): Electron.WebContents | null => (view ? view.webContents : null)
 export const sideIsAgent = (): boolean => agentMode
-// Must match the height of the toolbar the renderer draws (h-11 = 44px).
-export const TOOLBAR_HEIGHT = 44
+// Must match the height of the toolbar the renderer draws (44px address bar + 36px AI Web Dock = 80px).
+export const TOOLBAR_HEIGHT = 80
 
 export type SideState = { open: boolean; url: string | null; width: number; canGoBack: boolean }
 
@@ -53,7 +53,7 @@ function hardenSession(p: string): void {
 /** Drops the \Electron/x\ and app-name tokens so the page sees an ordinary Chrome user agent. */
 /** (exported shape kept tiny on purpose; unit-tested in core via the same regexes) */
 function cleanUserAgent(ua: string): string {
-  return ua.replace(/\sElectron\/[\d.]+/i, '').replace(/\s(?:madaar-ai|Madaar[ -]?AI|tai|TAI|alto-ai|Alto[ -]?AI)\/[\d.]+/i, '')
+  return ua.replace(/\sElectron\/[\d.]+/i, '').replace(/\s(?:nerve|Nerve|madaar-ai|Madaar[ -]?AI|tai|TAI|alto-ai|Alto[ -]?AI)\/[\d.]+/i, '')
 }
 
 // 5.21.9: sign-ins stay until the user clears them by hand. Many sites (Microsoft included) hand out cookies with no expiry,

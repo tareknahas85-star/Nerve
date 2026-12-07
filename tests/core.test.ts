@@ -1700,3 +1700,25 @@ test('TAI fixes: APPROVED_LOCAL_MASTERS includes qwen3:4b and larger models cons
   assert.ok(APPROVED_LOCAL_MASTERS.includes('qwen3:14b'))
   assert.ok(APPROVED_LOCAL_MASTERS.includes('qwen3:32b'))
 })
+
+import { curateModels } from '../src/core/model-curator'
+
+test('Nerve: curateModels keeps <=4 items as recommended and isolates noisy snapshots when >4', () => {
+  const small = curateModels([{ id: 'gpt-4o' }, { id: 'gpt-4o-mini' }])
+  assert.equal(small.recommended.length, 2)
+  assert.equal(small.others.length, 0)
+
+  const big = curateModels([
+    { id: 'gpt-4o-2024-08-06' },
+    { id: 'gpt-4o' },
+    { id: 'gpt-4o-mini' },
+    { id: 'babbage-002' },
+    { id: 'gpt-4o-audio-preview-2024-12-17' },
+    { id: 'qwen/qwen3-235b-a22b:free', free: true }
+  ])
+  assert.ok(big.recommended.length >= 2 && big.recommended.length <= 4)
+  assert.ok(big.recommended.some((m) => m.id === 'gpt-4o'))
+  assert.ok(big.recommended.some((m) => m.id === 'gpt-4o-mini'))
+  assert.ok(!big.recommended.some((m) => m.id === 'gpt-4o-2024-08-06'))
+  assert.ok(big.others.some((m) => m.id === 'gpt-4o-2024-08-06'))
+})

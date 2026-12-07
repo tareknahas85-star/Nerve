@@ -1,11 +1,11 @@
 {
-  "name": "madaar-ai",
+  "name": "nerve",
   "version": "1.0.0",
-  "description": "Madaar AI (مَدار) — Desktop Multi-Model AI Studio & Agent",
+  "description": "Nerve — Your Digital Nervous System: Universal AI Studio & Desktop Agent",
   "main": "./out/main/index.js",
   "author": "Tarek Nahas <tareknahas@live.com>",
   "license": "SEE LICENSE IN LICENSE",
-  "homepage": "https://github.com/tareknahas85-star/Madaar-AI",
+  "homepage": "https://github.com/tareknahas85-star/Nerve",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",

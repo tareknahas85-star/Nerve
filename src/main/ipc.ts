@@ -4,7 +4,8 @@ import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-ro
 import { getSkillsDir } from '../core/paths'
 import { skillCatalog } from '../skills/loader'
 import { ensureOllama } from '../core/ollama'
-import { calculateSavedCost } from '../core/fallback'
+import { calculateSavedCost, executeWithFallback } from '../core/fallback'
+import { getTierForAnalysis } from '../core/router'
 import { costClassOf, COST_LABEL, getCostPolicy } from '../core/cost-policy'
 import { freeResumeInfo } from '../core/model-health'
 import { executeWithSkill } from '../skills/executor'
@@ -198,7 +199,7 @@ export function registerIpcHandlers(): void {
     else running--
   }
 
-  type Opts = { tabId: string; projectId: string | null; mode: RunMode; allowWeaker?: boolean; master?: boolean }
+  type Opts = { tabId: string; projectId: string | null; mode: RunMode; allowWeaker?: boolean; master?: boolean; persona?: string }
 
   // 5.21.46: a "free only" project never stops at the paid question: the UI waits for the free models to come back and continues by itself.
 const waitInfo = (none: boolean, projectPath?: string): { freeOnly?: boolean; waitSec?: number; waitKind?: string } => {
@@ -304,7 +305,13 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           const projectCtx = project ? buildProjectContext(project) : undefined
           const mem = memoryPrompt(projectId)
           const mm = masterMemoryPrompt(projectId, userMsg)
-          const extra = [projectCtx, mm?.text, mem?.text].filter(Boolean).join('\n\n') || undefined
+          const personaHint =
+            o.persona === 'designer'
+              ? 'دور التخصص: أنت الآن تساعد مصمماً وصانع محتوى إبداعي. ركّز على الأفكار البصرية، الألوان، التايبوغرافي، وصياغة البرومبتات الدقيقة.'
+              : o.persona === 'architect'
+                ? 'دور التخصص: أنت الآن تساعد مهندساً معمارياً ومصمم ديكور. ركّز على توزيع المساحات، الإضاءة، المواد، تحليل المخططات، وجداول الكميات الواضحة.'
+                : ''
+          const extra = [personaHint, projectCtx, mm?.text, mem?.text].filter(Boolean).join('\n\n') || undefined
           const execStart = Date.now()
           resetCouncilTrace()
           let result = await executeWithSkill(userMsg, analysis, extra, exclude, history, project)
@@ -388,13 +395,14 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
   }
 
   const tabOf = (o: unknown): Opts => {
-    const r = (o ?? {}) as { tabId?: unknown; projectId?: unknown; mode?: unknown; allowWeaker?: unknown; master?: unknown }
+    const r = (o ?? {}) as { tabId?: unknown; projectId?: unknown; mode?: unknown; allowWeaker?: unknown; master?: unknown; persona?: unknown }
     return {
       master: typeof r.master === 'boolean' ? r.master : undefined,
       tabId: typeof r.tabId === 'string' && r.tabId ? r.tabId : 'default',
       projectId: typeof r.projectId === 'string' ? r.projectId : null,
       mode: parseMode(r.mode),
-      allowWeaker: r.allowWeaker === true
+      allowWeaker: r.allowWeaker === true,
+      persona: typeof r.persona === 'string' ? r.persona : undefined
     }
   }
 
@@ -450,6 +458,29 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
     return runChat(event.sender, userMsg, false, history, tabOf(opts))
   })
   ipcMain.handle('chat:retry', (event, opts?: unknown) => runChat(event.sender, '', true, undefined, tabOf(opts)))
+  ipcMain.handle('chat:enhancePrompt', async (_e, rawText: unknown, domain: unknown) => {
+    const text = typeof rawText === 'string' ? rawText.trim().slice(0, 4000) : ''
+    if (!text) return { ok: false, error: 'اكتب فكرة أولاً' }
+    const dom = typeof domain === 'string' ? domain : 'everyday'
+    const analysis: Analysis = { complexity: 'simple', type: 'chat', need_skill: 'none', need_tools: false, reason: 'enhance', source: 'none' }
+    const candidates = getTierForAnalysis(analysis).slice(0, 6)
+    if (!candidates.length) return { ok: false, error: 'أضف مفتاح API أو سجّل دخول بـ OpenRouter أولاً' }
+    const domainSys =
+      dom === 'image'
+        ? 'You are an expert visual prompt engineer. Rewrite the user idea into a rich, vivid image/video prompt (lighting, lens/materials, framing, mood). Keep Arabic if purely Arabic prose helps, or concise English descriptive phrasing best suited for image models. Return ONLY the enhanced prompt without quotes or preamble.'
+        : dom === 'architect'
+          ? 'أنت مساعد خبير بالهندسة المعمارية والتصميم الداخلي. أعد صياغة طلب المستخدم بشكل منظم وواضح (يشمل المعطيات المطلوبة، الأسلوب المعماري، المواد والإضاءة أو المخرجات مثل جدول كميات/تحليل مخطط) بنفس لغة المستخدم. أرجع النص المحسّن فقط بدون مقدمات أو علامات تنصيص.'
+          : dom === 'designer'
+            ? 'أنت مخرج فني وخبير تصميم إبداعي. أعد صياغة طلب المستخدم ليكون مفصّلاً ودقيقاً (الأسلوب البصري، الألوان، التايبوغرافي، الجمهور المستهدف، والمخرج النهائي) بنفس لغة المستخدم. أرجع النص المحسّن فقط بدون مقدمات أو علامات تنصيص.'
+            : 'أنت خبير صياغة طلبات ذكاء اصطناعي. حوّل فكرة المستخدم المختصرة إلى طلب واضح ومحدد النتائج والخطوات بنفس لغة المستخدم. أرجع الطلب المحسّن فقط بدون مقدمات أو علامات تنصيص.'
+    try {
+      const r = await executeWithFallback(candidates, text, analysis, domainSys, null, [])
+      if (!r.success || !r.content?.trim()) return { ok: false, error: 'ما قدرنا نحسّن الطلب هلق، جرّب مرة تانية.' }
+      return { ok: true, text: r.content.trim().replace(/^["«]|["»]$/g, '') }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
   ipcMain.handle('chat:inject', (_e, tabId: unknown, text: unknown) => (typeof tabId === 'string' && typeof text === 'string' ? pushInjection(tabId || 'default', text) : false))
   ipcMain.handle('chat:takeLeftover', (_e, tabId: unknown) => takeLeftover(typeof tabId === 'string' && tabId ? tabId : 'default'))
   ipcMain.handle('chat:cancel', (_e, tabId?: unknown) => {

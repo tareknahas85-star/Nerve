@@ -653,7 +653,7 @@ async function executeWithFallbackInner(
       let textMode = false
       const baseSystem = (systemPrompt || 'You are a helpful assistant.') + VERIFY_HINT + (toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_')) ? PC_HINT + AGENT_HINT : '') + handoff
       const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
-        { role: 'system', content: baseSystem + capabilityBlock(model, toolset, toolsRejected) + `\n\nIDENTITY (set by the app, authoritative): this turn you are running as the model "${modelId}" inside the Madaar AI app. If asked which model you are, answer with exactly this name. Never claim to be another model or company, and do not guess your identity from files or logs.` },
+        { role: 'system', content: baseSystem + capabilityBlock(model, toolset, toolsRejected) + `\n\nIDENTITY (set by the app, authoritative): this turn you are running as the model "${modelId}" inside the Nerve app. If asked which model you are, answer with exactly this name. Never claim to be another model or company, and do not guess your identity from files or logs.` },
         ...history.map((h) => ({ role: h.role, content: h.content }) as OpenAI.Chat.ChatCompletionMessageParam),
         { role: 'user', content: userInput + (injectedSoFar().length ? '\n\n[ADDITIONAL INSTRUCTIONS THE USER SENT WHILE THIS TASK WAS RUNNING. They are part of the task, do them too]\n' + injectedSoFar().join('\n---\n') : '') }
       ]

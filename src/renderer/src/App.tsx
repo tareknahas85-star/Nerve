@@ -2,19 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { askConfirm } from '../../ui/components/confirm'
 import {
-  BookOpen, Bot, Clock, Command, Cpu, ListChecks, FolderKanban, FolderOpen, MessageSquare, Moon, Palette as PaletteIcon, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plug, Plus, Settings as SettingsIcon, Layers,
-  Sun, Trash2, Download, Search, X, Bell, BellOff, Pencil, FolderPlus, Globe,
-  Smartphone, Languages,
+  Bot, Command, Download, FolderKanban, FolderOpen, FolderPlus, Globe, MessageSquare, Moon, Palette as PaletteIcon,
+  PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sparkles, Sun, Trash2, X, Bell, BellOff
 } from 'lucide-react'
 import appIcon from './assets/icon.png'
+import nerveBanner from './assets/nerve-banner.png'
 import syriaEagle from './assets/syria-eagle.svg'
 import { ChatWindow } from '../../ui/ChatWindow'
 import { SideBrowserPanel } from '../../ui/SideBrowserPanel'
-import { EmulatorPanel } from '../../ui/EmulatorPanel'
+import { CreativeStudioPage } from '../../ui/CreativeStudioPage'
 import { DONE_KEY, Onboarding, readName } from '../../ui/Onboarding'
 import { MCPPage } from '../../ui/MCPPage'
 import { ModelsPage } from '../../ui/ModelsPage'
-import { PlatformsPage } from '../../ui/PlatformsPage'
 import { ProjectsPage } from '../../ui/ProjectsPage'
 import { SchedulePage } from '../../ui/SchedulePage'
 import { AgentsPage } from '../../ui/AgentsPage'
@@ -33,7 +32,7 @@ import { PALETTES, ThemeProvider, useTheme } from '../../ui/ThemeContext'
 import { Hub } from '../../ui/components/ui'
 import type { ChatMode, ConversationSummary, ProjectInfo, StoredMessage } from '../../preload/index.d'
 
-const OWNER = { name: 'Tarek Nahas', email: 'tareknahas@live.com', github: 'https://github.com/tareknahas85-star/Madaar-AI' }
+const OWNER = { name: 'Tarek Nahas', email: 'tareknahas@live.com', github: 'https://github.com/tareknahas85-star/Nerve' }
 
 function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: boolean }): ReactElement {
   const [open, setOpen] = useState(false)
@@ -51,32 +50,33 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
       })
       .catch(() => undefined)
   }
-  const sys = info ? `Madaar AI v${info.version} | Electron ${info.electron} | Chromium ${info.chrome} | Node ${info.node} | ${info.platform}` : ''
+  const sys = info ? `Nerve v${info.version} | Electron ${info.electron} | Chromium ${info.chrome} | Node ${info.node} | ${info.platform}` : ''
   return (
     <>
       <button
         onClick={() => setOpen(true)}
-        title="عن Madaar AI"
+        title="عن Nerve"
         className={`flex items-center gap-2.5 rounded-2xl text-start transition hover:bg-surface2 ${collapsed ? 'h-10 w-10 justify-center p-1' : 'min-w-0 flex-1 px-2 py-1.5'}`}
       >
-        <img src={appIcon} alt="Madaar AI" className="h-9 w-9 shrink-0 rounded-2xl shadow-card" />
+        <img src={appIcon} alt="Nerve" className="h-9 w-9 shrink-0 rounded-2xl shadow-card" />
         {!collapsed && (
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5">
-              <span className="text-base font-bold tracking-tight">Madaar AI</span>
-              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">مَدار</span>
+              <span className="text-base font-bold tracking-tight">Nerve</span>
+              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">v1.0</span>
             </div>
-            <div className="truncate text-[11px] text-muted">مدار الموديلات الذكية</div>
+            <div className="truncate text-[11px] text-muted">جهازك العصبي الرقمي</div>
           </div>
         )}
       </button>
       {open && (
-        <div data-side-overlay className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setOpen(false)}>
-          <div className="w-[380px] max-w-[92vw] rounded-card border border-outline bg-surface p-5 shadow-card" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-4 flex items-start gap-3">
-              <img src={appIcon} alt="Madaar AI" className="h-14 w-14 rounded-2xl shadow-card" />
+        <div data-side-overlay className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setOpen(false)}>
+          <div className="w-[410px] max-w-[92vw] rounded-card border border-outline bg-surface p-5 shadow-card" onClick={(e) => e.stopPropagation()}>
+            <img src={nerveBanner} alt="Nerve" className="mb-4 w-full rounded-2xl border border-outline object-cover shadow-card" />
+            <div className="mb-3 flex items-start gap-3">
+              <img src={appIcon} alt="Nerve" className="h-12 w-12 rounded-2xl shadow-card" />
               <div className="flex-1">
-                <div className="text-lg font-bold">Madaar AI — مَدار</div>
+                <div className="text-lg font-bold">Nerve</div>
                 <div className="text-xs text-muted" dir="ltr">
                   {info ? 'v' + info.version : '…'}
                 </div>
@@ -104,7 +104,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted">GitHub</span>
                 <a href={OWNER.github} target="_blank" rel="noreferrer" className="text-primary hover:underline" dir="ltr">
-                  github.com/tareknahas85-star/Madaar-AI
+                  github.com/tareknahas85-star/Nerve
                 </a>
               </div>
               {info && (
@@ -136,37 +136,15 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
   )
 }
 
-type Nav = 'chat' | 'projects' | 'tasks' | 'agents' | 'todo' | 'notebook' | 'translate' | 'models' | 'platforms' | 'extensions' | 'settings'
+type Nav = 'chat' | 'studio' | 'spaces' | 'automations' | 'settings'
 
-const NAV_GROUPS: { title: string; items: { id: Nav; label: string; icon: typeof Bot }[] }[] = [
-  {
-    title: 'الأساسيات',
-    items: [
-      { id: 'chat', label: 'المحادثات', icon: MessageSquare },
-      { id: 'projects', label: 'المشاريع', icon: FolderKanban },
-      { id: 'notebook', label: 'دفتر', icon: BookOpen },
-      { id: 'translate', label: 'ترجمة', icon: Languages }
-    ]
-  },
-  {
-    title: 'الأتمتة',
-    items: [
-      { id: 'agents', label: 'وكلاء', icon: Bot },
-      { id: 'tasks', label: 'المهام', icon: Clock },
-      { id: 'todo', label: 'ملاحظات', icon: ListChecks }
-    ]
-  },
-  {
-    title: 'النظام',
-    items: [
-      { id: 'models', label: 'الموديلات', icon: Cpu },
-      { id: 'platforms', label: 'المنصات', icon: Layers },
-      { id: 'extensions', label: 'الإضافات', icon: Plug },
-      { id: 'settings', label: 'الإعدادات', icon: SettingsIcon }
-    ]
-  }
+const NAV_ITEMS: { id: Nav; label: string; icon: typeof Bot }[] = [
+  { id: 'chat', label: 'المحادثة', icon: MessageSquare },
+  { id: 'studio', label: 'استوديو الإبداع', icon: Sparkles },
+  { id: 'spaces', label: 'مساحات العمل', icon: FolderKanban },
+  { id: 'automations', label: 'الأتمتة والوكلاء', icon: Bot },
+  { id: 'settings', label: 'الحسابات والإعدادات', icon: SettingsIcon }
 ]
-const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items)
 
 type Tab = {
   id: string
@@ -212,9 +190,6 @@ function Shell(): ReactElement {
   const currentPalette = PALETTES.find((p) => p.id === palette) ?? PALETTES[0]
   // F28: side browser panel. Its width is kept in sync with the main process (which owns the native view).
   const [sidePanel, setSidePanel] = useState<{ open: boolean; width: number }>({ open: false, width: 420 })
-  // Android emulator panel: same place as the side browser. 5.21.9: it never opens by itself, only from its toolbar button.
-  const [emuOpen, setEmuOpen] = useState(false)
-  const EMU_WIDTH = 380
   const toggleSidePanel = async (): Promise<void> => {
     if (sidePanel.open) {
       closeSidePanel()
@@ -232,7 +207,6 @@ function Shell(): ReactElement {
     () =>
       window.api.side.onChanged((s) => {
         setSidePanel((p) => (p.open === s.open && p.width === s.width ? p : { open: s.open, width: s.width }))
-        if (s.open) setEmuOpen(false)
       }),
     []
   )
@@ -443,7 +417,7 @@ function Shell(): ReactElement {
     if (sound) beep()
     try {
       const title = tabsRef.current.find((x) => x.id === id)?.title ?? 'محادثة'
-      const n = new Notification('Madaar AI', { body: title + ' — خلصت المهمة', silent: true })
+      const n = new Notification('Nerve', { body: title + ' — خلصت المهمة', silent: true })
       n.onclick = () => {
         void window.api.app.show()
         focusTab(id)
@@ -516,8 +490,8 @@ function Shell(): ReactElement {
   }, [toggleSidebar])
 
   return (
-    <div className="flex h-screen w-full bg-bg text-fg" style={{ paddingLeft: sidePanel.open ? sidePanel.width : emuOpen ? EMU_WIDTH : 0 }}>
-      <aside className={`flex shrink-0 flex-col overflow-y-auto border-e border-outline bg-surface transition-[width] duration-200 ${collapsed ? 'w-[68px] items-center p-2' : 'w-[276px] p-3'}`}>
+    <div className="flex h-screen w-full bg-bg text-fg" style={{ paddingLeft: sidePanel.open ? sidePanel.width : 0 }}>
+      <aside className={`flex shrink-0 flex-col overflow-y-auto border-e border-outline bg-surface transition-[width] duration-200 ${collapsed ? 'w-[68px] items-center p-2' : 'w-[272px] p-3'}`}>
         <div className={`mb-3 flex w-full items-center ${collapsed ? 'flex-col gap-2' : 'justify-between gap-1'}`}>
           <AboutBadge collapsed={collapsed} onSetup={() => setWizard(true)} />
           <button
@@ -530,26 +504,21 @@ function Shell(): ReactElement {
           </button>
         </div>
 
-        <nav className={`w-full ${collapsed ? 'flex flex-col items-center space-y-1' : 'space-y-3'}`}>
-          {NAV_GROUPS.map((g) => (
-            <div key={g.title} className={collapsed ? 'flex w-full flex-col items-center space-y-1' : 'space-y-0.5'}>
-              {!collapsed && <div className="px-3 pb-0.5 text-[10px] font-semibold tracking-wider text-muted">{g.title}</div>}
-              {g.items.map(({ id, label, icon: Icon }) => (
-                <button
-                  key={id}
-                  onClick={() => setActiveNav(id)}
-                  title={label}
-                  className={
-                    collapsed
-                      ? `flex h-10 w-10 items-center justify-center rounded-xl transition ${activeNav === id ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'}`
-                      : `flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm transition ${activeNav === id ? 'bg-primary/15 font-medium text-primary' : 'hover:bg-surface2'}`
-                  }
-                >
-                  <Icon size={17} className="shrink-0" />
-                  {!collapsed && <span>{label}</span>}
-                </button>
-              ))}
-            </div>
+        <nav className={`w-full ${collapsed ? 'flex flex-col items-center space-y-1' : 'space-y-1'}`}>
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => setActiveNav(id)}
+              title={label}
+              className={
+                collapsed
+                  ? `flex h-10 w-10 items-center justify-center rounded-xl transition ${activeNav === id ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'}`
+                  : `flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${activeNav === id ? 'bg-primary/15 font-medium text-primary' : 'hover:bg-surface2'}`
+              }
+            >
+              <Icon size={18} className="shrink-0" />
+              {!collapsed && <span>{label}</span>}
+            </button>
           ))}
         </nav>
 
@@ -653,7 +622,7 @@ function Shell(): ReactElement {
             onClick={togglePalette}
             title={`الثيم: ${currentPalette.label} (اضغط للتبديل)`}
             aria-label={`الثيم: ${currentPalette.label}`}
-            className={'flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2 ' + (palette !== 'obsidian' ? 'bg-surface2' : '')}
+            className={'flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2 ' + (palette !== 'nerve' ? 'bg-surface2' : '')}
           >
             {palette === 'syrian' ? (
               <img src={syriaEagle} alt="" className="h-[19px] w-[19px] object-contain" />
@@ -663,11 +632,8 @@ function Shell(): ReactElement {
               </span>
             )}
           </button>
-          <button onClick={() => void toggleSidePanel()} title="المتصفح الجانبي" aria-label="المتصفح الجانبي" aria-pressed={sidePanel.open} className={'flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2 ' + (sidePanel.open ? 'bg-surface2 text-primary' : '')}>
+          <button onClick={() => void toggleSidePanel()} title="المتصفح الجانبي وAI Dock" aria-label="المتصفح الجانبي" aria-pressed={sidePanel.open} className={'flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2 ' + (sidePanel.open ? 'bg-surface2 text-primary' : '')}>
             <Globe size={17} />
-          </button>
-          <button onClick={() => { if (sidePanel.open) closeSidePanel(); setEmuOpen((v) => !v) }} title="المحاكي" aria-label="المحاكي" aria-pressed={emuOpen} className={'flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2 ' + (emuOpen ? 'bg-surface2 text-primary' : '')}>
-            <Smartphone size={17} />
           </button>
           <button
             onClick={() => {
@@ -697,10 +663,10 @@ function Shell(): ReactElement {
         </div>
       </aside>
 
-      {emuOpen && !sidePanel.open && <EmulatorPanel width={EMU_WIDTH} onClose={() => setEmuOpen(false)} />}
       {sidePanel.open && <SideBrowserPanel width={sidePanel.width} onWidthChange={(w) => setSidePanel((p) => ({ ...p, width: w }))} onClose={closeSidePanel} />}
       <main className="flex min-w-0 flex-1 flex-col">
 
+        {activeNav === 'chat' && (
         <div className="flex items-center gap-1 overflow-x-auto border-b border-outline bg-surface px-2 pt-2" role="tablist">
           {tabs.map((t) => {
             const on = t.id === activeTabId && activeNav === 'chat'
@@ -732,6 +698,7 @@ function Shell(): ReactElement {
             <Plus size={14} />
           </button>
         </div>
+        )}
 
         {ready &&
           tabs.map((t) => (
@@ -751,39 +718,50 @@ function Shell(): ReactElement {
               }}
             />
           ))}
-        {activeNav === 'tasks' && (
-            <Hub
-              title="المهام"
-              subtitle="المهام المجدولة وتقرير كل ما اشتغل"
-              storageKey="air.tasks.tab"
-              tabs={[
-                { id: 'schedule', label: 'المجدولة', node: <SchedulePage /> },
-                { id: 'report', label: 'التقرير', node: <TasksReportPage onOpenConv={(id) => void openConv(id)} /> }
-              ]}
-            />
-          )}
-      {activeNav === 'projects' && (
-          <ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} />
+        {activeNav === 'studio' && <CreativeStudioPage />}
+        {activeNav === 'spaces' && (
+          <Hub
+            title="مساحات العمل"
+            subtitle="مشاريعك، دفترك الذكي لتحليل المستندات، الملاحظات، والترجمة بمكان واحد"
+            storageKey="nerve.spaces.tab"
+            tabs={[
+              {
+                id: 'projects',
+                label: '📁 المشاريع',
+                node: <ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} />
+              },
+              { id: 'notebook', label: '📘 الدفتر الذكي', node: <NotebookPage /> },
+              { id: 'todo', label: '✅ الملاحظات والمهام', node: <TodoPage /> },
+              { id: 'translate', label: '🌐 الترجمة الفورية', node: <TranslatePage /> }
+            ]}
+          />
         )}
-        {activeNav === 'agents' && <AgentsPage />}
-        {activeNav === 'todo' && <TodoPage />}
-        {activeNav === 'notebook' && <NotebookPage />}
-        {activeNav === 'translate' && <TranslatePage />}
-        {activeNav === 'models' && <ModelsPage />}
-        {activeNav === 'platforms' && <PlatformsPage />}
-        {activeNav === 'extensions' && (
-            <Hub
-              title="الإضافات"
-              subtitle="سيرفرات MCP والسكيلز والأدوات: كل شي بيوسّع قدرات الوكيل"
-              storageKey="air.ext.tab"
-              tabs={[
-                { id: 'mcp', label: 'MCP Servers', node: <MCPPage /> },
-                { id: 'skills', label: 'السكيلز', node: <SkillsPage /> },
-                { id: 'tools', label: 'الأدوات', node: <ToolsPage /> }
-              ]}
-            />
-          )}
-        {activeNav === 'settings' && <Settings variant="page" />}
+        {activeNav === 'automations' && (
+          <Hub
+            title="الأتمتة والوكلاء"
+            subtitle="وكلاء متخصصون ومهام دورية تعمل تلقائياً"
+            storageKey="nerve.auto.tab"
+            tabs={[
+              { id: 'agents', label: '🤖 الوكلاء', node: <AgentsPage /> },
+              { id: 'schedule', label: '⏰ المهام المجدولة', node: <SchedulePage /> },
+              { id: 'report', label: '📋 سجل التنفيذ', node: <TasksReportPage onOpenConv={(id) => void openConv(id)} /> }
+            ]}
+          />
+        )}
+        {activeNav === 'settings' && (
+          <Hub
+            title="الحسابات والإعدادات"
+            subtitle="ربط الحسابات، الانتقاء الذكي للنماذج، الذاكرة، وأدوات المحترفين (MCP)"
+            storageKey="nerve.settings.tab"
+            tabs={[
+              { id: 'models', label: '🧠 الذكاء والحسابات', node: <ModelsPage embedded /> },
+              { id: 'general', label: '⚙️ الإعدادات والذاكرة', node: <Settings variant="page" /> },
+              { id: 'mcp', label: '🔌 سيرفرات MCP', node: <MCPPage /> },
+              { id: 'skills', label: '⚡ السكيلز', node: <SkillsPage /> },
+              { id: 'tools', label: '🛠️ الأدوات', node: <ToolsPage /> }
+            ]}
+          />
+        )}
         <CommandPalette pages={NAV_ITEMS.map((n) => ({ id: n.id, label: n.label }))} convs={convs.map((c) => ({ id: c.id, title: c.title }))} onPage={(id) => setActiveNav(id as Nav)} onOpenConv={(id) => void openConv(id)} onNewChat={() => { newTab(null); setActiveNav('chat') }} />
         <WhatsNew />
         <UpdatePrompt />

@@ -2,10 +2,10 @@ import { app } from 'electron'
 import { basename, join } from 'path'
 import fs from 'fs'
 
-// Madaar AI keeps its own isolated userData folder (%APPDATA%\Madaar AI) so Alto AI stays completely separate.
-// On manual user request (TransferPanel), settings/keys/models/skills can be imported from %APPDATA%\Alto AI
-// (or fallback %APPDATA%\TRL_AI_Agent). When remote.json uses port 47821, Madaar AI rewrites it to 47822 so both apps never collide.
-const APP_NAME = 'Madaar AI'
+// Nerve keeps its own isolated userData folder (%APPDATA%\Nerve) completely independent.
+// On manual user request (TransferPanel), settings/keys/models/skills can optionally be imported from an older install.
+// When remote.json uses port 47821, Nerve rewrites it to 47822 so ports never collide.
+const APP_NAME = 'Nerve'
 const SOURCES = ['Alto AI', 'TRL_AI_Agent']
 const SKIP = new Set([
   'updates.json',

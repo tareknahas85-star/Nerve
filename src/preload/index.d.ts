@@ -62,7 +62,7 @@ export type MasterScanStatus = {
   at: number
   entries: { id: string; label: string; total: number; parsed: number; tools: number; type: number; errors: number; avgMs: number; at: number; qualified: boolean; error?: string }[]
 }
-export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean }
+export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean; persona?: string }
 export type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
 export type ProjectMemoryInfo = { id: string; name: string; path: string; summary: string; tech: string[]; ports: number[]; decisions: string[]; updatedAt: number }
 export type MasterMemoryView = { projects: ProjectMemoryInfo[]; general: { text: string; at: number }[]; conflicts: { kind: string; detail: string }[] }
@@ -166,6 +166,8 @@ declare global {
       }
       chat: (userInput: string, history: { role: 'user' | 'assistant'; content: string }[] | undefined, opts: ChatOpts) => Promise<ChatResult>
       retryChat: (opts: ChatOpts) => Promise<ChatResult>
+      enhancePrompt: (text: string, domain?: string) => Promise<{ ok: boolean; text?: string; error?: string }>
+      openrouterOauth: () => Promise<{ ok: boolean; error?: string }>
       cancelChat: (tabId: string) => Promise<boolean>
       injectChat: (tabId: string, text: string) => Promise<boolean>
       takeLeftover: (tabId: string) => Promise<string[]>
@@ -270,6 +272,8 @@ declare global {
       models: {
         list: () => Promise<CustomModelInfo[]>
         detectLocal: () => Promise<{ runtime: string; baseURL: string; models: string[] }[]>
+        directList: (p: 'openai' | 'anthropic') => Promise<{ id: string; model: string; label: string; tier: Tier; enabled: boolean }[]>
+        toggleDirect: (p: 'openai' | 'anthropic', model: string) => Promise<boolean>
         fetchRemote: (id: string, all?: boolean) => Promise<{ ok: boolean; models?: { id: string; recommended: boolean; added: boolean; free: boolean }[]; error?: string }>
         importRemote: (id: string, items: (string | { id: string; free: boolean })[]) => Promise<number>
   ollama: {

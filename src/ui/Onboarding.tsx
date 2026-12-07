@@ -88,6 +88,25 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     setFreeOnly(await window.api.spend.set(next))
   }
 
+  const oauthConnect = async (): Promise<void> => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await window.api.openrouterOauth()
+      if (!r.ok) {
+        setMsg({ ok: false, text: r.error ?? 'تعذّر تسجيل الدخول عبر OpenRouter' })
+        return
+      }
+      setKey('connected-via-oauth')
+      setKeyOk(true)
+      setMsg({ ok: true, text: '✅ تم ربط حساب OpenRouter تلقائياً!' })
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const go = (n: number): void => {
     setMsg(null)
     setStep(n)
@@ -116,7 +135,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
 
         {step === 0 && (
           <div className="space-y-3 text-sm">
-            <div className="text-lg font-semibold">أهلاً فيك في Madaar AI (مَدار)</div>
+            <div className="text-lg font-semibold">أهلاً فيك في Nerve</div>
             <p className="text-muted">البرنامج بيشتغل بمفاتيح API من حسابك انت (OpenRouter أو Google أو Claude أو ChatGPT). كل شي بيبقى على جهازك.</p>
             <p className="rounded-card border border-warning/40 bg-warning/10 p-2 text-[11px] text-muted">
               البرنامج ما يستعمل حسابات الاشتراك الشخصية لتسجيل الدخول، لأن شروط هالخدمات تمنع ذلك. أنت مسؤول عن الالتزام بشروط كل مزوّد وبقوانين بلدك.
@@ -143,23 +162,21 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
 
         {step === 1 && (
           <div className="space-y-3 text-sm">
-            <div className="text-lg font-semibold">مفتاح OpenRouter (اختياري للبداية)</div>
+            <div className="text-lg font-semibold">اربط حسابك بضغطة واحدة (OpenRouter)</div>
             <p className="text-muted">
-              OpenRouter بيفتح كثير موديلات بمفتاح وحدة، وفيه موديلات مجانية. ما تحتاجه إذا عندك مفتاح Google أو Claude أو ChatGPT، بتضيفه من صفحة «الموديلات».
+              سجّل دخول بحساب Google أو GitHub عبر OpenRouter، وبيفتحلك Nerve تلقائياً عشرات النماذج المجانية والقوية بدون ما تنسخ أي مفتاح بإيدك!
             </p>
-            <ol className="list-decimal space-y-1 ps-5 text-muted">
-              <li>
-                افتح{' '}
-                <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="text-primary hover:underline" dir="ltr">
-                  openrouter.ai/keys
-                </a>{' '}
-                وسجّل دخول.
-              </li>
-              <li>دوس Create Key وانسخ المفتاح، وألصقه هون.</li>
-            </ol>
-            <p className="text-[11px] text-muted" dir="ltr">
-              Google AI Studio: aistudio.google.com · Anthropic: console.anthropic.com · OpenAI: platform.openai.com
-            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void oauthConnect()}
+              className="w-full rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-white shadow-card transition hover:opacity-90 disabled:opacity-50"
+            >
+              {busy ? 'بانتظار إتمام تسجيل الدخول بالمتصفح…' : '🚀 سجّل دخول بحساب Google / GitHub عبر OpenRouter'}
+            </button>
+            <div className="border-t border-outline pt-3 text-xs text-muted">
+              أو لو عندك مفتاح OpenRouter جاهز (أو بدك تضيف Google / ChatGPT / Claude لاحقاً من الإعدادات):
+            </div>
             <input
               type="password"
               dir="ltr"
@@ -168,7 +185,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                 setKey(e.target.value)
                 setKeyOk(false)
               }}
-              placeholder="sk-or-v1-…"
+              placeholder="اختياري: الصق مفتاح sk-or-v1-…"
               className="w-full rounded-xl border border-outline bg-bg px-3 py-2 outline-none focus:border-primary"
             />
             {msg && <div className={msg.ok ? 'text-success' : 'text-warning'}>{msg.text}</div>}

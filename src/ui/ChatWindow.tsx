@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { ModelPicker } from './ModelPicker'
 import { startLiveAudio } from './live-audio'
 import { startWake } from './wake-audio'
-import { ArrowUp, AudioLines, Bot, Check, Copy, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, Square, Video as VideoIcon, X } from 'lucide-react'
+import { ArrowUp, AudioLines, Bot, Check, Copy, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, SlidersHorizontal, Sparkles, Square, Video as VideoIcon, X } from 'lucide-react'
 import { LiveToolFeed, mergeToolEvent, type LiveToolItem } from './chat/LiveToolFeed'
 import { MediaPanel } from './MediaPanel'
 import { MediaCard } from './MediaCard'
@@ -23,13 +23,59 @@ const fmtSize = (n: number): string => (n > 1048576 ? (n / 1048576).toFixed(1) +
 const attBlock = (a: AttachmentInfo): string =>
   '--- ' + a.name + ' [' + a.kind + ', ' + fmtSize(a.size) + ']\npath: ' + a.path + '\n' + (a.text ?? '') + (a.note ? '\n[ملاحظة] ' + a.note : '')
 
-const TEMPLATES: { label: string; text: string }[] = [
-  { label: '✉️ راجع إيميل', text: 'راجعلي هالإيميل قبل ما ابعتو: دقّق اللغة والنبرة واقترحلي تعديلات.\n\n' },
-  { label: '📊 تقرير Excel', text: 'اعملي ملف Excel فيه جدول وملخص ورسم بياني للبيانات التالية:\n\n' },
-  { label: '📄 مستند Word', text: 'اكتبلي مستند Word رسمي عن:\n\n' },
-  { label: '📽️ عرض PowerPoint', text: 'جهزلي عرض PowerPoint عن:\n\n' },
-  { label: '📎 لخّص ملف', text: 'لخصلي الملف المرفق بنقاط واضحة وطلعلي القرارات والمهام.\n\n' },
-  { label: '⚙️ سكربت PowerShell', text: 'اكتبلي سكربت PowerShell يعمل التالي:\n\n' }
+type PersonaId = 'everyday' | 'designer' | 'architect' | 'developer'
+
+const PERSONAS: {
+  id: PersonaId
+  label: string
+  desc: string
+  templates: { label: string; text: string }[]
+}[] = [
+  {
+    id: 'everyday',
+    label: '🌟 يومي عام',
+    desc: 'دردشة ذكية، تلخيص ملفات، إيميلات، وجداول',
+    templates: [
+      { label: '📎 لخّص ملف مرفق', text: 'لخّصلي الملف المرفق بنقاط واضحة وطلّعلي القرارات والمهام:\n\n' },
+      { label: '✉️ اكتب أو راجع إيميل', text: 'صيغلي هالإيميل بأسلوب واضح ومحترم واقترح تحسينات:\n\n' },
+      { label: '📊 تقرير Excel منظم', text: 'اعملي ملف Excel فيه جدول منسّق وملخص للبيانات التالية:\n\n' },
+      { label: '📄 مستند Word جاهز', text: 'اكتبلي مستند Word مرتب ومنسّق عن:\n\n' },
+      { label: '🌐 ترجم وبسّط نص', text: 'ترجملي هالنص واشرحلي أفكارو الأساسية ببساطة:\n\n' }
+    ]
+  },
+  {
+    id: 'designer',
+    label: '🎨 مصمم وإبداعي',
+    desc: 'هويات بصرية، ألوان، وصف صور، ومحتوى إعلاني',
+    templates: [
+      { label: '🎯 هوية بصرية ولوحة ألوان', text: 'اقترحلي هوية بصرية كاملة (الألوان بالـ Hex، الخطوط، والروح العامة) لعلامة تجارية في مجال:\n\n' },
+      { label: '🖼️ صِغ وصف صورة احترافي', text: 'حوّللي هالفكرة لوصف تفصيلي دقيق لتوليد صورة (الإضاءة، الكاميرا، الخامات):\n\n' },
+      { label: '📱 نقد واجهة مرفقة', text: 'حلّل التصميم المرفق واقترح تحسينات بصرية وتجربة مستخدم واضحة:\n\n' },
+      { label: '📣 أفكار حملة وسيناريو', text: 'اكتبلي أفكار وسيناريو ريلز/إعلان قصير جذاب عن:\n\n' }
+    ]
+  },
+  {
+    id: 'architect',
+    label: '🏛️ معماري وديكور',
+    desc: 'تحليل مخططات، توزيع فراغات، مواد، وجداول كميات',
+    templates: [
+      { label: '📐 تحليل مخطط مرفق', text: 'حلّلي المخطط المعماري المرفق: التوجيه، الحركة، توزيع الفراغات، وأي ملاحظات لتحسين الاستغلال:\n\n' },
+      { label: '🛋️ مودبورد خامات وإضاءة', text: 'اقترحلي لوحة مواد وتشطيبات وإضاءة متكاملة لتصميم داخلي بأسلوب:\n\n' },
+      { label: '📊 جدول كميات Excel (BOQ)', text: 'جهزلي ملف Excel كجدول كميات ومواصفات مبدئي للأعمال التالية:\n\n' },
+      { label: '📑 عرض سعر ومقترح عميل', text: 'اكتبلي مقترح تصميم معماري وعرض سعر رسمي بملف Word لمشروع:\n\n' }
+    ]
+  },
+  {
+    id: 'developer',
+    label: '💻 مبرمج وتقني',
+    desc: 'برمجة، بناء مشاريع، طرفية، وأدوات المحترفين',
+    templates: [
+      { label: '🛠️ ابني ميزة أو مشروع', text: 'ابنيلي داخل مجلد المشروع التالي (مع اختبارات حقيقية):\n\n' },
+      { label: '🐞 تشخيص وإصلاح خطأ', text: 'افحص هالخطأ بملفات المشروع واشرح سببو وصلّحو:\n\n' },
+      { label: '⚙️ سكربت أتمتة PowerShell', text: 'اكتبلي سكربت PowerShell نظيف وآمن ينفّذ التالي:\n\n' },
+      { label: '🔍 مراجعة كود وهندسة', text: 'راجع الكود المرفق أو ملفات المشروع من ناحية الأداء والأمان والبنية:\n\n' }
+    ]
+  }
 ]
 
 // أوضاع المحادثة الثلاثة (فوق اختيار الموديل). كل وضع يربط بوضع التشغيل الموجود في الراوتر.
@@ -627,6 +673,27 @@ export function ChatWindow({
   const taRef = useRef<HTMLTextAreaElement>(null)
   const lastTypedRef = useRef('')
   const [prep, setPrep] = useState(0)
+  const [persona, setPersona] = useState<PersonaId>(() => {
+    try {
+      const v = localStorage.getItem('nerve.persona')
+      return v === 'designer' || v === 'architect' || v === 'developer' ? v : 'everyday'
+    } catch {
+      return 'everyday'
+    }
+  })
+  const pickPersona = (p: PersonaId): void => {
+    setPersona(p)
+    try {
+      localStorage.setItem('nerve.persona', p)
+    } catch {
+      /* ignore */
+    }
+  }
+  const [showAdv, setShowAdv] = useState(false)
+  const [enhancing, setEnhancing] = useState(false)
+  const [enhanceErr, setEnhanceErr] = useState('')
+  const advVisible = persona === 'developer' || showAdv
+  const curPersona = PERSONAS.find((p) => p.id === persona) ?? PERSONAS[0]
   // 5.21.38: رسالة جديدة أثناء الشغل: ابعتها دغري للشغّال (بدون وقف) أو خلّيها بالطابور لحد ما يخلص.
   type Pending = { typed: string; shown: string; toModel: string }
   const [queue, setQueue] = useState<Pending[]>([])
@@ -1005,7 +1072,7 @@ export function ChatWindow({
     if (!retry) await persist(base)
     let next: ChatMessage[] = base
     try {
-      const opts = { tabId, projectId: project?.id ?? null, mode: retryMode ?? mode, master: masterFor((retryMode ?? mode).kind), ...(allowWeaker ? { allowWeaker: true } : {}) }
+      const opts = { tabId, projectId: project?.id ?? null, mode: retryMode ?? mode, master: masterFor((retryMode ?? mode).kind), persona, ...(allowWeaker ? { allowWeaker: true } : {}) }
       const r = retry
         ? await window.api.retryChat(opts)
         : await window.api.chat(lastUserRef.current, base.slice(0, -1).map((m) => ({ role: m.role, content: m.content })), opts)
@@ -1140,16 +1207,50 @@ export function ChatWindow({
     void window.api.cancelChat(tabId)
   }
 
+  const handleEnhance = async (): Promise<void> => {
+    if (enhancing || loading || input.trim().length < 3) return
+    setEnhancing(true)
+    setEnhanceErr('')
+    try {
+      const r = await window.api.enhancePrompt(input, persona)
+      if (r.ok && r.text) {
+        setInput(r.text)
+        taRef.current?.focus()
+      } else {
+        setEnhanceErr(r.error ?? 'تعذّر تحسين الطلب')
+      }
+    } catch (e) {
+      setEnhanceErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setEnhancing(false)
+    }
+  }
+
   return (
     <div className={`${active ? 'flex' : 'hidden'} min-h-0 flex-1 flex-col bg-bg text-fg`}>
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-outline bg-surface px-4 py-3 text-xs">
-        <div className="flex items-center gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-outline bg-surface px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">{project ? 'ملف المشروع' : 'محادثة'}</span>
           {project && (
             <Chip cls="bg-primary/15 text-primary">
               <FolderOpen size={12} /> {project.name}
             </Chip>
           )}
+          <div className="flex flex-wrap items-center gap-1 rounded-full border border-outline bg-bg p-0.5">
+            {PERSONAS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                title={p.desc}
+                onClick={() => pickPersona(p.id)}
+                className={`rounded-full px-2.5 py-1 text-[11px] transition ${
+                  persona === p.id ? 'bg-primary/20 font-semibold text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <StatusChips />
@@ -1162,24 +1263,38 @@ export function ChatWindow({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
           {messages.length === 0 && !loading && (
-            <div className="pt-16 text-center">
-            <p className="text-sm text-muted">
-              جرب: مرحبا كيفك (بسيط ← مجاني) | اكتبلي فانكشن بايثون ترتب مصفوفة (معقد ← غالي + سكيل)
-            </p>
-            <div className="mx-auto mt-4 flex max-w-xl flex-wrap justify-center gap-2">
-              {TEMPLATES.map((t) => (
-                <button
-                  key={t.label}
-                  onClick={() => {
-                    setInput(t.text)
-                    taRef.current?.focus()
-                  }}
-                  className="rounded-full border border-outline bg-surface px-3 py-1.5 text-xs hover:bg-surface2"
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <div className="pt-8 text-center">
+              <div className="text-lg font-bold">شو حابب ننجز سوا اليوم؟</div>
+              <p className="mt-1 text-xs text-muted">اختار مجالك لتجهيز القوالب والأدوات المناسبة، أو اكتب طلبك مباشرة.</p>
+              <div className="mx-auto mt-4 grid max-w-2xl gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {PERSONAS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => pickPersona(p.id)}
+                    className={`rounded-2xl border p-3 text-start transition ${
+                      persona === p.id ? 'border-primary bg-primary/10 shadow-card' : 'border-outline bg-surface hover:bg-surface2'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{p.label}</div>
+                    <div className="mt-1 text-[11px] leading-snug text-muted">{p.desc}</div>
+                  </button>
+                ))}
+              </div>
+              <div className="mx-auto mt-4 flex max-w-xl flex-wrap justify-center gap-2">
+                {curPersona.templates.map((t) => (
+                  <button
+                    key={t.label}
+                    onClick={() => {
+                      setInput(t.text)
+                      taRef.current?.focus()
+                    }}
+                    className="rounded-full border border-outline bg-surface px-3 py-1.5 text-xs hover:border-primary hover:bg-surface2"
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1438,91 +1553,105 @@ export function ChatWindow({
           </div>
         )}
         <div className="mx-auto mb-1 flex max-w-3xl flex-wrap items-center gap-2 text-[11px] text-muted">
-          <div className="flex overflow-hidden rounded-full border border-outline" role="radiogroup" aria-label="وضع المحادثة">
-            {CHAT_MODES.map((b) => {
-              const on = activeChatMode(mode) === b.id
-              return (
-                <button key={b.id} type="button" role="radio" aria-checked={on} title={b.hint} onClick={() => onModeChange(b.mode)} className={`px-3 py-0.5 ${on ? 'bg-primary/20 font-medium text-primary' : 'bg-surface text-fg hover:bg-surface2'}`}>
-                  {b.label}
-                </button>
-              )
-            })}
-          </div>
           <span>الموديل:</span>
           <ModelPicker mode={mode} picker={pickerForMode(mode, picker)} onModeChange={onModeChange} />
-          {(() => {
-            const isAutoModel = mode.kind === 'free' || mode.kind === 'auto' || (mode.kind === 'council' && !mode.author && !mode.critic)
-            const on = isAutoModel && masterFor(mode.kind)
-            return (
-              <label
-                className={`flex items-center gap-1 rounded-full border border-outline px-2 py-0.5 ${isAutoModel ? 'cursor-pointer text-fg' : 'cursor-not-allowed opacity-50'}`}
-                title={isAutoModel ? (mode.kind === 'auto' ? 'مطفي = دايماً قائمة المعقّد (الأقوى أولاً). شغّال = المايسترو بيحلل الطلب وبيختار.' : 'المايسترو بيحلل الطلب وبيختار الموديل الأنسب.') : 'المايسترو متاح بس مع الاختيار «تلقائي»'}
-              >
-                <input
-                  type="checkbox"
-                  disabled={!isAutoModel}
-                  checked={on}
-                  onChange={(e) => {
-                    try {
-                      localStorage.setItem(masterKey(mode.kind), e.target.checked ? '1' : '0')
-                    } catch {
-                      /* ignore */
-                    }
-                    setMasterTick((n) => n + 1)
-                  }}
-                />
-                شغّل المايسترو
-              </label>
-            )
-          })()}
-          {mode.kind === 'auto' && (
-            <>
-              <span>المنفّذ:</span>
-              <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={roles.executor} title="المنفّذ: موديل من مزوّد عنده مفتاح، أو تلقائي" onChange={(e) => { setRolesUi({ ...roles, executor: e.target.value }); window.api.roles.set({ executor: e.target.value }).catch(() => undefined) }}>
-                <option value="auto">تلقائي</option>
-                {roleOptions(roleList)}
-              </select>
-              <span>المراجع:</span>
-              <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={roles.reviewer} title="المراجع: لازم يكون من عيلة مختلفة عن المنفّذ" onChange={(e) => { setRolesUi({ ...roles, reviewer: e.target.value }); window.api.roles.set({ reviewer: e.target.value }).catch(() => undefined) }}>
-                <option value="auto">تلقائي</option>
-                {roleOptions(roleList)}
-              </select>
-            </>
+          {persona !== 'developer' && (
+            <button
+              type="button"
+              onClick={() => setShowAdv((v) => !v)}
+              className="flex items-center gap-1 rounded-full border border-outline bg-surface px-2.5 py-0.5 text-[11px] text-muted hover:bg-surface2 hover:text-fg"
+            >
+              <SlidersHorizontal size={11} />
+              <span>{showAdv ? 'تبسيط' : 'خيارات متقدمة'}</span>
+            </button>
           )}
-          <span>التفكير:</span>
-          <select
-            className="rounded-full border border-outline bg-surface px-2 py-0.5"
-            value={effort}
-            title="مستوى التفكير لكل الجلسة، بينطبق على أي موديل بيدعمه"
-            onChange={(e) => {
-              setEffortUi(e.target.value)
-              window.api.effort.set(e.target.value).catch(() => undefined)
-            }}
-          >
-            <option value="auto">تلقائي</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="max">Max</option>
-          </select>
-          {mode.kind === 'council' && (mode.author || mode.critic) && (
+          {advVisible && (
             <>
-              <span>الكاتب:</span>
-              <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={mode.author ?? ''} onChange={(e) => onModeChange({ ...mode, author: e.target.value })}>
-                {picker.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label} ({p.tier === 'TIER_1_FREE' ? 'مجاني' : p.tier === 'SUBSCRIPTION' ? 'اشتراكك' : 'مدفوع'})
-                </option>
-              ))}
+              <div className="flex overflow-hidden rounded-full border border-outline" role="radiogroup" aria-label="وضع المحادثة">
+                {CHAT_MODES.map((b) => {
+                  const on = activeChatMode(mode) === b.id
+                  return (
+                    <button key={b.id} type="button" role="radio" aria-checked={on} title={b.hint} onClick={() => onModeChange(b.mode)} className={`px-3 py-0.5 ${on ? 'bg-primary/20 font-medium text-primary' : 'bg-surface text-fg hover:bg-surface2'}`}>
+                      {b.label}
+                    </button>
+                  )
+                })}
+              </div>
+              {(() => {
+                const isAutoModel = mode.kind === 'free' || mode.kind === 'auto' || (mode.kind === 'council' && !mode.author && !mode.critic)
+                const on = isAutoModel && masterFor(mode.kind)
+                return (
+                  <label
+                    className={`flex items-center gap-1 rounded-full border border-outline px-2 py-0.5 ${isAutoModel ? 'cursor-pointer text-fg' : 'cursor-not-allowed opacity-50'}`}
+                    title={isAutoModel ? (mode.kind === 'auto' ? 'مطفي = دايماً قائمة المعقّد (الأقوى أولاً). شغّال = المايسترو بيحلل الطلب وبيختار.' : 'المايسترو بيحلل الطلب وبيختار الموديل الأنسب.') : 'المايسترو متاح بس مع الاختيار «تلقائي»'}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!isAutoModel}
+                      checked={on}
+                      onChange={(e) => {
+                        try {
+                          localStorage.setItem(masterKey(mode.kind), e.target.checked ? '1' : '0')
+                        } catch {
+                          /* ignore */
+                        }
+                        setMasterTick((n) => n + 1)
+                      }}
+                    />
+                    شغّل المايسترو
+                  </label>
+                )
+              })()}
+              {mode.kind === 'auto' && (
+                <>
+                  <span>المنفّذ:</span>
+                  <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={roles.executor} title="المنفّذ: موديل من مزوّد عنده مفتاح، أو تلقائي" onChange={(e) => { setRolesUi({ ...roles, executor: e.target.value }); window.api.roles.set({ executor: e.target.value }).catch(() => undefined) }}>
+                    <option value="auto">تلقائي</option>
+                    {roleOptions(roleList)}
+                  </select>
+                  <span>المراجع:</span>
+                  <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={roles.reviewer} title="المراجع: لازم يكون من عيلة مختلفة عن المنفّذ" onChange={(e) => { setRolesUi({ ...roles, reviewer: e.target.value }); window.api.roles.set({ reviewer: e.target.value }).catch(() => undefined) }}>
+                    <option value="auto">تلقائي</option>
+                    {roleOptions(roleList)}
+                  </select>
+                </>
+              )}
+              <span>التفكير:</span>
+              <select
+                className="rounded-full border border-outline bg-surface px-2 py-0.5"
+                value={effort}
+                title="مستوى التفكير لكل الجلسة، بينطبق على أي موديل بيدعمه"
+                onChange={(e) => {
+                  setEffortUi(e.target.value)
+                  window.api.effort.set(e.target.value).catch(() => undefined)
+                }}
+              >
+                <option value="auto">تلقائي</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="max">Max</option>
               </select>
-              <span>الناقد:</span>
-              <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={mode.critic ?? ''} onChange={(e) => onModeChange({ ...mode, critic: e.target.value })}>
-                {picker.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label} ({p.tier === 'TIER_1_FREE' ? 'مجاني' : p.tier === 'SUBSCRIPTION' ? 'اشتراكك' : 'مدفوع'})
-                </option>
-              ))}
-              </select>
+              {mode.kind === 'council' && (mode.author || mode.critic) && (
+                <>
+                  <span>الكاتب:</span>
+                  <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={mode.author ?? ''} onChange={(e) => onModeChange({ ...mode, author: e.target.value })}>
+                    {picker.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.label} ({p.tier === 'TIER_1_FREE' ? 'مجاني' : p.tier === 'SUBSCRIPTION' ? 'اشتراكك' : 'مدفوع'})
+                    </option>
+                  ))}
+                  </select>
+                  <span>الناقد:</span>
+                  <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={mode.critic ?? ''} onChange={(e) => onModeChange({ ...mode, critic: e.target.value })}>
+                    {picker.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.label} ({p.tier === 'TIER_1_FREE' ? 'مجاني' : p.tier === 'SUBSCRIPTION' ? 'اشتراكك' : 'مدفوع'})
+                    </option>
+                  ))}
+                  </select>
+                </>
+              )}
             </>
           )}
           {mode.kind !== 'free' && <span className="text-warning">ممكن يستهلك رصيدك</span>}
@@ -1648,16 +1777,31 @@ export function ChatWindow({
               </button>
             </>
           ) : (
-            <button
-              onClick={handleSend}
-              disabled={(!input.trim() && !atts.length) || prep > 0}
-              aria-label="ابعت"
-              className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-opacity disabled:opacity-40"
-            >
-              <ArrowUp size={18} />
-            </button>
+            <>
+              {input.trim().length > 2 && (
+                <button
+                  type="button"
+                  disabled={enhancing}
+                  onClick={() => void handleEnhance()}
+                  title="✨ حسّن صياغة طلبي بذكاء"
+                  aria-label="حسّن طلبي"
+                  className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-primary transition hover:bg-primary/20 disabled:opacity-40"
+                >
+                  {enhancing ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                </button>
+              )}
+              <button
+                onClick={handleSend}
+                disabled={(!input.trim() && !atts.length) || prep > 0}
+                aria-label="ابعت"
+                className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-opacity disabled:opacity-40"
+              >
+                <ArrowUp size={18} />
+              </button>
+            </>
           )}
         </div>
+        {enhanceErr && <div className="mx-auto mt-1 max-w-3xl text-xs text-danger">{enhanceErr}</div>}
         {(choice || queue.length > 0 || injected.length > 0) && (
           <div className="mt-2 flex flex-col gap-1 text-xs" dir="rtl">
             {choice && (

@@ -2,32 +2,32 @@
 @tailwind components;
 @tailwind utilities;
 
-/* TAI Studio Obsidian Theme (default). RGB triplets for Tailwind alpha support. */
+/* Nerve Neural Cyan Theme (default — matches the Nerve logo). RGB triplets for Tailwind alpha support. */
 :root {
-  --bg: 245 247 252;
+  --bg: 243 248 253;
   --surface: 255 255 255;
-  --surface2: 236 240 250;
-  --outline: 218 224 238;
-  --fg: 17 24 39;
-  --muted: 100 116 139;
-  --primary: 79 70 229;
+  --surface2: 229 240 250;
+  --outline: 203 221 238;
+  --fg: 10 22 40;
+  --muted: 88 110 138;
+  --primary: 2 132 199;
   --success: 22 163 74;
   --warning: 217 119 6;
   --danger: 220 38 38;
-  --bubble: 224 231 255;
+  --bubble: 218 239 252;
 }
 :root.dark {
-  --bg: 9 11 17;
-  --surface: 15 19 29;
-  --surface2: 22 28 42;
-  --outline: 36 45 66;
-  --fg: 241 245 249;
-  --muted: 148 163 184;
-  --primary: 112 117 255;
-  --success: 52 211 153;
+  --bg: 2 8 28;
+  --surface: 7 15 38;
+  --surface2: 13 24 54;
+  --outline: 24 44 86;
+  --fg: 235 246 255;
+  --muted: 134 162 196;
+  --primary: 0 200 255;
+  --success: 34 197 94;
   --warning: 251 191 36;
   --danger: 248 113 113;
-  --bubble: 30 37 72;
+  --bubble: 10 42 76;
 }
 
 @layer base {
@@ -113,6 +113,33 @@
   --warning: 212 190 133;
   --danger: 224 112 126;
   --bubble: 11 79 69;
+}
+/* أوبسيديان بنفسجي (Obsidian Studio) */
+:root.obsidian {
+  --bg: 245 247 252;
+  --surface: 255 255 255;
+  --surface2: 236 240 250;
+  --outline: 218 224 238;
+  --fg: 17 24 39;
+  --muted: 100 116 139;
+  --primary: 79 70 229;
+  --success: 22 163 74;
+  --warning: 217 119 6;
+  --danger: 220 38 38;
+  --bubble: 224 231 255;
+}
+:root.obsidian.dark {
+  --bg: 9 11 17;
+  --surface: 15 19 29;
+  --surface2: 22 28 42;
+  --outline: 36 45 66;
+  --fg: 241 245 249;
+  --muted: 148 163 184;
+  --primary: 112 117 255;
+  --success: 52 211 153;
+  --warning: 251 191 36;
+  --danger: 248 113 113;
+  --bubble: 30 37 72;
 }
 :root.syrian body {
   font-family: 'Hayyakum Allah', 'Noto Sans Arabic', Roboto, 'Segoe UI', Tahoma, system-ui, sans-serif;

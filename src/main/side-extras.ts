@@ -231,7 +231,7 @@ export async function importFrom(id: string, what: { history: boolean; bookmarks
   let b = 0
   const tag = `${src.label}:${src.name}`
   if (what.history && src.hasHistory) {
-    const tmp = join(tmpdir(), `madaar-hist-${process.pid}-${Date.now()}.db`)
+    const tmp = join(tmpdir(), `nerve-hist-${process.pid}-${Date.now()}.db`)
     try {
       await fsp.copyFile(join(root, src.profile, 'History'), tmp)
       const items = readHistoryDb(tmp, tag)
@@ -284,7 +284,7 @@ export async function toggleBookmark(): Promise<ViewInfo> {
   const l = await getLib()
   const i = l.bookmarks.findIndex((x) => x.url === url)
   if (i >= 0) l.bookmarks.splice(i, 1)
-  else l.bookmarks.unshift({ url, title: (wc.getTitle() || hostKey(url)).slice(0, 200), folder: '', src: 'Madaar' })
+  else l.bookmarks.unshift({ url, title: (wc.getTitle() || hostKey(url)).slice(0, 200), folder: '', src: 'Nerve' })
   await saveLib()
   return viewInfo()
 }

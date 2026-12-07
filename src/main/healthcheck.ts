@@ -122,7 +122,7 @@ async function jobsFor(kind: CheckKind): Promise<Job[]> {
       run: async () => {
         if (!getPrefs().locationEnabled) return { state: 'skip' as const, message: 'مطفية (الإعدادات ← عام ← الموقع)' }
         try {
-          const r = await fetch('https://overpass-api.de/api/status', { headers: { 'User-Agent': 'Madaar-AI/1.0 (personal assistant)', Accept: '*/*' }, signal: AbortSignal.timeout(PER_ITEM_MS) })
+          const r = await fetch('https://overpass-api.de/api/status', { headers: { 'User-Agent': 'Nerve/1.0 (personal assistant)', Accept: '*/*' }, signal: AbortSignal.timeout(PER_ITEM_MS) })
           return r.ok ? { state: 'ok' as const, message: 'Overpass شغّال' } : { state: 'fail' as const, message: 'Overpass رجّع ' + r.status }
         } catch (e) {
           return { state: 'fail' as const, message: 'ما وصلت لـ Overpass: ' + (e instanceof Error ? e.message : String(e)).slice(0, 80) }

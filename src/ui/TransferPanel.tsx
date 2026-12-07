@@ -30,9 +30,9 @@ export function TransferPanel() {
       <div className="rounded-card border border-primary/30 bg-primary/5 p-4 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold">⚡ استيراد اختياري من Alto AI على هالجهاز</h3>
+            <h3 className="text-base font-semibold">⚡ استيراد اختياري لإعدادات سابقة على هالجهاز</h3>
             <p className="mt-1 text-xs text-muted">
-              Madaar AI يبدأ ببيانات مستقلة تماماً عن Alto AI. إذا حابب تنقل مفاتيحك وموديلاتك وذاكرتك والسكيلز السابقة من Alto AI لملف بيانات Madaar AI المنفصل (منفذ Remote بيتحوّل تلقائياً لـ 47822) اضغط الزر:
+              Nerve يبدأ ببيانات معزولة تماماً (%APPDATA%\Nerve). إذا عندك إعدادات ومفاتيح سابقة على نفس الجهاز وحابب تنقلها (مع ضبط منفذ Remote على 47822 تلقائياً) اضغط الزر:
             </p>
           </div>
           <button

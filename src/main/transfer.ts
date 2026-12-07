@@ -80,7 +80,7 @@ export function registerTransferHandlers(onImported?: () => void): void {
         const dir = getSkillsDir()
         for (const rel of walk(dir)) b.skills[rel.split(path.sep).join('/')] = fs.readFileSync(path.join(dir, rel)).toString('base64')
       }
-      const r = await dialog.showSaveDialog({ title: 'احفظ ملف الإعدادات', defaultPath: 'Madaar-AI-settings.madaarx', filters: [{ name: 'Madaar AI settings', extensions: ['madaarx'] }] })
+      const r = await dialog.showSaveDialog({ title: 'احفظ ملف الإعدادات', defaultPath: 'Nerve-settings.nervex', filters: [{ name: 'Nerve settings', extensions: ['nervex'] }] })
       if (r.canceled || !r.filePath) return { ok: false, error: 'انلغى' }
       fs.writeFileSync(r.filePath, encrypt(Buffer.from(JSON.stringify(b)), password))
       return { ok: true, path: r.filePath, files: Object.keys(b.files).length, skills: Object.keys(b.skills).length }
@@ -92,7 +92,7 @@ export function registerTransferHandlers(onImported?: () => void): void {
   ipcMain.handle('transfer:import', async (_e, password: unknown) => {
     try {
       if (typeof password !== 'string' || !password) return { ok: false, error: 'اكتب كلمة السر' }
-      const r = await dialog.showOpenDialog({ title: 'اختار ملف الإعدادات', properties: ['openFile'], filters: [{ name: 'Madaar AI / Alto AI settings', extensions: ['madaarx', 'altox', 'trlx'] }] })
+      const r = await dialog.showOpenDialog({ title: 'اختار ملف الإعدادات', properties: ['openFile'], filters: [{ name: 'Nerve / Legacy settings', extensions: ['nervex', 'madaarx', 'altox', 'trlx'] }] })
       if (r.canceled || !r.filePaths[0]) return { ok: false, error: 'انلغى' }
       const b = JSON.parse(decrypt(fs.readFileSync(r.filePaths[0]), password).toString('utf-8')) as Bundle
       if (b.v !== 1) throw new Error('إصدار الملف مو مدعوم')
