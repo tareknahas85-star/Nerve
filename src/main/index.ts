@@ -6,11 +6,8 @@ import icon from '../../resources/icon.png?asset'
 import { registerIpcHandlers, hydrateEnvFromStore } from './ipc'
 import { installIpcSenderGuard } from './ipc-guard'
 import { registerSideIpc } from './side-ipc'
-import { registerAndroidHandlers } from './android-ipc'
-import { stopAndroidEmulator } from './android-emulator'
 import { onWindowResized } from './side-browser'
 import { closeAllMcp } from '../mcp/runtime'
-import { shutdownRemote } from '../remote/host'
 import { stopOwnedOllama } from '../core/ollama'
 import { setupUserData } from './data-migrate'
 
@@ -147,7 +144,6 @@ app.whenReady().then(() => {
   hydrateEnvFromStore()
   registerIpcHandlers()
   registerSideIpc(() => mainWin)
-  registerAndroidHandlers()
   ipcMain.handle('app:show', () => showMain())
   ipcMain.handle('app:flash', () => {
     if (mainWin && !mainWin.isDestroyed() && !mainWin.isFocused()) mainWin.flashFrame(true)
@@ -176,11 +172,9 @@ app.whenReady().then(() => {
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
 app.on('before-quit', () => {
-  void stopAndroidEmulator()
   quitting = true
   tray?.destroy()
   closeAllMcp()
-  shutdownRemote()
   stopOwnedOllama()
 })
 

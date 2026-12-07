@@ -3,17 +3,13 @@ import { Modal, PageShell, inputCls } from './components/ui'
 import { MemoryPanel } from './MemoryPanel'
 import { MasterMemoryPanel } from './MasterMemoryPanel'
 import { AccountsPanel } from './AccountsPanel'
-import { MediaAccountsPanel } from './MediaAccountsPanel'
 import { ComputerPanel } from './ComputerPanel'
 import { LocationPanel } from './LocationPanel'
 import { SecurityPanel } from './SecurityPanel'
 import { LearningPanel } from './LearningPanel'
-import { TelegramPanel } from './TelegramPanel'
-import { RemotePanel } from './RemotePanel'
 import { TransferPanel } from './TransferPanel'
 import { UpdatePanel } from './UpdatePanel'
 import { ProviderHealthPanel } from './ProviderHealthPanel'
-import { MasterTestPanel } from './MasterTestPanel'
 
 const KEY_NAMES = ['OPENROUTER_API_KEY', 'APINEX_API_KEY', 'NVIDIA_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HUGGINGFACE_API_KEY', 'VIRUSTOTAL_API_KEY'] as const
 type KeyName = (typeof KEY_NAMES)[number]
@@ -116,18 +112,14 @@ export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void;
             <ComputerPanel />
             <LocationPanel />
             <SecurityPanel />
-            <TelegramPanel />
-            <RemotePanel />
             <TransferPanel />
             <UpdatePanel />
             <ProviderHealthPanel />
-            <MasterTestPanel />
           </>
         )}
         {tab === 'connectors' && (
           <>
             <AccountsPanel />
-            <MediaAccountsPanel />
           </>
         )}
         {tab === 'memory' && (
@@ -144,7 +136,6 @@ export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void;
   return (
     <Modal title="الإعدادات" onClose={onClose ?? (() => undefined)}>
       {form}
-      <MasterTestPanel />
     </Modal>
   )
 }

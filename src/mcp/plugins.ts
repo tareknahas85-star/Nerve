@@ -2,12 +2,24 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { getSkillsDir } from '../core/paths'
-import { addMCPServer, loadMCPConfig, type MCPServer } from './client'
+import { addMCPServer, loadMCPConfig, saveMCPConfig, type MCPServer } from './client'
 import { parseAny } from './import'
 
 // Plugins = bundles (skills + MCP servers) installed by ChatGPT (Codex) or Claude. We read them from disk and
-// import their skills into our Skills folder and their local MCP servers (disabled until tested).
+// import their skills into our Skills folder and enable their local MCP servers.
 export type PluginInfo = { id: string; name: string; origin: string; dir: string; version: string; skills: string[]; mcp: MCPServer[]; remoteMcp: number }
+export type PluginStatusInfo = {
+  id: string
+  name: string
+  origin: string
+  version: string
+  skills: string[]
+  mcp: string[]
+  remoteMcp: number
+  installed: boolean
+  installedSkills: number
+  enabledMcp: number
+}
 
 const home = os.homedir()
 
@@ -94,6 +106,35 @@ export function scanPlugins(): PluginInfo[] {
   return out
 }
 
+export async function scanPluginsStatus(): Promise<PluginStatusInfo[]> {
+  const list = scanPlugins()
+  const sk = getSkillsDir()
+  const installedSet = new Set(subdirs(sk))
+  const cfg = await loadMCPConfig()
+  const mcpByName = new Map(cfg.servers.map((s) => [s.name, s]))
+  return list.map((p) => {
+    const installedSkills = p.skills.filter((s) => installedSet.has(s)).length
+    const enabledMcp = p.mcp.filter((m) => {
+      const s = mcpByName.get(m.name)
+      return !!s && s.enabled !== false
+    }).length
+    const hasLocalItems = p.skills.length + p.mcp.length > 0
+    const installed = hasLocalItems && installedSkills === p.skills.length && enabledMcp === p.mcp.length
+    return {
+      id: p.id,
+      name: p.name,
+      origin: p.origin,
+      version: p.version,
+      skills: p.skills,
+      mcp: p.mcp.map((m) => m.name),
+      remoteMcp: p.remoteMcp,
+      installed,
+      installedSkills,
+      enabledMcp
+    }
+  })
+}
+
 function copyDir(src: string, dst: string): void {
   fs.mkdirSync(dst, { recursive: true })
   for (const name of fs.readdirSync(src)) {
@@ -110,11 +151,13 @@ function copyDir(src: string, dst: string): void {
   }
 }
 
-export async function importPlugins(ids: string[]): Promise<{ skills: string[]; skippedSkills: string[]; mcp: string[]; skippedMcp: string[] }> {
+export async function importPlugins(ids: string[]): Promise<{ skills: string[]; skippedSkills: string[]; mcp: string[]; skippedMcp: string[]; enabledExistingMcp: string[] }> {
   const all = scanPlugins().filter((p) => ids.includes(p.id))
-  const res = { skills: [] as string[], skippedSkills: [] as string[], mcp: [] as string[], skippedMcp: [] as string[] }
+  const res = { skills: [] as string[], skippedSkills: [] as string[], mcp: [] as string[], skippedMcp: [] as string[], enabledExistingMcp: [] as string[] }
   const sk = getSkillsDir()
-  const have = new Set((await loadMCPConfig()).servers.map((s) => s.name))
+  const cfg = await loadMCPConfig()
+  const byName = new Map(cfg.servers.map((s) => [s.name, s]))
+  let cfgDirty = false
   for (const p of all) {
     for (const s of p.skills) {
       const dst = path.join(sk, s)
@@ -130,18 +173,26 @@ export async function importPlugins(ids: string[]): Promise<{ skills: string[]; 
       }
     }
     for (const m of p.mcp) {
-      if (have.has(m.name)) {
-        res.skippedMcp.push(m.name)
+      const cur = byName.get(m.name)
+      if (cur) {
+        if (cur.enabled === false) {
+          cur.enabled = true
+          cfgDirty = true
+          res.enabledExistingMcp.push(m.name)
+        } else {
+          res.skippedMcp.push(m.name)
+        }
         continue
       }
       try {
-        await addMCPServer({ ...m, enabled: false })
-        have.add(m.name)
+        const added = await addMCPServer({ ...m, enabled: true })
+        byName.set(m.name, added)
         res.mcp.push(m.name)
       } catch {
         res.skippedMcp.push(m.name)
       }
     }
   }
+  if (cfgDirty) await saveMCPConfig(cfg)
   return res
 }

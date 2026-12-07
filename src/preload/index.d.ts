@@ -29,6 +29,8 @@ export type MCPServerInfo = {
   args?: string[]
   env?: Record<string, string>
   enabled?: boolean
+  needsLogin?: boolean
+  connected?: boolean
 }
 export type ToolInfo = { name: string; description: string; enabled: boolean; custom?: boolean; command?: string }
 export type Tier = 'TIER_1_FREE' | 'TIER_2_CHEAP' | 'TIER_3_EXPENSIVE'
@@ -50,18 +52,6 @@ export type CustomModelInfo = {
   autoPrice?: { in: number; out: number } | null
 }
 export type ChatMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
-export type MasterScanInfo = { qualified: boolean; parsed: number; tools: number; avgMs: number; at: number }
-export type MasterCandidate = { value: string; label: string; tier: string; scan: MasterScanInfo | null }
-export type MasterScanStatus = {
-  running: boolean
-  cancelled: boolean
-  total: number
-  done: number
-  current: string
-  error?: string
-  at: number
-  entries: { id: string; label: string; total: number; parsed: number; tools: number; type: number; errors: number; avgMs: number; at: number; qualified: boolean; error?: string }[]
-}
 export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean; orchestrator?: 'auto' | 'deep' | 'off'; persona?: string }
 export type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
 export type ProjectMemoryInfo = { id: string; name: string; path: string; summary: string; tech: string[]; ports: number[]; decisions: string[]; updatedAt: number }
@@ -99,9 +89,6 @@ export type ConversationSummary = {
 export type ConversationFull = Omit<ConversationSummary, 'count'> & { messages: StoredMessage[] }
 
 export type FilePreviewInfo = { ok: boolean; kind?: string; name?: string; size?: number; text?: string; dataUrl?: string; mime?: string; note?: string }
-export type RemoteDevice = { id: string; name: string; createdAt: number; lastSeen: number; online: boolean }
-export type RemoteInfo = { enabled: boolean; port: number; relayUrl: string; approveFromPhone: boolean; destructiveFromPhone: boolean; lan: string[]; listening: boolean; pairing: { exp: number } | null; devices: RemoteDevice[] }
-export type RemoteEvent = { type: 'sas'; sas: string; name: string } | { type: 'paired'; name: string } | { type: 'pair-end'; reason: string } | { type: 'status' }
 export type AgentSchedule = { time: string; days: 'all' | 'work'; task: string; tz: string }
 export type AgentInfo = { id: string; name: string; prompt: string; runOn: 'local' | 'cloud' | 'auto'; memory: 'basic' | 'none'; model: string; tool: 'text' | 'image' | 'video'; schedule: AgentSchedule | null; sources: string[] }
 export type AgentMemInfo = { blocked: string[]; projects: string[]; text: string; used: number; dropped: number }
@@ -112,7 +99,6 @@ export type NbResult = { ok: boolean; nb?: NbViewInfo | null; error?: string; ad
 export type TodoInfo = { id: string; text: string; done: boolean; at: number }
 export type GateInfo = { enabled: boolean; url: string; hasKey: boolean }
 export type GateFeedItem = { n: number; job: string; agent: string; task: string; kind: 'done' | 'fail'; text: string; ts: number }
-export type TelegramInfo = { enabled: boolean; chatId: string; minSeconds: number; inbound: boolean; hasToken: boolean }
 export type TaskRowInfo = {
   at: number
   convId: string
@@ -181,23 +167,12 @@ declare global {
         site: (id: string, prompt?: string, external?: boolean) => Promise<string | null>
         geminiLogin: () => Promise<boolean>
         info: (p: string) => Promise<{ name: string; size: number } | null>
-        accounts: () => Promise<{ id: string; label: string; url: string; state: 'yes' | 'maybe' | 'no'; where: string; manual: boolean }[]>
-        accountVerify: (id: string) => Promise<'yes' | 'no' | 'unknown'>
-        accountLogin: (id: string) => Promise<string | null>
-        accountLogout: (id: string) => Promise<boolean>
-  accountMark: (id: string, state: 'yes' | 'no' | null) => Promise<boolean>
         preview: (p: string) => Promise<string>
         open: (p: string, reveal?: boolean) => Promise<boolean>
       }
       spend: {
         get: () => Promise<boolean>
         set: (on: boolean) => Promise<boolean>
-      }
-      master: {
-        get: () => Promise<{ value: string; recommended: string }>
-        candidates: () => Promise<MasterCandidate[]>
-        set: (v: string) => Promise<string>
-        probe: () => Promise<{ chosen: string; source: string; masterModel: string; masterError: string; ms: number }>
       }
       freeFirst: {
         get: () => Promise<'openrouter' | 'apinex'>
@@ -215,21 +190,6 @@ declare global {
         appsGet: () => Promise<{ defaults: string[]; extra: string[] }>
       appsSet: (l: string[]) => Promise<{ defaults: string[]; extra: string[] }>
       setFull: (on: boolean) => Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean }>
-      }
-      android: {
-        status: () => Promise<{ ok: boolean; data?: { connected: boolean; serial?: string; size?: { w: number; h: number }; error?: string }; error?: string }>
-        start: () => Promise<{ ok: boolean; data?: boolean; error?: string }>
-        screenshot: () => Promise<{ ok: boolean; data?: string; error?: string }>
-        tap: (x: number, y: number) => Promise<{ ok: boolean; error?: string }>
-        swipe: (x1: number, y1: number, x2: number, y2: number, ms: number) => Promise<{ ok: boolean; error?: string }>
-        streamStart: () => Promise<{ ok: boolean; data?: boolean; error?: string }>
-        streamStop: () => Promise<{ ok: boolean }>
-        touch: (action: number, x: number, y: number) => void
-        scroll: (x: number, y: number, dy: number) => void
-        onVideo: (cb: (chunk: Uint8Array) => void) => () => void
-        onVideoEnd: (cb: () => void) => () => void
-        key: (k: string) => Promise<{ ok: boolean; error?: string }>
-        text: (t: string) => Promise<{ ok: boolean; error?: string }>
       }
       onStream: (cb: (tabId: string, kind: 'chunk' | 'reset', text?: string) => void) => () => void
       status: () => Promise<{ key: boolean; ollama: boolean; localMaster: boolean; mcpOn: number; mcpTotal: number; free: { count: number; limit: number; limited: boolean } }>
@@ -252,10 +212,12 @@ declare global {
         add: (server: MCPServerInfo) => Promise<{ ok: boolean; server?: MCPServerInfo; error?: string }>
         remove: (name: string) => Promise<boolean>
         test: (name: string) => Promise<{ ok: boolean; message: string }>
+        login: (name: string) => Promise<{ ok: boolean; message: string }>
+        cleanup: (failedNames?: string[]) => Promise<{ disabled: string[] }>
         toggle: (name: string) => Promise<boolean | null>
         scan: () => Promise<{ source: string; file: string; servers: MCPServerInfo[] }[]>
-        scanPlugins: () => Promise<{ id: string; name: string; origin: string; version: string; skills: string[]; mcp: string[]; remoteMcp: number }[]>
-        importPlugins: (ids: string[]) => Promise<{ skills: string[]; skippedSkills: string[]; mcp: string[]; skippedMcp: string[] }>
+        scanPlugins: () => Promise<{ id: string; name: string; origin: string; version: string; skills: string[]; mcp: string[]; remoteMcp: number; installed: boolean; installedSkills: number; enabledMcp: number }[]>
+        importPlugins: (ids: string[]) => Promise<{ skills: string[]; skippedSkills: string[]; mcp: string[]; skippedMcp: string[]; enabledExistingMcp: string[] }>
         parse: (text: string) => Promise<MCPServerInfo[]>
         import: (servers: MCPServerInfo[]) => Promise<{ added: string[]; skipped: string[] }>
       }
@@ -477,23 +439,6 @@ declare global {
       feed: () => Promise<GateFeedItem[] | null>
       linkMail: (src: string) => Promise<{ ok: boolean; script?: string; error?: string }>
     }
-      telegram: {
-        get: () => Promise<TelegramInfo>
-        set: (p: { enabled?: boolean; chatId?: string; minSeconds?: number; token?: string; inbound?: boolean }) => Promise<TelegramInfo>
-        clearToken: () => Promise<TelegramInfo>
-        detect: () => Promise<{ ok: boolean; chatId?: string; name?: string; error?: string }>
-        test: () => Promise<{ ok: boolean; error?: string }>
-      }
-      remote: {
-        get: () => Promise<RemoteInfo>
-        set: (p: { enabled?: boolean; port?: number; relayUrl?: string; approveFromPhone?: boolean; destructiveFromPhone?: boolean }) => Promise<RemoteInfo>
-        pairStart: () => Promise<{ ok: true; qr: string; text: string; exp: number; urls: string[] } | { ok: false; error: string }>
-        pairAnswer: (ok: boolean) => Promise<void>
-        pairCancel: () => Promise<void>
-        revoke: (id: string) => Promise<RemoteInfo>
-        benchApprove?: (title: string, detail: string) => Promise<boolean | null>
-        onEvent: (cb: (e: RemoteEvent) => void) => () => void
-      }
       attach: {
         pick: (projectId?: string | null) => Promise<AttachmentInfo[]>
         prepare: (paths: string[], projectId?: string | null) => Promise<AttachmentInfo[]>
@@ -505,9 +450,9 @@ declare global {
         get: () => Promise<{ googleEmail: string; writeServers: string[]; connected: string[] }>
         setEmail: (v: string) => Promise<{ ok: boolean; error?: string }>
         setWrite: (server: string, on: boolean) => Promise<string[]>
-        google: (action: 'connect' | 'test') => Promise<{ ok: boolean; message: string }>
+        google: (action: 'connect' | 'test' | 'quick') => Promise<{ ok: boolean; message: string }>
         googleDisconnect: () => Promise<{ ok: boolean }>
-        googleCreds: () => Promise<{ hasCreds: boolean; clientTail: string }>
+        googleCreds: () => Promise<{ hasCreds: boolean; clientTail: string; hasToken?: boolean }>
         googleSetup: (idOrJson: string, secret: string) => Promise<{ ok: boolean; error?: string }>
       }
       masterMemory: {
@@ -524,13 +469,6 @@ declare global {
         importExternal: (source: 'claude' | 'chatgpt' | 'gemini' | 'all') => Promise<{ ok: boolean; added: number; found: number; message: string }>
         preview: () => Promise<{ text: string; count: number; truncated: boolean }>
       }
-      masterTest: { run: () => Promise<{ ok: boolean; file?: string; summary?: string; error?: string }> },
-      masterScan: {
-        start: () => Promise<{ ok: boolean; error?: string }>
-        cancel: () => Promise<void>
-        status: () => Promise<MasterScanStatus>
-        clear: () => Promise<void>
-      },
       catalog: {
         list: () => Promise<{
           fetchedAt: number

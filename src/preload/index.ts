@@ -28,11 +28,6 @@ const api = {
     generate: (kind: 'image' | 'video' | 'audio', modelId: string, prompt: string): Promise<{ ok: boolean; path?: string; model?: string; modelId?: string; color?: string; note: string }> => ipcRenderer.invoke('media:generate', kind, modelId, prompt),
     site: (id: string, prompt?: string, external?: boolean): Promise<string | null> => ipcRenderer.invoke('media:site', id, prompt, !!external),
     geminiLogin: (): Promise<boolean> => ipcRenderer.invoke('media:gemini-login'),
-    accounts: (): Promise<{ id: string; label: string; url: string; state: 'yes' | 'maybe' | 'no'; where: string; manual: boolean }[]> => ipcRenderer.invoke('media:accounts'),
-    accountVerify: (id: string): Promise<'yes' | 'no' | 'unknown'> => ipcRenderer.invoke('media:account-verify', id),
-    accountLogin: (id: string): Promise<string | null> => ipcRenderer.invoke('media:account-login', id),
-    accountLogout: (id: string): Promise<boolean> => ipcRenderer.invoke('media:account-logout', id),
-  accountMark: (id: string, state: 'yes' | 'no' | null): Promise<boolean> => ipcRenderer.invoke('media:account-mark', id, state),
     preview: (p: string): Promise<string> => ipcRenderer.invoke('media:preview', p),
     info: (p: string): Promise<{ name: string; size: number } | null> => ipcRenderer.invoke('media:info', p),
     open: (p: string, reveal?: boolean): Promise<boolean> => ipcRenderer.invoke('media:open', p, !!reveal)
@@ -66,12 +61,6 @@ const api = {
     get: (): Promise<boolean> => ipcRenderer.invoke('spend:get'),
     set: (on: boolean): Promise<boolean> => ipcRenderer.invoke('spend:set', on)
   },
-  master: {
-    get: (): Promise<{ value: string; recommended: string }> => ipcRenderer.invoke('master:get'),
-    candidates: (): Promise<{ value: string; label: string; tier: string; scan: unknown }[]> => ipcRenderer.invoke('master:candidates'),
-    set: (v: string): Promise<string> => ipcRenderer.invoke('master:set', v),
-    probe: (): Promise<{ chosen: string; source: string; masterModel: string; masterError: string; ms: number }> => ipcRenderer.invoke('master:probe')
-  },
   freeFirst: {
     get: (): Promise<'openrouter' | 'apinex'> => ipcRenderer.invoke('freeFirst:get'),
     set: (v: 'openrouter' | 'apinex'): Promise<'openrouter' | 'apinex'> => ipcRenderer.invoke('freeFirst:set', v)
@@ -88,30 +77,6 @@ const api = {
     appsGet: (): Promise<{ defaults: string[]; extra: string[] }> => ipcRenderer.invoke('computer:apps:get'),
     appsSet: (l: string[]): Promise<{ defaults: string[]; extra: string[] }> => ipcRenderer.invoke('computer:apps:set', l),
     setFull: (on: boolean): Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean }> => ipcRenderer.invoke('computer:setFull', on)
-  },
-  android: {
-    status: () => ipcRenderer.invoke('android:status'),
-    start: () => ipcRenderer.invoke('android:start'),
-    screenshot: () => ipcRenderer.invoke('android:screenshot'),
-    tap: (x: number, y: number) => ipcRenderer.invoke('android:tap', x, y),
-    key: (k: string) => ipcRenderer.invoke('android:key', k),
-    text: (t: string) => ipcRenderer.invoke('android:text', t),
-    swipe: (x1: number, y1: number, x2: number, y2: number, ms: number) =>
-      ipcRenderer.invoke('android:swipe', x1, y1, x2, y2, ms),
-    streamStart: () => ipcRenderer.invoke('android:stream-start'),
-    streamStop: () => ipcRenderer.invoke('android:stream-stop'),
-    touch: (action: number, x: number, y: number) => ipcRenderer.send('android:touch', action, x, y),
-    scroll: (x: number, y: number, dy: number) => ipcRenderer.send('android:scroll', x, y, dy),
-    onVideo: (cb: (chunk: Uint8Array) => void) => {
-      const listener = (_e: Electron.IpcRendererEvent, chunk: Uint8Array): void => cb(chunk)
-      ipcRenderer.on('android:video', listener)
-      return () => ipcRenderer.removeListener('android:video', listener)
-    },
-    onVideoEnd: (cb: () => void) => {
-      const listener = (): void => cb()
-      ipcRenderer.on('android:video-end', listener)
-      return () => ipcRenderer.removeListener('android:video-end', listener)
-    }
   },
   onStream: (cb: (tabId: string, kind: 'chunk' | 'reset', text?: string) => void): (() => void) => {
     const h = (_e: unknown, tabId: string, k: 'chunk' | 'reset', t?: string): void => cb(tabId, k, t)
@@ -148,6 +113,8 @@ const api = {
     add: (server: unknown) => ipcRenderer.invoke('mcp:add', server),
     remove: (name: string) => ipcRenderer.invoke('mcp:remove', name),
     test: (name: string) => ipcRenderer.invoke('mcp:test', name),
+    login: (name: string) => ipcRenderer.invoke('mcp:login', name),
+    cleanup: (failedNames?: string[]) => ipcRenderer.invoke('mcp:cleanup', failedNames),
     toggle: (name: string) => ipcRenderer.invoke('mcp:toggle', name),
     scan: () => ipcRenderer.invoke('mcp:scan'),
     scanPlugins: () => ipcRenderer.invoke('plugins:scan'),
@@ -255,7 +222,7 @@ const api = {
     get: () => ipcRenderer.invoke('accounts:get'),
     setEmail: (v: string) => ipcRenderer.invoke('accounts:setEmail', v),
     setWrite: (server: string, on: boolean) => ipcRenderer.invoke('accounts:setWrite', server, on),
-    google: (action: 'connect' | 'test') => ipcRenderer.invoke('accounts:google', action),
+    google: (action: 'connect' | 'test' | 'quick') => ipcRenderer.invoke('accounts:google', action),
     googleDisconnect: () => ipcRenderer.invoke('accounts:googleDisconnect'),
     googleCreds: () => ipcRenderer.invoke('accounts:googleCreds'),
     googleSetup: (idOrJson: string, secret: string) => ipcRenderer.invoke('accounts:googleSetup', idOrJson, secret)
@@ -274,13 +241,6 @@ const api = {
       ipcRenderer.invoke('memory:import', entries, source),
     importExternal: (source: 'claude' | 'chatgpt' | 'gemini' | 'all') => ipcRenderer.invoke('memory:importExternal', source),
     preview: () => ipcRenderer.invoke('memory:preview')
-  },
-  masterTest: { run: (): Promise<unknown> => ipcRenderer.invoke('masterTest:run') },
-  masterScan: {
-    start: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('masterScan:start'),
-    cancel: (): Promise<void> => ipcRenderer.invoke('masterScan:cancel'),
-    status: (): Promise<unknown> => ipcRenderer.invoke('masterScan:status'),
-    clear: (): Promise<void> => ipcRenderer.invoke('masterScan:clear')
   },
   catalog: {
     list: () => ipcRenderer.invoke('catalog:list'),
@@ -514,27 +474,6 @@ const api = {
     test: () => ipcRenderer.invoke('gate:test'),
     feed: () => ipcRenderer.invoke('gate:feed'),
     linkMail: (src: string) => ipcRenderer.invoke('gate:linkMail', src)
-  },
-  telegram: {
-    get: () => ipcRenderer.invoke('telegram:get'),
-    set: (p: { enabled?: boolean; chatId?: string; minSeconds?: number; token?: string; inbound?: boolean }) => ipcRenderer.invoke('telegram:set', p),
-    clearToken: () => ipcRenderer.invoke('telegram:clearToken'),
-    detect: () => ipcRenderer.invoke('telegram:detect'),
-    test: () => ipcRenderer.invoke('telegram:test')
-  },
-  remote: {
-    get: () => ipcRenderer.invoke('remote:get'),
-    set: (p: unknown) => ipcRenderer.invoke('remote:set', p),
-    pairStart: () => ipcRenderer.invoke('remote:pairStart'),
-    pairAnswer: (ok: boolean) => ipcRenderer.invoke('remote:pairAnswer', ok),
-    pairCancel: () => ipcRenderer.invoke('remote:pairCancel'),
-    revoke: (id: string) => ipcRenderer.invoke('remote:revoke', id),
-    benchApprove: (title: string, detail: string) => ipcRenderer.invoke('remote:benchApprove', title, detail),
-    onEvent: (cb: (e: unknown) => void) => {
-      const h = (_e: unknown, ev: unknown): void => cb(ev)
-      ipcRenderer.on('remote:event', h)
-      return () => ipcRenderer.removeListener('remote:event', h)
-    }
   },
   conversations: {
     search: (q: string): Promise<{ id: string; snippet: string }[]> => ipcRenderer.invoke('conv:search', q),

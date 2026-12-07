@@ -65,6 +65,7 @@ function GoogleCard() {
       setTail(c.clientTail)
       if (!c.hasCreds) setStatus('needs-setup')
       else if (!a.googleEmail) setStatus('disconnected')
+      else if (c.hasToken) setStatus('connected')
       else await check()
     })()
     return stopPoll

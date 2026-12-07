@@ -113,6 +113,21 @@ export function useTab<T extends string>(key: string, ids: readonly T[], fallbac
       /* ignore */
     }
   }
+  useEffect(() => {
+    const h = (e: Event): void => {
+      const d = (e as CustomEvent<{ key?: string; id?: T }>).detail
+      if (d?.key === key && d.id && ids.includes(d.id)) {
+        setTab(d.id)
+        try {
+          localStorage.setItem(key, d.id)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    window.addEventListener('nerve:hub-tab', h)
+    return () => window.removeEventListener('nerve:hub-tab', h)
+  }, [key, ids])
   return [tab, pick]
 }
 

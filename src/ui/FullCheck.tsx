@@ -74,7 +74,7 @@ export function CheckBadge({ item }: { item?: CheckItemInfo }) {
 }
 
 // Summary line ("12 تمام، 2 بدها مراجعة") + the list of results.
-export function CheckPanel({ c }: { c: FullCheck }) {
+export function CheckPanel({ c, onItemAction, actionLabel }: { c: FullCheck; onItemAction?: (id: string) => void; actionLabel?: (item: CheckItemInfo) => string | null }) {
   if (!c.touched) return null
   const list = Object.values(c.items)
   const ok = list.filter((i) => i.state === 'ok').length
@@ -94,15 +94,23 @@ export function CheckPanel({ c }: { c: FullCheck }) {
       </div>
       {sorted.length > 0 && (
         <ul className="mt-2 grid gap-1 sm:grid-cols-2">
-          {sorted.map((i) => (
-            <li key={i.id} className="flex items-start gap-1.5 text-xs">
-              {ICON[i.state]}
-              <span className="font-medium">{i.label}</span>
-              <span className="min-w-0 truncate text-muted" title={i.message}>
-                {i.message}
-              </span>
-            </li>
-          ))}
+          {sorted.map((i) => {
+            const lbl = actionLabel?.(i)
+            return (
+              <li key={i.id} className="flex items-start gap-1.5 text-xs">
+                {ICON[i.state]}
+                <span className="font-medium">{i.label}</span>
+                <span className="min-w-0 flex-1 truncate text-muted" title={i.message}>
+                  {i.message}
+                </span>
+                {lbl && onItemAction && (
+                  <button type="button" onClick={() => onItemAction(i.id)} className="shrink-0 rounded-full border border-primary/40 px-2 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10">
+                    {lbl}
+                  </button>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>

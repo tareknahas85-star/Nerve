@@ -5,7 +5,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import path from 'path'
 import type OpenAI from 'openai'
 import { listSkills, loadSkill } from '../skills/loader'
-import { loadMCPConfig, isRemoteLoginServer, type MCPServer } from './client'
+import { loadMCPConfig, isRemoteLoginServer, spawnMcpChild, type MCPServer } from './client'
 import { readFile, listFiles } from '../tools/file-tools'
 import { readState } from '../core/state'
 import { approveNewTool, approveWrite, auditLog, getAccounts } from '../core/accounts'
@@ -17,7 +17,6 @@ import { needsBrowser, needsDocTools, needsLocation, needsSecurity } from '../co
 import { addDocTools } from '../tools/doc-tools'
 import { addSecurityTools } from '../tools/security-tools'
 import { addSandboxTools, needsSandbox } from '../tools/sandbox-tools'
-import { addAndroidTools, needsAndroid } from '../tools/android-tools'
 import { addNotebookTools, needsNotebook } from '../tools/notebook-tools'
 import { addGoogleMediaTools, needsGoogleMedia } from '../tools/google-media-tools'
 import { toolPrior } from '../core/learning'
@@ -35,14 +34,7 @@ class Conn {
   dead = false
 
   constructor(server: MCPServer, onExit: () => void) {
-    const win = process.platform === 'win32'
-    const q = (v: string): string => (win && /[\s&()^%!<>|]/.test(v) && !/^".*"$/.test(v) ? `"${v}"` : v)
-    this.child = spawn(q(server.command), (server.args ?? []).map(q), {
-      env: { ...process.env, ...(server.env ?? {}) },
-      shell: win,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true
-    })
+    this.child = spawnMcpChild(server)
     const fail = (e: Error): void => {
       this.dead = true
       for (const p of this.pending.values()) {
@@ -144,20 +136,66 @@ const WAIT_MS = 15000
 
 const safe = (s: string): string => s.replace(/[^a-zA-Z0-9_-]/g, '_')
 
+export function clearMcpFailure(name: string): void {
+  failedAt.delete(name)
+}
+
+const DOMAIN_SERVER_MATCH: [RegExp, RegExp][] = [
+  [/google-workspace/i, /gmail|email|mail|inbox|calendar|drive|docs|sheets|slides|tasks|contacts|google|ايميل|إيميل|بريد|تقويم|كلندر|موعد|اجتماع|درايف|مستند|شيت|سلايد|مهام|جهات اتصال/i],
+  [/ms365/i, /outlook|onedrive|onenote|excel|teams|microsoft|ms365|اوتلوك|مايكروسوفت|ون درايف/i],
+  [/github/i, /github|repo|issue|pull request|\bpr\b|commit|branch|غيت هاب|مستودع/i],
+  [/gcloud/i, /gcloud|google cloud|\bgcp\b|cloud run|bigquery|iam/i],
+  [/kubernetes/i, /k8s|kubectl|kubernetes|\bpod\b|cluster|namespace|helm|كلاستر/i],
+  [/terraform/i, /terraform|hcl|tfstate/i],
+  [/sql-database/i, /\bsql\b|sqlite|database|table|query|قاعدة بيانات|جدول|استعلام/i],
+  [/whisper-transcribe|deepgram/i, /transcribe|whisper|audio|mp3|wav|تفريغ|ملف صوت/i],
+  [/office-files/i, /docx|xlsx|pptx|\bpdf\b|word|excel|powerpoint|markitdown|ملف أوفيس|وورد|اكسل/i],
+  [/colab/i, /colab|\bgpu\b|كولاب/i],
+  [/live-search|web-crawler/i, /search|web|url|http|fetch|crawl|ddg|ابحث|بحث|موقع|رابط|أخبار|سعر|طقس/i],
+  [/filesystem|desktopcommander|system-monitor|windows/i, /file|folder|directory|desktop|process|cpu|ram|disk|window|ملف|مجلد|سطح المكتب|معالج|رام|قرص|جهازي/i]
+]
+
+/** Picks at most 4 uncached MCP servers relevant to the prompt, avoiding cold-booting idle servers. */
+export function relevantMcpServers(servers: MCPServer[], query: string, opts?: { fresh?: boolean }): string[] {
+  const q = query.trim().toLowerCase()
+  const matched: string[] = []
+  for (const s of servers) {
+    if (matched.length >= 4) break
+    const name = s.name.toLowerCase()
+    if (opts?.fresh && /(live-search|web-crawler)/i.test(name)) {
+      matched.push(s.name)
+      continue
+    }
+    if (!q) continue
+    if (DOMAIN_SERVER_MATCH.some(([srvRe, qRe]) => srvRe.test(name) && qRe.test(q))) {
+      matched.push(s.name)
+      continue
+    }
+    const tokens = name.split(/[-_./]+/).filter((t) => t.length >= 3)
+    if (tokens.some((t) => q.includes(t))) matched.push(s.name)
+  }
+  return matched
+}
+
 // opts.only: start/ask just this one server (an explicit test must not wait behind 25 cold starts), ignore its recent failure and wait longer.
-export async function listMcpTools(opts?: { only?: string; waitMs?: number }): Promise<McpToolInfo[]> {
+// opts.query: lazy on-demand mode — already-cached servers stay available at 0ms, while cold servers only start when relevant to the prompt.
+export async function listMcpTools(opts?: { only?: string; waitMs?: number; query?: string; fresh?: boolean }): Promise<McpToolInfo[]> {
   const cfg = await loadMCPConfig()
   // 5.21.17: سيرفرات OAuth البعيدة ما بتشتغل تلقائياً (بتفتح صفحة تسجيل دخول بالمتصفح)، بس إذا طلبتها بالاسم.
   // 5.21.26: a remote OAuth server the user already connected (sign-in done, token stored) is a normal server; only the never-connected ones stay off.
   const connected = getAccounts().connected
   const active = cfg.servers.filter((s) => s.enabled !== false && (opts?.only ? s.name === opts.only : !isRemoteLoginServer(s) || connected.includes(s.name)))
-  const stale = active.filter((s) => {
+  let stale = active.filter((s) => {
     const hit = toolCache.get(s.name)
     if (hit && Date.now() - hit.at <= TTL) return false
     if (opts?.only) return true
     const f = failedAt.get(s.name)
     return !(f && Date.now() - f < FAIL_TTL)
   })
+  if (!opts?.only && opts?.query !== undefined) {
+    const want = new Set(relevantMcpServers(stale, opts.query, { fresh: opts.fresh }))
+    stale = stale.filter((s) => want.has(s.name))
+  }
   if (stale.length) {
     const work = Promise.all(
       stale.map(async (s) => {
@@ -355,15 +393,14 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
 
   // Isolated code sandbox (WSL Ubuntu): Windows only, every run needs approval, never in a confidential project.
   if (needsSandbox(userInput) && !opts.confidential && process.platform === 'win32') addSandboxTools(defs, handlers)
-  // Android emulator control (ADB): read tools are free, every tap/type/key/build needs approval.
-  if (needsAndroid(userInput) && !opts.confidential) addAndroidTools(defs, handlers)
 
   // Local PDF/image tools (merge, extract pages, convert/shrink): run on this PC only, so they are fine in confidential projects. Needs PC control because they write files.
   if (needsDocTools(userInput) && computerEnabled()) addDocTools(defs, handlers, projectPath)
 
+  const hasEnabledMcp = (await loadMCPConfig().catch(() => ({ servers: [] as MCPServer[] }))).servers.some((s) => s.enabled !== false)
   let mcp: McpToolInfo[] = []
   try {
-    mcp = await listMcpTools()
+    mcp = await listMcpTools({ query: userInput, fresh: opts.fresh })
   } catch {
     mcp = []
   }
@@ -391,7 +428,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   const notes: string[] = [...locNote]
   for (const n of neededConnectors(userInput, acc.connected, !!acc.googleEmail)) notes.push('the request needs the ' + n.title + ' connector, which is not connected; tell the user to connect it in Settings > Connectors (it needs his own sign-in, you cannot do it for him)')
   if (!projectPath) notes.push('no project is open, so the file tools readFile/listFiles are not available')
-  if (!mcp.length) notes.push('no MCP server answered, so no MCP tools exist this turn')
+  if (!hasEnabledMcp) notes.push('no MCP server is enabled')
   if (lockedServers.size) notes.push(`tools that write, create, send or run exist for [${[...lockedServers].join(', ')}] but are locked until the user enables write access for that server (Accounts page)`)
   if (!computerEnabled()) notes.push('PC control (pc_* tools: run commands, build, save files) is switched off')
   const byName = new Map<string, McpToolInfo>()
@@ -412,7 +449,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   // find_tool: the model describes what it needs in English keywords (it translates Arabic itself) and gets the matching
   // tools made callable for the rest of this turn. Same safety filters as the shortlist: no deletes, no disabled tools,
   // and state-changing tools only for servers that have write access.
-  if (mcp.length) {
+  if (mcp.length || hasEnabledMcp) {
     defs.push({
       type: 'function',
       function: {
@@ -423,9 +460,11 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
       }
     })
     handlers.set('find_tool', async (a) => {
-      const qw = new Set(String(a.query ?? '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+      const qStr = String(a.query ?? '')
+      const qw = new Set(qStr.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
       if (!qw.size) return 'Error: give English keywords, e.g. "gmail search email".'
-      const hits = mcp
+      const liveMcp = await listMcpTools({ query: qStr, waitMs: 25000 }).catch(() => mcp)
+      const hits = liveMcp
         .map((t) => {
           const hay = `${t.server} ${t.name.replace(/[-_]/g, ' ')} ${t.description}`.toLowerCase()
           let sc = 0

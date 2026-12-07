@@ -1,5 +1,4 @@
 import { readJson, writeJson } from './json-store'
-import { sendTelegram } from './telegram'
 
 // A free model the user approved as the new first choice. It is never applied automatically:
 // the weekly check only suggests it. If the pinned model fails 2 requests in a row (another model had to answer),
@@ -9,7 +8,6 @@ type PinFile = { pinned?: string; since?: string; fails: number; suggestion?: Su
 const FILE = 'free-pin.json'
 const load = (): PinFile => ({ fails: 0, lastCheck: 0, ...readJson<Partial<PinFile>>(FILE, {}) })
 const save = (p: PinFile): void => writeJson(FILE, p)
-const tell = (text: string): void => void sendTelegram(text).catch(() => undefined)
 
 export const pinnedFree = (): string | null => load().pinned ?? null
 export const pinState = (): PinFile => load()
@@ -21,7 +19,6 @@ export function setSuggestion(s: Suggestion | null): void {
   if (s) p.suggestion = s
   else delete p.suggestion
   save(p)
-  if (s) tell(`💡 اقتراح موديل مجاني أقوى\nالحالي: ${s.current} (${s.oldScore}/100)\nالمقترح: ${s.model} (${s.newScore}/100)\nافتح صفحة الموديلات وقرر: موافقة أو تجاهل. ما انغيّر شي لحد ما توافق.`)
 }
 
 export function applyPin(model: string): void {
@@ -47,9 +44,7 @@ export function notePinOutcome(usedModel: string, tried: string[]): void {
   if (!tried.includes(p.pinned)) return
   p.fails += 1
   if (p.fails >= 2) {
-    const bad = p.pinned
     clearPin()
-    tell(`↩️ رجعنا للديفولت: الموديل ${bad} فشل بطلبين ورا بعض، فانلغى التثبيت.`)
     return
   }
   save(p)

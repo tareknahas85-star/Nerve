@@ -4,8 +4,8 @@ import fs from 'fs'
 import { readJson, writeJson, dataFile } from './json-store'
 import { rotateLogFile } from './log-rotate'
 import { getPrefs, setPrefs } from './prefs'
+import { isUnattended } from './progress'
 import { toolUses } from './learning'
-import { askViaTelegram, remoteApprovalAvailable } from './tg-approve'
 
 // Connected accounts (Google first). Write access is OFF by default and every write action asks the user first.
 export type Accounts = { googleEmail: string; writeServers: string[]; connected: string[] }
@@ -52,8 +52,8 @@ export async function approveNewTool(group: string, tool: string): Promise<boole
   const pr = getPrefs()
   if (!pr.askBeforeNewTools || !pr.learningEnabled || pr.approvedTools.includes(group) || askedGroups.has(group)) return true
   if (toolUses(group) >= 3) return true
-  // Unattended run (scheduled task / Telegram request): ask on your phone instead of a PC pop-up nobody sees.
-  if (remoteApprovalAvailable()) return askViaTelegram('أداة جديدة: ' + group + ' ← ' + tool, '')
+  // Unattended run (scheduled task): never block on an unseen PC pop-up.
+  if (isUnattended()) return false
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
   if (!win) return true
   if (!win.isVisible()) win.show()
@@ -93,15 +93,7 @@ export function auditLog(line: string): void {
 
 async function approveWriteInner(server: string, tool: string, args: Record<string, unknown>): Promise<boolean> {
   if (sessionAllowed.has(server)) return true
-  if (remoteApprovalAvailable()) {
-    let d = ''
-    try {
-      d = JSON.stringify(args)
-    } catch {
-      d = String(args)
-    }
-    return askViaTelegram('الموديل بدو ينفّذ: ' + server + ' ← ' + tool, d)
-  }
+  if (isUnattended()) return false
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
   if (win && !win.isVisible()) win.show()
   let detail = ''

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { Download, Loader2, Plug, RefreshCw, Sparkles, Zap } from 'lucide-react'
+import { Download, Loader2, Plug, RefreshCw, Sparkles, Zap, CheckCircle2, Link2 } from 'lucide-react'
 import { Chip, Empty, Hub, cardCls, ghostBtn, primaryBtn } from './components/ui'
 import { AccountsPanel } from './AccountsPanel'
-import { MediaAccountsPanel } from './MediaAccountsPanel'
 import { SkillsPage } from './SkillsPage'
 import { MCPPage } from './MCPPage'
 
 type EngStatus = Awaited<ReturnType<typeof window.api.engineAccounts.status>>
-type DiscoveredPlugin = { id: string; name: string; origin: string; version: string; skills: string[]; mcp: string[]; remoteMcp: number }
+type DiscoveredPlugin = Awaited<ReturnType<typeof window.api.mcp.scanPlugins>>[number]
 
 function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): ReactElement {
   const [eng, setEng] = useState<EngStatus | null>(null)
@@ -137,19 +136,20 @@ function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): Rea
   )
 }
 
-function PluginBundlesTab(): ReactElement {
+function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): ReactElement {
   const [list, setList] = useState<DiscoveredPlugin[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all' | 'claude' | 'chatgpt' | 'gemini'>('all')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
+  const [cardNotes, setCardNotes] = useState<Record<string, string>>({})
 
-  const scan = useCallback(async () => {
-    setLoading(true)
+  const scan = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       setList(await window.api.mcp.scanPlugins())
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
@@ -158,13 +158,21 @@ function PluginBundlesTab(): ReactElement {
   }, [scan])
 
   const installOne = async (ids: string[], label: string): Promise<void> => {
-    setBusyId(ids.length === 1 ? ids[0] : '__all__')
+    const single = ids.length === 1 ? ids[0] : null
+    setBusyId(single ?? '__all__')
     setMsg('')
     try {
       const r = await window.api.mcp.importPlugins(ids)
-      setMsg(
-        `✅ ${label}: انضاف ${r.skills.length} سكيل${r.skippedSkills.length ? ` (متخطّى موجود: ${r.skippedSkills.length})` : ''} و${r.mcp.length} سيرفر MCP${r.skippedMcp.length ? ` (موجود: ${r.skippedMcp.length})` : ''}.`
-      )
+      const parts: string[] = []
+      if (r.skills.length) parts.push(`+${r.skills.length} سكيل`)
+      if (r.mcp.length) parts.push(`+${r.mcp.length} MCP (مفعّل)`)
+      if (r.enabledExistingMcp?.length) parts.push(`تفعّل ${r.enabledExistingMcp.length} MCP`)
+      const summary = parts.length
+        ? `✅ تم التثبيت والتفعيل (${parts.join(' · ')})`
+        : `✓ كل العناصر (${r.skippedSkills.length} سكيل${r.skippedMcp.length ? ` · ${r.skippedMcp.length} MCP` : ''}) مثبّتة ومفعّلة مسبقاً`
+      if (single) setCardNotes((p) => ({ ...p, [single]: summary }))
+      else setMsg(`✅ ${label}: ${summary}`)
+      await scan(true)
     } finally {
       setBusyId(null)
     }
@@ -231,36 +239,58 @@ function PluginBundlesTab(): ReactElement {
         <Empty text="ما لقيت حزم Plugins بهالفئة على جهازك." />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((p) => (
-            <div key={p.id} className={cardCls + ' flex flex-col justify-between gap-3'}>
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-semibold">
-                      <Plug size={14} className="shrink-0 text-primary" />
-                      <span dir="ltr" className="truncate">{p.name}</span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      <Chip>{p.origin}</Chip>
-                      {p.version && <Chip>v{p.version}</Chip>}
+          {shown.map((p) => {
+            const cloudOnly = p.skills.length === 0 && p.mcp.length === 0 && p.remoteMcp > 0
+            const note = cardNotes[p.id]
+            return (
+              <div key={p.id} className={cardCls + ' flex flex-col justify-between gap-3 ' + (p.installed ? 'border-success/40 bg-success/5' : '')}>
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        <Plug size={14} className="shrink-0 text-primary" />
+                        <span dir="ltr" className="truncate">{p.name}</span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        <Chip>{p.origin}</Chip>
+                        {p.version && <Chip>v{p.version}</Chip>}
+                        {p.installed && <Chip cls="bg-success/15 text-success">✓ مثبّت ومفعّل</Chip>}
+                        {cloudOnly && <Chip cls="bg-primary/10 text-primary">سيرفر سحابي (OAuth)</Chip>}
+                      </div>
                     </div>
                   </div>
+                  <div className="mt-2.5 space-y-1 text-xs text-muted">
+                    <div>⚡ السكيلز: {p.skills.length ? p.skills.slice(0, 4).join('، ') + (p.skills.length > 4 ? ` (+${p.skills.length - 4})` : '') : '—'}</div>
+                    <div>🔌 سيرفرات MCP: {p.mcp.length ? p.mcp.join('، ') : p.remoteMcp ? `${p.remoteMcp} عن بُعد (ربط OAuth)` : '—'}</div>
+                  </div>
+                  {note && <div className="mt-2 rounded-lg bg-success/10 px-2.5 py-1.5 text-[11px] font-medium text-success">{note}</div>}
                 </div>
-                <div className="mt-2.5 space-y-1 text-xs text-muted">
-                  <div>⚡ السكيلز: {p.skills.length ? p.skills.slice(0, 4).join('، ') + (p.skills.length > 4 ? ` (+${p.skills.length - 4})` : '') : '—'}</div>
-                  <div>🔌 سيرفرات MCP: {p.mcp.length ? p.mcp.join('، ') : p.remoteMcp ? `${p.remoteMcp} عن بُعد` : '—'}</div>
-                </div>
+                {cloudOnly ? (
+                  <button
+                    type="button"
+                    onClick={onOpenConnect}
+                    className={ghostBtn + ' flex w-full items-center justify-center gap-1 border border-outline text-xs'}
+                  >
+                    <Link2 size={13} /> فتح ربط الحسابات
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyId !== null}
+                    onClick={() => void installOne([p.id], p.name)}
+                    className={
+                      ghostBtn +
+                      ' flex w-full items-center justify-center gap-1 border text-xs ' +
+                      (p.installed ? 'border-success/40 bg-success/10 text-success' : 'border-primary/40 text-primary')
+                    }
+                  >
+                    {p.installed ? <CheckCircle2 size={13} /> : <Download size={13} />}
+                    {busyId === p.id ? 'جاري التثبيت…' : p.installed ? 'مثبّت ومفعّل (تحديث)' : 'تثبيت وتفعيل'}
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                disabled={busyId !== null}
-                onClick={() => void installOne([p.id], p.name)}
-                className={ghostBtn + ' flex w-full items-center justify-center gap-1 border border-primary/40 text-xs text-primary'}
-              >
-                <Download size={13} /> {busyId === p.id ? 'جاري الاستيراد…' : 'تثبيت وتفعيل'}
-              </button>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>
@@ -268,6 +298,9 @@ function PluginBundlesTab(): ReactElement {
 }
 
 export function PluginsPage({ onOpenModels }: { onOpenModels: () => void }): ReactElement {
+  const openConnect = (): void => {
+    window.dispatchEvent(new CustomEvent('nerve:hub-tab', { detail: { key: 'nerve.plugins.tab', id: 'connect' } }))
+  }
   return (
     <Hub
       title="الإضافات وربط الحسابات (Plugins)"
@@ -281,11 +314,10 @@ export function PluginsPage({ onOpenModels }: { onOpenModels: () => void }): Rea
             <div>
               <QuickAiConnections onOpenModels={onOpenModels} />
               <AccountsPanel />
-              <MediaAccountsPanel />
             </div>
           )
         },
-        { id: 'bundles', label: '📦 حزم Plugins الجاهزة', node: <PluginBundlesTab /> },
+        { id: 'bundles', label: '📦 حزم Plugins الجاهزة', node: <PluginBundlesTab onOpenConnect={openConnect} /> },
         { id: 'skills', label: '⚡ السكيلز (Skills)', node: <SkillsPage /> },
         { id: 'mcp', label: '🔌 سيرفرات MCP', node: <MCPPage /> }
       ]}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { askConfirm } from './components/confirm'
-import { Download, Loader2, Plug, Plus, Trash2 } from 'lucide-react'
+import { Download, KeyRound, Loader2, Plug, Plus, Sparkles, Trash2 } from 'lucide-react'
 import type { MCPServerInfo } from '../preload/index.d'
 import { CheckBadge, CheckButton, CheckPanel, useFullCheck } from './FullCheck'
 import { Empty, Modal, PageShell, Toggle, ghostBtn, inputCls, primaryBtn } from './components/ui'
@@ -21,6 +21,9 @@ export function MCPPage() {
   const [form, setForm] = useState({ name: '', command: '', args: '', env: '' })
   const [error, setError] = useState('')
   const [testing, setTesting] = useState<string | null>(null)
+  const [loggingIn, setLoggingIn] = useState<string | null>(null)
+  const [cleaning, setCleaning] = useState(false)
+  const [cleanMsg, setCleanMsg] = useState('')
   const [imp, setImp] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [found, setFound] = useState<{ source: string; file: string; servers: MCPServerInfo[] }[] | null>(null)
@@ -86,14 +89,42 @@ export function MCPPage() {
     setTesting(null)
   }
 
+  const loginServer = async (name: string): Promise<void> => {
+    setLoggingIn(name)
+    setResults((p) => ({ ...p, [name]: { ok: true, message: 'انفتح المتصفح — كمّل تسجيل الدخول…' } }))
+    try {
+      const r = await window.api.mcp.login(name)
+      setResults((p) => ({ ...p, [name]: r }))
+      await load()
+    } finally {
+      setLoggingIn(null)
+    }
+  }
+
+  const cleanupBroken = async (): Promise<void> => {
+    setCleaning(true)
+    setCleanMsg('')
+    try {
+      const failed = Object.values(chk.items).filter((i) => i.state === 'fail').map((i) => i.id)
+      const r = await window.api.mcp.cleanup(failed)
+      setCleanMsg(r.disabled.length ? `✅ تم إيقاف ${r.disabled.length} سيرفر معطوب/مكرر: ${r.disabled.join('، ')}` : '✓ ما في سيرفرات معطوبة أو مفقودة حالياً.')
+      await load()
+    } finally {
+      setCleaning(false)
+    }
+  }
+
   const th = 'px-4 py-3 text-start font-medium text-muted'
   return (
     <PageShell
       title="MCP Servers"
       subtitle="ضيف سيرفرات MCP (stdio) مثل ما بتعمل في Claude Desktop: الأمر + الوسائط + متغيرات البيئة."
       action={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <CheckButton c={chk} />
+          <button className={ghostBtn + ' flex items-center gap-1 border border-outline'} disabled={cleaning} onClick={() => void cleanupBroken()}>
+            {cleaning ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} إيقاف المعطوب
+          </button>
           <button className={ghostBtn + ' flex items-center gap-1 border border-outline'} onClick={() => { setImp(true); void doScan() }}>
             <Download size={16} /> استيراد من Claude / ChatGPT / Google
           </button>
@@ -103,7 +134,12 @@ export function MCPPage() {
         </div>
       }
     >
-      <CheckPanel c={chk} />
+      {cleanMsg && <div className="mb-3 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">{cleanMsg}</div>}
+      <CheckPanel
+        c={chk}
+        actionLabel={(item) => (item.state === 'skip' && /OAuth|تسجيل دخول/.test(item.message) ? '🔑 سجّل دخول' : null)}
+        onItemAction={(id) => void loginServer(id)}
+      />
       {servers.length === 0 ? (
         <Empty text="ما في سيرفرات MCP - ضيف واحد" />
       ) : (
@@ -154,6 +190,20 @@ export function MCPPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
+                        {s.needsLogin && (
+                          <button
+                            className={
+                              ghostBtn +
+                              ' flex items-center gap-1 border text-xs ' +
+                              (s.connected ? 'border-success/40 text-success' : 'border-primary/40 text-primary')
+                            }
+                            disabled={loggingIn === s.name}
+                            onClick={() => void loginServer(s.name)}
+                          >
+                            {loggingIn === s.name ? <Loader2 size={13} className="animate-spin" /> : <KeyRound size={13} />}
+                            {s.connected ? '✓ مسجّل' : 'تسجيل دخول'}
+                          </button>
+                        )}
                         <button className={ghostBtn + ' flex items-center gap-1'} disabled={testing === s.name} onClick={() => test(s.name)}>
                           {testing === s.name ? <Loader2 size={14} className="animate-spin" /> : <Plug size={14} />} اختبار
                         </button>
