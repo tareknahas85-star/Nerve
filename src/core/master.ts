@@ -14,6 +14,7 @@ import { modelBlockReason, noteModelFailure, noteRateLimit, noteModelOk, blockNo
 import { isLocalBaseURL } from './local-guard'
 import { routeNativeAppSkill, ensureNativeAppSkill } from './native-app-route'
 import { getSkillsDir } from './paths'
+import { parseBlueprintFields, type OrchestratorMode } from './orchestrator'
 
 const LOCAL_BASE = 'http://127.0.0.1:11434'
 export type Analysis = {
@@ -27,13 +28,17 @@ export type Analysis = {
   masterModel?: string
   masterError?: string // why the master the user picked did not answer (shown in the stats)
   allowWeaker?: boolean // set only when the user approved continuing with a lighter model after a strong-model refusal
+  plan?: string[] // step-by-step execution blueprint produced by the Orchestrator
+  verifyCriteria?: string // final verification condition from the Orchestrator
+  orchestratorMode?: OrchestratorMode
 }
 
 
 export const SYSTEM_PROMPT =
-  'You are a request classifier. Analyze the user request and return ONLY valid JSON without markdown. ' +
-  'Format: {"complexity":"simple|medium|complex","type":"chat|code|research|file_task","need_skill":"none|delegate-coding|delegate-research|delegate-file","need_tools":true/false,"reason":"short reason"} ' +
+  'You are the Orchestrator and request planner. Analyze the user request and return ONLY valid JSON without markdown. ' +
+  'Format: {"complexity":"simple|medium|complex","type":"chat|code|research|file_task","need_skill":"none|delegate-coding|delegate-research|delegate-file","need_tools":true/false,"reason":"short reason","plan":["step 1","step 2"],"verify":"short verification criterion"} ' +
   'Rules: simple=general chat/translation/summary, medium=simple code/explanation, complex=full project/file operations/multi-step. ' +
+  'When complexity is medium or complex, include "plan" (2 to 5 concise actionable steps in Arabic) and "verify" (1 short verification check); for simple requests you may omit "plan" or leave it empty. ' +
   'If request mentions code/programming/bug/fix/write function -> need_skill=delegate-coding and need_tools=true. ' +
   'If research/search -> delegate-research. ' +
   'Set need_tools=true also when the user asks for live/system data (CPU, memory, disk, processes), reading files, searching the web, or using an external service or connected app. Also set need_tools=true when the user asks to operate/control the computer: open or close a program, click, type, take a screenshot, run a system command, or manage files on the PC.'
@@ -104,7 +109,8 @@ export function parseAnalysis(text: string, skillNames: string[] = []): Analysis
     need_skill: raw.need_skill as Analysis['need_skill'],
     need_tools: raw.need_tools,
     reason: typeof raw.reason === 'string' ? raw.reason : '',
-    skill: typeof raw.skill === 'string' && skillNames.includes(raw.skill) ? raw.skill : undefined
+    skill: typeof raw.skill === 'string' && skillNames.includes(raw.skill) ? raw.skill : undefined,
+    ...parseBlueprintFields(raw)
   }
 }
 
@@ -310,19 +316,39 @@ async function askCloud(client: OpenAI, modelId: string, system: string, userInp
   return parseAnalysis(completion.choices[0]?.message?.content ?? '', names)
 }
 
-export async function analyzeRequest(userInput: string, localOnly = false): Promise<Analysis> {
+export async function analyzeRequest(userInput: string, localOnly = false, orchestratorMode: OrchestratorMode = 'auto'): Promise<Analysis> {
+  if (orchestratorMode === 'off') {
+    return {
+      complexity: 'medium',
+      type: 'chat',
+      need_skill: 'none',
+      need_tools: false,
+      reason: 'وضع مباشر (Orchestrator متوقف)',
+      source: 'none',
+      orchestratorMode: 'off'
+    }
+  }
   ensureNativeAppSkill(getSkillsDir())
-  const a = await analyzeRequestRaw(userInput, localOnly)
+  const a = await analyzeRequestRaw(userInput, localOnly, orchestratorMode)
   let names: string[] = []
   try {
     names = (await skillCatalog()).map((c) => c.name)
   } catch {
     names = []
   }
-  return routeNativeAppSkill(userInput, a, names)
+  const routed = routeNativeAppSkill(userInput, a, names)
+  const finalAnalysis: Analysis = {
+    ...routed,
+    orchestratorMode,
+    ...(orchestratorMode === 'deep' && routed.complexity === 'simple' ? { complexity: 'medium' } : {})
+  }
+  if (finalAnalysis.plan?.length) {
+    emitProgress('🗺️ خطة المنسّق (' + finalAnalysis.plan.length + ' خطوات): ' + finalAnalysis.plan.join(' ← '))
+  }
+  return finalAnalysis
 }
 
-async function analyzeRequestRaw(userInput: string, localOnly = false): Promise<Analysis> {
+async function analyzeRequestRaw(userInput: string, localOnly = false, orchestratorMode: OrchestratorMode = 'auto'): Promise<Analysis> {
   let catalog: { name: string; description: string }[] = []
   try {
     catalog = await skillCatalog()
@@ -330,13 +356,14 @@ async function analyzeRequestRaw(userInput: string, localOnly = false): Promise<
     catalog = []
   }
   const names = catalog.map((c) => c.name)
-  emitProgress('الماستر يحلل الطلب…')
-  const system = catalog.length
+  emitProgress('🎯 المنسّق (Orchestrator) يحلّل ويخطّط…')
+  const deepHint = orchestratorMode === 'deep' ? '\nAlways include a concrete 3-5 step "plan" array and "verify" string in your JSON.' : ''
+  const system = (catalog.length
     ? SYSTEM_PROMPT +
       ' Add an optional field "skill": the EXACT name of ONE skill from AVAILABLE_SKILLS only if it clearly fits the request, otherwise omit it or use null. ' +
       'AVAILABLE_SKILLS:\n' +
       catalog.map((c) => `- ${c.name}: ${c.description}`).join('\n')
-    : SYSTEM_PROMPT
+    : SYSTEM_PROMPT) + deepHint
 
   if (localOnly) {
     // Confidential project: the request text never goes to a cloud maestro.

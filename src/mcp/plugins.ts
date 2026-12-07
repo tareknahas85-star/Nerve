@@ -13,7 +13,14 @@ const home = os.homedir()
 
 function subdirs(p: string): string[] {
   try {
-    return fs.readdirSync(p, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name)
+    return fs.readdirSync(p).filter((name) => {
+      if (!name || name.startsWith('.')) return false
+      try {
+        return fs.statSync(path.join(p, name)).isDirectory()
+      } catch {
+        return false
+      }
+    })
   } catch {
     return []
   }
@@ -78,16 +85,28 @@ export function scanPlugins(): PluginInfo[] {
       if (d) out.push(d)
     }
   }
+  // Google Gemini / Antigravity: ~/.gemini/config/plugins/<plugin>/
+  const gp = path.join(home, '.gemini', 'config', 'plugins')
+  for (const pl of subdirs(gp)) {
+    const d = describe(path.join(gp, pl), pl, 'Google Gemini', '')
+    if (d) out.push(d)
+  }
   return out
 }
 
 function copyDir(src: string, dst: string): void {
   fs.mkdirSync(dst, { recursive: true })
-  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, e.name)
-    const t = path.join(dst, e.name)
-    if (e.isDirectory()) copyDir(s, t)
-    else fs.copyFileSync(s, t)
+  for (const name of fs.readdirSync(src)) {
+    if (!name || name === 'node_modules' || name === '.git') continue
+    const s = path.join(src, name)
+    const t = path.join(dst, name)
+    try {
+      const st = fs.statSync(s)
+      if (st.isDirectory()) copyDir(s, t)
+      else if (st.isFile()) fs.copyFileSync(s, t)
+    } catch {
+      /* unreadable symlink */
+    }
   }
 }
 

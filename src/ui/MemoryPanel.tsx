@@ -11,6 +11,20 @@ export function MemoryPanel() {
   const [importing, setImporting] = useState(false)
   const [raw, setRaw] = useState('')
   const [auto, setAuto] = useState(true)
+  const [extBusy, setExtBusy] = useState<string | null>(null)
+  const [extMsg, setExtMsg] = useState('')
+
+  const runExtMem = async (src: 'claude' | 'chatgpt' | 'gemini' | 'all'): Promise<void> => {
+    setExtBusy(src)
+    setExtMsg('')
+    try {
+      const r = await window.api.memory.importExternal(src)
+      setExtMsg(r.message)
+      await load()
+    } finally {
+      setExtBusy(null)
+    }
+  }
 
   const setAll = async (on: boolean): Promise<void> => {
     for (const m of items) if (m.enabled !== on) await window.api.memory.save({ id: m.id, title: m.title, content: m.content, enabled: on })
@@ -98,12 +112,28 @@ export function MemoryPanel() {
               تفعيل الكل
             </button>
             <button className={ghostBtn} onClick={() => setImporting(!importing)}>
-              استيراد
+              استيراد يدوي
             </button>
             <button className={primaryBtn} onClick={() => setEditing({ title: '', content: '' })}>
               + ضيف
             </button>
           </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-outline pt-3 text-xs">
+          <span className="font-medium text-muted">استيراد تلقائي من حساباتك:</span>
+          <button className={ghostBtn + ' border border-outline py-1 text-xs'} disabled={extBusy !== null} onClick={() => void runExtMem('claude')}>
+            📥 {extBusy === 'claude' ? 'جاري…' : 'Claude'}
+          </button>
+          <button className={ghostBtn + ' border border-outline py-1 text-xs'} disabled={extBusy !== null} onClick={() => void runExtMem('chatgpt')}>
+            📥 {extBusy === 'chatgpt' ? 'جاري…' : 'ChatGPT'}
+          </button>
+          <button className={ghostBtn + ' border border-outline py-1 text-xs'} disabled={extBusy !== null} onClick={() => void runExtMem('gemini')}>
+            📥 {extBusy === 'gemini' ? 'جاري…' : 'Gemini'}
+          </button>
+          <button className={ghostBtn + ' border border-primary/40 py-1 text-xs text-primary'} disabled={extBusy !== null} onClick={() => void runExtMem('all')}>
+            ⚡ {extBusy === 'all' ? 'جاري…' : 'استيراد الكل'}
+          </button>
+          {extMsg && <span className="text-xs text-primary">{extMsg}</span>}
         </div>
       </div>
 

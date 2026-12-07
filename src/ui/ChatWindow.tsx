@@ -21,7 +21,17 @@ type ChatMessage = StoredMessage
 
 const fmtSize = (n: number): string => (n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB')
 const attBlock = (a: AttachmentInfo): string =>
-  '--- ' + a.name + ' [' + a.kind + ', ' + fmtSize(a.size) + ']\npath: ' + a.path + '\n' + (a.text ?? '') + (a.note ? '\n[ملاحظة] ' + a.note : '')
+  '--- ' +
+  a.name +
+  ' [' +
+  a.kind +
+  ', ' +
+  fmtSize(a.size) +
+  ']\npath: ' +
+  a.path +
+  '\n' +
+  (a.text ?? '') +
+  (a.note ? '\n[ملاحظة] ' + a.note : a.kind === 'image' && a.pending ? '\n[ملاحظة] الصورة مرفقة على المسار أعلاه.' : '')
 
 type PersonaId = 'everyday' | 'designer' | 'architect' | 'developer'
 
@@ -145,6 +155,7 @@ type Stats = {
   tools: string[]
   why?: string
   failures: { model: string; reason: string }[]
+  plan?: string[]
 }
 
 // meta looks like: "Model: X | Memory: n | Tools: t | Skill: Y | <saved text> | Tried: a -> b | Stats: {json}"
@@ -253,13 +264,13 @@ function StatusBar({
   const failCount = withStats.reduce((a, p) => a + (p.stats?.failures.length ?? 0), 0)
   const masterLabel =
     st?.master === 'local'
-      ? 'ماستر محلي'
+      ? 'Orchestrator محلي'
       : st?.master === 'openrouter'
-        ? 'ماستر سحابي'
+        ? 'Orchestrator سحابي'
         : st?.master === 'hydrogen' || st?.master === 'google' || st?.master === 'cli'
-          ? 'ماستر: ' + (st.masterModel || st.master)
+          ? 'Orchestrator: ' + (st.masterModel || st.master)
           : st
-            ? 'ماستر احتياطي'
+            ? 'Orchestrator احتياطي'
             : ''
   return (
     <div className="mx-auto mt-1 max-w-3xl">
@@ -297,11 +308,11 @@ function StatusBar({
           {st ? (
             <>
               <div dir="ltr">
-                master: {st.masterModel || st.master} · {fmtMs(st.masterMs)} → {st.complexity}/{st.type}
+                orchestrator: {st.masterModel || st.master} · {fmtMs(st.masterMs)} → {st.complexity}/{st.type}
               </div>
               {st.masterError ? (
                 <div dir="ltr" className="text-amber-600">
-                  master fallback: {st.masterError}
+                  orchestrator fallback: {st.masterError}
                 </div>
               ) : null}
               <div dir="ltr">
@@ -469,13 +480,24 @@ function MsgFooter({ text, at }: { text: string; at?: number }): ReactElement {
 // تفاصيل التنفيذ: مين رد، ومين فشل وليش، والوقت. مخفية افتراضياً، بتنفتح بالضغط.
 function ExecDetails({ meta }: { meta: string }): ReactElement {
   const m = parseMeta(meta)
-  const st = m.stats as unknown as { failures?: { model: string; reason: string }[]; why?: string; complexity?: string; totalMs?: number } | null
+  const st = m.stats as unknown as { failures?: { model: string; reason: string }[]; why?: string; complexity?: string; totalMs?: number; plan?: string[] } | null
   const failures = st?.failures ?? []
+  const plan = st?.plan ?? []
   return (
     <details className="mt-3 rounded-lg border border-outline bg-surface2/60 p-3 text-[12px] leading-6">
       <summary className="cursor-pointer select-none font-semibold text-muted">
-        🔍 شو صار بالخلفية {failures.length ? `(${failures.length} تحويل)` : '(بدون تحويلات)'}
+        🔍 شو صار بالخلفية {plan.length ? `· خطة من ${plan.length} خطوات ` : ''}{failures.length ? `(${failures.length} تحويل)` : '(بدون تحويلات)'}
       </summary>
+      {plan.length > 0 && (
+        <div className="mt-2 rounded-lg border border-primary/20 bg-primary/5 p-2 text-[11px]">
+          <div className="mb-1 font-semibold text-primary">🗺️ خطة المنسّق (Orchestrator):</div>
+          <ol className="list-decimal space-y-0.5 ps-5">
+            {plan.map((step, idx) => (
+              <li key={idx}>{step}</li>
+            ))}
+          </ol>
+        </div>
+      )}
       <ul className="mt-2 space-y-1.5">
         {failures.map((f, i) => (
           <li key={i} className="flex gap-2">
@@ -602,7 +624,7 @@ function StatusChips(): ReactElement | null {
       )}
       {item(st.key, 'OpenRouter')}
       {item(st.ollama, 'Ollama')}
-      {item(st.localMaster, 'ماستر محلي')}
+      {item(st.localMaster, 'Orchestrator محلي')}
       {item(st.mcpTotal === 0 || st.mcpOn > 0, `MCP ${st.mcpOn}/${st.mcpTotal}`)}
       {item(!st.free.limited && st.free.count < st.free.limit - 5, st.free.limited ? '🆓 OpenRouter المجاني خلص اليوم (باقي المزودين شغّالين)' : `🆓 OpenRouter المجاني ${st.free.count}/${st.free.limit} اليوم`)}
     </>
@@ -632,20 +654,32 @@ export function ChatWindow({
 }): ReactElement {
   // F17: the unsent draft is saved per tab as you type, so a crash or quit never loses it.
   const draftKey = 'air.draft.v1.' + tabId
-  // 5.18.0: «شغّل المايسترو» لكل تبويب ولكل وضع. الافتراضي: بناء مشروع = مطفي (المعقّد، الأقوى أولاً)، المحادثة العادية والمجلس = شغّال.
+  // وضع المنسّق (Orchestrator) لكل تبويب ولكل وضع محادثة: تلقائي / تخطيط عميق / مباشر بدون منسّق.
+  type OrchMode = 'auto' | 'deep' | 'off'
   const masterKey = (k: string): string => 'air.master.v1.' + tabId + '.' + k
-  const [masterTick, setMasterTick] = useState(0)
-  const masterFor = (k: string): boolean => {
+  const orchKey = (k: string): string => 'nerve.orch.v1.' + tabId + '.' + k
+  const [orchTick, setOrchTick] = useState(0)
+  const orchFor = (k: string): OrchMode => {
     try {
-      const v = localStorage.getItem(masterKey(k))
-      if (v === '1') return true
-      if (v === '0') return false
+      const v = localStorage.getItem(orchKey(k))
+      if (v === 'auto' || v === 'deep' || v === 'off') return v
+      const legacy = localStorage.getItem(masterKey(k))
+      if (legacy === '0') return 'off'
+      if (legacy === '1') return 'auto'
     } catch {
       /* ignore */
     }
-    return k !== 'auto'
+    return k === 'auto' ? 'off' : 'auto'
   }
-  void masterTick
+  const setOrchFor = (k: string, next: OrchMode): void => {
+    try {
+      localStorage.setItem(orchKey(k), next)
+    } catch {
+      /* ignore */
+    }
+    setOrchTick((n) => n + 1)
+  }
+  void orchTick
   const [input, setInput] = useState(() => {
     try {
       return localStorage.getItem(draftKey) ?? ''
@@ -673,6 +707,9 @@ export function ChatWindow({
   const taRef = useRef<HTMLTextAreaElement>(null)
   const lastTypedRef = useRef('')
   const [prep, setPrep] = useState(0)
+  const cancelledAttsRef = useRef<Set<string>>(new Set())
+  const prepGenRef = useRef(0)
+  const [previewModal, setPreviewModal] = useState<{ url: string; name: string } | null>(null)
   const [persona, setPersona] = useState<PersonaId>(() => {
     try {
       const v = localStorage.getItem('nerve.persona')
@@ -847,6 +884,7 @@ export function ChatWindow({
     if (await window.api.live.available()) {
       setTalk('think')
       const lr = await startLiveAudio({
+        projectId: project?.id ?? null,
         onTool: async (request) => {
           lastReplyRef.current = ''
           await sendVoiceRef.current(request + '\n\n[بعد التنفيذ تأكّد فعلياً من النتيجة (قائمة العمليات أو لقطة للشاشة) وبلّغ بصدق إذا ما نجح.]')
@@ -898,29 +936,67 @@ export function ChatWindow({
     })
     return () => { dead = true; stop?.() }
   }, [wakeOn, active, talk])
-  const addAtts = (list: AttachmentInfo[]): void => setAtts((a) => [...a, ...list.filter((x) => !a.some((y) => y.path === x.path))])
+  const addAtts = (list: AttachmentInfo[]): void => {
+    for (const item of list) cancelledAttsRef.current.delete(item.path)
+    setAtts((a) => [...a, ...list.filter((x) => !a.some((y) => y.path === x.path))])
+    for (const item of list) {
+      if (item.kind === 'image' && item.pending) {
+        void window.api.attach
+          .describe(item.path, project?.id ?? null)
+          .then((res) => {
+            if (cancelledAttsRef.current.has(item.path)) return
+            setAtts((prev) => prev.map((x) => (x.path === item.path ? { ...x, text: res.text, note: res.note, pending: false } : x)))
+          })
+          .catch(() => {
+            if (cancelledAttsRef.current.has(item.path)) return
+            setAtts((prev) => prev.map((x) => (x.path === item.path ? { ...x, pending: false } : x)))
+          })
+      }
+    }
+  }
+  const removeAtt = (p: string): void => {
+    cancelledAttsRef.current.add(p)
+    setAtts((x) => x.filter((y) => y.path !== p))
+  }
+  const cancelPrep = (): void => {
+    prepGenRef.current += 1
+    setPrep(0)
+  }
   const pickFiles = async (): Promise<void> => {
+    const myGen = prepGenRef.current
     try {
       setPrep((n) => n + 1)
-      addAtts(await window.api.attach.pick(project?.id ?? null))
+      const list = await window.api.attach.pick(project?.id ?? null)
+      if (prepGenRef.current !== myGen) return
+      addAtts(list)
     } catch (e) {
       console.warn('attach pick failed', e)
     } finally {
-      setPrep((n) => Math.max(0, n - 1))
+      if (prepGenRef.current === myGen) setPrep((n) => Math.max(0, n - 1))
     }
   }
   const addFiles = async (files: File[]): Promise<void> => {
+    const myGen = prepGenRef.current
     setPrep((n) => n + 1)
     try {
-    const paths: string[] = []
-    for (const f of files) {
-      const p = window.api.attach.pathFor(f)
-      if (p) paths.push(p)
-      else addAtts(await window.api.attach.savePasted(f.name || 'pasted-' + Date.now() + '.png', await f.arrayBuffer(), project?.id ?? null))
-    }
-    if (paths.length) addAtts(await window.api.attach.prepare(paths, project?.id ?? null))
+      const paths: string[] = []
+      for (const f of files) {
+        if (prepGenRef.current !== myGen) return
+        const p = window.api.attach.pathFor(f)
+        if (p) paths.push(p)
+        else {
+          const saved = await window.api.attach.savePasted(f.name || 'pasted-' + Date.now() + '.png', await f.arrayBuffer(), project?.id ?? null)
+          if (prepGenRef.current !== myGen) return
+          addAtts(saved)
+        }
+      }
+      if (paths.length) {
+        const prepared = await window.api.attach.prepare(paths, project?.id ?? null)
+        if (prepGenRef.current !== myGen) return
+        addAtts(prepared)
+      }
     } finally {
-      setPrep((n) => Math.max(0, n - 1))
+      if (prepGenRef.current === myGen) setPrep((n) => Math.max(0, n - 1))
     }
   }
   useEffect(() => {
@@ -1072,7 +1148,9 @@ export function ChatWindow({
     if (!retry) await persist(base)
     let next: ChatMessage[] = base
     try {
-      const opts = { tabId, projectId: project?.id ?? null, mode: retryMode ?? mode, master: masterFor((retryMode ?? mode).kind), persona, ...(allowWeaker ? { allowWeaker: true } : {}) }
+      const m = retryMode ?? mode
+      const om = orchFor(m.kind)
+      const opts = { tabId, projectId: project?.id ?? null, mode: m, orchestrator: om, master: om !== 'off', persona, ...(allowWeaker ? { allowWeaker: true } : {}) }
       const r = retry
         ? await window.api.retryChat(opts)
         : await window.api.chat(lastUserRef.current, base.slice(0, -1).map((m) => ({ role: m.role, content: m.content })), opts)
@@ -1555,6 +1633,17 @@ export function ChatWindow({
         <div className="mx-auto mb-1 flex max-w-3xl flex-wrap items-center gap-2 text-[11px] text-muted">
           <span>الموديل:</span>
           <ModelPicker mode={mode} picker={pickerForMode(mode, picker)} onModeChange={onModeChange} />
+          <select
+            aria-label="Orchestrator"
+            title="المخطّط الذكي (Orchestrator): يحلّل الطلب ويضع خطة خطوات ويوزّع التنفيذ والتحقق"
+            value={orchFor(mode.kind)}
+            onChange={(e) => setOrchFor(mode.kind, e.target.value as 'auto' | 'deep' | 'off')}
+            className="rounded-full border border-outline bg-surface px-2.5 py-0.5 text-[11px] text-fg hover:bg-surface2"
+          >
+            <option value="auto">⚡ Orchestrator: تلقائي</option>
+            <option value="deep">🧠 Orchestrator: تخطيط عميق</option>
+            <option value="off">⏸️ بدون منسّق (مباشر)</option>
+          </select>
           {persona !== 'developer' && (
             <button
               type="button"
@@ -1577,31 +1666,6 @@ export function ChatWindow({
                   )
                 })}
               </div>
-              {(() => {
-                const isAutoModel = mode.kind === 'free' || mode.kind === 'auto' || (mode.kind === 'council' && !mode.author && !mode.critic)
-                const on = isAutoModel && masterFor(mode.kind)
-                return (
-                  <label
-                    className={`flex items-center gap-1 rounded-full border border-outline px-2 py-0.5 ${isAutoModel ? 'cursor-pointer text-fg' : 'cursor-not-allowed opacity-50'}`}
-                    title={isAutoModel ? (mode.kind === 'auto' ? 'مطفي = دايماً قائمة المعقّد (الأقوى أولاً). شغّال = المايسترو بيحلل الطلب وبيختار.' : 'المايسترو بيحلل الطلب وبيختار الموديل الأنسب.') : 'المايسترو متاح بس مع الاختيار «تلقائي»'}
-                  >
-                    <input
-                      type="checkbox"
-                      disabled={!isAutoModel}
-                      checked={on}
-                      onChange={(e) => {
-                        try {
-                          localStorage.setItem(masterKey(mode.kind), e.target.checked ? '1' : '0')
-                        } catch {
-                          /* ignore */
-                        }
-                        setMasterTick((n) => n + 1)
-                      }}
-                    />
-                    شغّل المايسترو
-                  </label>
-                )
-              })()}
               {mode.kind === 'auto' && (
                 <>
                   <span>المنفّذ:</span>
@@ -1658,31 +1722,69 @@ export function ChatWindow({
         </div>
         {prep > 0 && (
           <div className="mx-auto mb-1.5 flex max-w-3xl items-center gap-2 text-[11px] text-muted">
-            <Loader2 size={12} className="animate-spin" /> عم يجهّز الملفات (تفريغ الصوت أو وصف الصور ممكن ياخد شوي)…
-          </div>
-        )}
-        {atts.length > 0 && (
-          <div className="mx-auto mb-1.5 flex max-w-3xl flex-wrap gap-1.5">
-            {atts.map((a) => (
-              <span key={a.path} title={a.note ?? a.path} className="flex items-center gap-1 rounded-full border border-outline bg-surface2 px-2.5 py-1 text-[11px]">
-                <Paperclip size={11} />
-                <span dir="ltr" className="max-w-[200px] truncate">
-                  {a.name}
-                </span>
-                {a.note && !a.text && <span className="text-warning">⚠</span>}
-                <button aria-label="شيل المرفق" onClick={() => setAtts((x) => x.filter((y) => y.path !== a.path))} className="rounded-full p-0.5 hover:bg-outline">
-                  <X size={11} />
-                </button>
-              </span>
-            ))}
+            <Loader2 size={12} className="animate-spin" />
+            <span>عم يجهّز الملفات (تفريغ الصوت أو تحضير المرفق)…</span>
+            <button
+              type="button"
+              onClick={cancelPrep}
+              className="inline-flex items-center gap-1 rounded-full border border-outline px-2 py-0.5 text-[10px] text-fg hover:border-danger hover:text-danger"
+            >
+              <X size={10} /> إلغاء التحميل
+            </button>
           </div>
         )}
         <div
           className={
-            'mx-auto flex max-w-3xl items-end gap-2 rounded-3xl border bg-surface px-3 py-2 shadow-card focus-within:border-primary focus-within:shadow-glow ' +
+            'mx-auto flex max-w-3xl flex-col rounded-3xl border bg-surface px-3 py-2 shadow-card focus-within:border-primary focus-within:shadow-glow ' +
             (dragOver ? 'border-primary' : 'border-outline')
           }
         >
+          {atts.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-2.5 border-b border-outline/60 pb-2.5 pt-1">
+              {atts.map((a) =>
+                a.kind === 'image' && a.previewUrl ? (
+                  <div key={a.path} className="group/thumb relative h-16 w-16 shrink-0">
+                    <img
+                      src={a.previewUrl}
+                      alt={a.name}
+                      title={`${a.name} — اضغط للتكبير`}
+                      onClick={() => setPreviewModal({ url: a.previewUrl!, name: a.name })}
+                      className="h-full w-full cursor-zoom-in rounded-2xl border border-outline object-cover shadow-sm"
+                    />
+                    {a.pending && (
+                      <span
+                        title="جاري تحليل تفاصيل الصورة بالخلفية (يمكنك الإرسال أو الإلغاء فوراً)"
+                        className="absolute bottom-1 start-1 flex h-4 w-4 items-center justify-center rounded-full bg-bg/85 text-primary shadow"
+                      >
+                        <Loader2 size={10} className="animate-spin" />
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`إزالة ${a.name}`}
+                      title="إزالة الصورة"
+                      onClick={() => removeAtt(a.path)}
+                      className="absolute -end-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-outline bg-surface text-fg shadow hover:bg-danger hover:text-white"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                ) : (
+                  <span key={a.path} title={a.note ?? a.path} className="flex items-center gap-1.5 rounded-2xl border border-outline bg-surface2 px-2.5 py-1.5 text-[11px]">
+                    <Paperclip size={11} />
+                    <span dir="ltr" className="max-w-[180px] truncate">
+                      {a.name}
+                    </span>
+                    {a.note && !a.text && <span className="text-warning">⚠</span>}
+                    <button type="button" aria-label="شيل المرفق" onClick={() => removeAtt(a.path)} className="rounded-full p-0.5 hover:bg-danger hover:text-white">
+                      <X size={11} />
+                    </button>
+                  </span>
+                )
+              )}
+            </div>
+          )}
+          <div className="flex items-end gap-2">
           <button
             onClick={() => void pickFiles()}
             title="إرفاق ملفات (صوت، Office، صور، PDF، نصوص...)"
@@ -1800,6 +1902,7 @@ export function ChatWindow({
               </button>
             </>
           )}
+          </div>
         </div>
         {enhanceErr && <div className="mx-auto mt-1 max-w-3xl text-xs text-danger">{enhanceErr}</div>}
         {(choice || queue.length > 0 || injected.length > 0) && (
@@ -1861,6 +1964,27 @@ export function ChatWindow({
               void persist(next)
             }}
           />
+        )}
+        {previewModal && (
+          <div
+            data-side-overlay
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+            onClick={() => setPreviewModal(null)}
+          >
+            <div className="relative max-h-[88vh] max-w-[90vw]" onClick={(e) => e.stopPropagation()}>
+              <img src={previewModal.url} alt={previewModal.name} className="max-h-[82vh] max-w-full rounded-2xl border border-outline shadow-2xl" />
+              <div className="mt-2 flex items-center justify-between text-xs text-white">
+                <span dir="ltr" className="truncate">{previewModal.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewModal(null)}
+                  className="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 text-fg shadow"
+                >
+                  <X size={12} /> إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

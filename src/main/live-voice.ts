@@ -4,10 +4,14 @@ import path from 'path'
 import WebSocket from 'ws'
 import { setOrbTrust } from './orb'
 import { getApiKey } from '../store/secure-store'
+import { googleAccessToken, googleHeaders, googleLoggedIn } from '../core/google-gemini'
+import { memoryPrompt } from '../core/memory'
+import { masterMemoryPrompt } from '../core/master-memory'
+import { listConversations, listProjects } from '../core/workspace'
 import { pickLiveModel, liveSetup, parseLiveAll, type LiveModelInfo, trustCommand } from '../core/live-voice'
 import { liveToolDecls, runLiveTool } from './live-tools'
 
-// محادثة صوتية مباشرة عبر Gemini Live (أونلاين، بمفتاح Gemini تبع المستخدم).
+// محادثة صوتية مباشرة عبر Gemini Live (بمفتاح Gemini أو بحساب Google OAuth، مع وصول كامل لذاكرة البرنامج).
 // الـmain بيحمل الـWebSocket والمفتاح، والواجهة بس بتبعت/بتستقبل صوت PCM عبر IPC.
 
 const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent'
@@ -18,17 +22,62 @@ async function readCfg(): Promise<LiveCfg> {
   try { return JSON.parse(await fsp.readFile(cfgPath(), 'utf8')) as LiveCfg } catch { return {} }
 }
 
-let cachedModel: LiveModelInfo | null = null
-async function resolveModel(key: string, forced?: string): Promise<LiveModelInfo> {
+type LiveAuth = { kind: 'key'; key: string } | { kind: 'oauth'; headers: Record<string, string> }
+
+let cachedModel: { tag: string; info: LiveModelInfo } | null = null
+async function resolveModel(auth: LiveAuth, forced?: string): Promise<LiveModelInfo> {
   if (forced) return { name: forced.startsWith('models/') ? forced : 'models/' + forced, label: forced }
-  if (cachedModel) return cachedModel
-  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key))
+  const tag = auth.kind
+  if (cachedModel && cachedModel.tag === tag) return cachedModel.info
+  const url =
+    auth.kind === 'key'
+      ? 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(auth.key)
+      : 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200'
+  const r = await fetch(url, { ...(auth.kind === 'oauth' ? { headers: auth.headers } : {}), signal: AbortSignal.timeout(15000) })
   if (!r.ok) throw new Error('تعذّر جلب لائحة الموديلات (' + r.status + ')')
   const j = (await r.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] }
   const picked = pickLiveModel(j.models ?? [])
-  if (!picked) throw new Error('مفتاح Gemini ما عندو موديل صوت مباشر (Live)')
-  cachedModel = picked
+  if (!picked) throw new Error('حساب/مفتاح Gemini ما عندو موديل صوت مباشر (Live)')
+  cachedModel = { tag, info: picked }
   return picked
+}
+
+async function liveAuthCandidates(): Promise<LiveAuth[]> {
+  const out: LiveAuth[] = []
+  if (googleLoggedIn()) {
+    try {
+      const tok = await googleAccessToken()
+      out.push({ kind: 'oauth', headers: { Authorization: 'Bearer ' + tok, ...googleHeaders() } })
+    } catch {
+      /* refresh failed: key fallback can still connect */
+    }
+  }
+  const key = getApiKey('GEMINI_API_KEY')
+  if (key) out.push({ kind: 'key', key })
+  return out
+}
+
+function buildLiveMemoryContext(projectId: string | null): string {
+  const parts: string[] = []
+  try {
+    const mp = memoryPrompt(projectId)
+    if (mp?.text) parts.push(mp.text)
+    const mm = masterMemoryPrompt(projectId, '')
+    if (mm?.text) parts.push(mm.text)
+    const { projects } = listProjects()
+    const curProj = projectId ? projects.find((p) => p.id === projectId) : undefined
+    if (!curProj?.confidential) {
+      const confIds = new Set(projects.filter((p) => p.confidential).map((p) => p.id))
+      const recent = listConversations()
+        .filter((c) => !c.projectId || !confIds.has(c.projectId))
+        .slice(0, 6)
+        .map((c) => '- ' + c.title)
+      if (recent.length) parts.push('RECENT APP CONVERSATIONS (titles):\n' + recent.join('\n'))
+    }
+  } catch {
+    /* memory optional */
+  }
+  return parts.join('\n\n').slice(0, 8000)
 }
 
 let ws: WebSocket | null = null
@@ -75,60 +124,69 @@ function closeLive(): void {
 }
 
 export function registerLiveIpc(): void {
-  ipcMain.handle('live:start', async (e) => {
-    const key = getApiKey('GEMINI_API_KEY')
-    if (!key) return { ok: false, error: 'ما في مفتاح Gemini محفوظ (إعدادات ← المفاتيح)' }
+  ipcMain.handle('live:start', async (e, projectId?: unknown) => {
+    const auths = await liveAuthCandidates()
+    if (!auths.length) return { ok: false, error: 'ما في مفتاح Gemini ولا حساب Google مربوط (افتح الإعدادات ← Gemini)' }
     closeLive()
     sender = e.sender
-    try {
-      const cfg = await readCfg()
-      const model = await resolveModel(key, cfg.model)
-      const sock = new WebSocket(WS_URL + '?key=' + encodeURIComponent(key))
-      ws = sock
-      await new Promise<void>((resolve, reject) => {
-        let up = false
-        const t = setTimeout(() => reject(new Error('انتهى الوقت وانا عم وصل بـGemini Live')), 15000)
-        sock.on('open', () => sock.send(JSON.stringify(liveSetup(model.name, cfg.voice, liveToolDecls()))))
-        sock.on('message', (data) => {
-          for (const ev of parseLiveAll(data.toString())) {
-            if (ev.type === 'ready') { up = true; clearTimeout(t); resolve(); continue }
-            if (ev.type === 'userText') {
-              const tx = ev.text
-              if (YES.test(tx) && !NO.test(tx)) lastYesAt = Date.now()
-              heardBuf = (heardBuf + ' ' + tx).slice(-200)
-              const tc = trustCommand(heardBuf)
-              if (tc) {
-                heardBuf = ''
-                if (tc === 'on' && !isTrusted()) { setTrust(true); sayToModel('المستخدم فعّل الصلاحية الكاملة لمدة 30 دقيقة: نفّذي الأوامر العادية مباشرة بدون ما تسألي «أوكي». الإجراءات الحسّاسة لسا بتحتاج تأكيد من الشاشة. أكّدي بجملة قصيرة.') }
-                else if (tc === 'off' && isTrusted()) { setTrust(false); sayToModel('المستخدم ألغى الصلاحية الكاملة. رجعي تسألي «أوكي» قبل كل إجراء. أكّدي بجملة قصيرة.') }
-              }
-            }
-            if (ev.type === 'toolCall' && ev.name !== 'run_task') {
-              const id = ev.id
-              const name = ev.name
-              void runLiveTool(name, ev.args, heardYes, isTrusted()).then((res) => {
-                if (res.startsWith('{"needs_confirmation"')) pendingAt = Date.now()
-                if (ws === sock && sock.readyState === WebSocket.OPEN) {
-                  sock.send(JSON.stringify({ toolResponse: { functionResponses: [{ id, name, response: { result: res.slice(0, 6000) } }] } }))
+    const pid = typeof projectId === 'string' && projectId ? projectId : null
+    const extraSystem = buildLiveMemoryContext(pid)
+    const cfg = await readCfg()
+    let lastErr = ''
+    for (const auth of auths) {
+      try {
+        const model = await resolveModel(auth, cfg.model)
+        const sock =
+          auth.kind === 'key'
+            ? new WebSocket(WS_URL + '?key=' + encodeURIComponent(auth.key))
+            : new WebSocket(WS_URL, { headers: auth.headers })
+        ws = sock
+        await new Promise<void>((resolve, reject) => {
+          let up = false
+          const t = setTimeout(() => reject(new Error('انتهى الوقت وانا عم وصل بـGemini Live')), 15000)
+          sock.on('open', () => sock.send(JSON.stringify(liveSetup(model.name, cfg.voice, liveToolDecls(), extraSystem))))
+          sock.on('message', (data) => {
+            for (const ev of parseLiveAll(data.toString())) {
+              if (ev.type === 'ready') { up = true; clearTimeout(t); resolve(); continue }
+              if (ev.type === 'userText') {
+                const tx = ev.text
+                if (YES.test(tx) && !NO.test(tx)) lastYesAt = Date.now()
+                heardBuf = (heardBuf + ' ' + tx).slice(-200)
+                const tc = trustCommand(heardBuf)
+                if (tc) {
+                  heardBuf = ''
+                  if (tc === 'on' && !isTrusted()) { setTrust(true); sayToModel('المستخدم فعّل الصلاحية الكاملة لمدة 30 دقيقة: نفّذي الأوامر العادية مباشرة بدون ما تسألي «أوكي». الإجراءات الحسّاسة لسا بتحتاج تأكيد من الشاشة. أكّدي بجملة قصيرة.') }
+                  else if (tc === 'off' && isTrusted()) { setTrust(false); sayToModel('المستخدم ألغى الصلاحية الكاملة. رجعي تسألي «أوكي» قبل كل إجراء. أكّدي بجملة قصيرة.') }
                 }
-              })
-              continue
+              }
+              if (ev.type === 'toolCall' && ev.name !== 'run_task') {
+                const id = ev.id
+                const name = ev.name
+                void runLiveTool(name, ev.args, heardYes, isTrusted()).then((res) => {
+                  if (res.startsWith('{"needs_confirmation"')) pendingAt = Date.now()
+                  if (ws === sock && sock.readyState === WebSocket.OPEN) {
+                    sock.send(JSON.stringify({ toolResponse: { functionResponses: [{ id, name, response: { result: res.slice(0, 6000) } }] } }))
+                  }
+                })
+                continue
+              }
+              if (ev.type !== 'ignore') emit(ev as unknown as Record<string, unknown>)
             }
-            if (ev.type !== 'ignore') emit(ev as unknown as Record<string, unknown>)
-          }
+          })
+          sock.on('error', (err) => { clearTimeout(t); if (!up) reject(err as Error); else emit({ type: 'error', error: String((err as Error).message ?? err) }) })
+          sock.on('close', (code, reason) => {
+            clearTimeout(t)
+            if (!up) { reject(new Error('انسكرت الجلسة ' + code + ' ' + reason.toString())); return }
+            if (ws === sock) { ws = null; emit({ type: 'closed', code, reason: reason.toString() }) }
+          })
         })
-        sock.on('error', (err) => { clearTimeout(t); if (!up) reject(err as Error); else emit({ type: 'error', error: String((err as Error).message ?? err) }) })
-        sock.on('close', (code, reason) => {
-          clearTimeout(t)
-          if (!up) { reject(new Error('انسكرت الجلسة ' + code + ' ' + reason.toString())); return }
-          if (ws === sock) { ws = null; emit({ type: 'closed', code, reason: reason.toString() }) }
-        })
-      })
-      return { ok: true, model: model.label }
-    } catch (err) {
-      closeLive()
-      return { ok: false, error: String((err as Error).message ?? err) }
+        return { ok: true, model: model.label }
+      } catch (err) {
+        closeLive()
+        lastErr = String((err as Error).message ?? err)
+      }
     }
+    return { ok: false, error: lastErr || 'تعذّر بدء المحادثة الصوتية' }
   })
 
   ipcMain.on('live:audio', (_e, b64: unknown) => {
@@ -143,5 +201,5 @@ export function registerLiveIpc(): void {
   })
 
   ipcMain.handle('live:stop', () => { closeLive(); return true })
-  ipcMain.handle('live:available', () => !!getApiKey('GEMINI_API_KEY'))
+  ipcMain.handle('live:available', () => !!getApiKey('GEMINI_API_KEY') || googleLoggedIn())
 }

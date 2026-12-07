@@ -13,6 +13,7 @@ import { getClaudeUsage, setClaudeCap } from '../core/claude-usage'
 import { getEngineSeries } from '../core/usage-log'
 import { clearModelBlock, freeUsage } from '../core/model-health'
 import { moveCatalogModel } from '../core/catalog'
+import { importExternalMemory, importExternalSkills } from '../core/ai-import'
 import { deleteMemoryEntry, importMemory, listMemory, memoryPrompt, saveMemoryEntry, toggleMemoryEntry } from '../core/memory'
 import { ensureCatalogFresh, fetchOpenRouterModels, listCatalog, resetCatalogEnabled, setCatalogEnabled, testOpenRouterKey } from '../core/catalog'
 import { HOST_DEFAULTS, hostOf, hostsInfo, setHost, type HostId } from '../core/hosts'
@@ -177,6 +178,9 @@ export function registerManagementHandlers(): void {
   ipcMain.handle('skills:lint', (_e, content: unknown) => (typeof content === 'string' ? lintSkill(content.slice(0, 200000)) : []))
   ipcMain.handle('skills:delete', async (_e, name: unknown) => isValidSkillName(name) && deleteSkill(name))
   ipcMain.handle('skills:toggle', (_e, name: unknown) => (isValidSkillName(name) ? toggleIn('disabledSkills', name) : null))
+  ipcMain.handle('skills:importExternal', (_e, src: unknown) =>
+    importExternalSkills(src === 'claude' || src === 'chatgpt' || src === 'gemini' ? src : 'all')
+  )
 
   // ---- MCP
   ipcMain.handle('mcp:list', () => listMCPServers())
@@ -457,6 +461,9 @@ export function registerManagementHandlers(): void {
   ipcMain.handle('memory:toggle', (_e, id: unknown) => (typeof id === 'string' ? toggleMemoryEntry(id) : null))
   ipcMain.handle('memory:import', (_e, entries: unknown, source: unknown) =>
     Array.isArray(entries) ? importMemory(entries as never, typeof source === 'string' ? source : 'import') : 0
+  )
+  ipcMain.handle('memory:importExternal', (_e, src: unknown) =>
+    importExternalMemory(src === 'claude' || src === 'chatgpt' || src === 'gemini' ? src : 'all')
   )
   ipcMain.handle('memory:preview', () => memoryPrompt() ?? { text: '', count: 0, truncated: false })
 

@@ -17,6 +17,7 @@ import { curateModels } from '../core/model-curator'
 import { PlatformsPage } from './PlatformsPage'
 import { SpendPanel } from './SpendPanel'
 import { ClaudeAccountsPanel } from './ClaudeAccountsPanel'
+import { HfPanel } from './HfPanel'
 
 const BUILTIN: { tier: Tier; models: string[] }[] = [
   { tier: 'TIER_1_FREE', models: ['qwen/qwen3.8-27b:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-super-120b-a12b:free', 'nvidia/nemotron-3.5-lightning:free'] },
@@ -29,6 +30,7 @@ const PROVIDERS = [
   { id: 'openrouter', name: 'OpenRouter', key: 'OPENROUTER_API_KEY' },
   { id: 'apinex', name: 'APInex', key: 'APINEX_API_KEY' },
   { id: 'nvidia', name: 'NVIDIA', key: 'NVIDIA_API_KEY' },
+  { id: 'huggingface', name: 'Hugging Face', key: 'HUGGINGFACE_API_KEY' },
   { id: 'gemini', name: 'Gemini', key: 'GEMINI_API_KEY' },
   { id: 'openai', name: 'OpenAI', key: 'OPENAI_API_KEY' },
   { id: 'anthropic', name: 'Anthropic', key: 'ANTHROPIC_API_KEY' },
@@ -596,6 +598,34 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 مجاني بمفتاحك من build.nvidia.com (حد سرعة حوالي 40 طلب بالدقيقة ورصيد محدود). بيدخل بآخر المجاني، وبتقدر تختار موديلاتو من قائمة «الموديل».
               </p>
               <KeyField name="NVIDIA_API_KEY" onChange={setKeyHas('NVIDIA_API_KEY')} verifyLabel="جرّب المفتاح + اسحب الموديلات" verify={() => window.api.platforms.pull('nvidia')} />
+            </>
+          )}
+          {prov === 'huggingface' && (
+            <>
+              {head('Hugging Face (نماذج مجانية + وصف وتوليد صور)')}
+              <div className={cardCls + ' mb-3 flex flex-wrap items-center justify-between gap-2 text-xs'}>
+                <span className="text-muted">
+                  احصل على Access Token مجاني (<span dir="ltr" className="font-mono">hf_...</span>) من إعدادات حسابك على Hugging Face والصقه تحت لسحب الموديلات المجانية ونماذج الصور.
+                </span>
+                <a
+                  href="https://huggingface.co/settings/tokens"
+                  target="_blank"
+                  rel="noreferrer"
+                  className={ghostBtn + ' border border-primary/40 text-primary'}
+                >
+                  فتح صفحة التوكن ↗
+                </a>
+              </div>
+              <KeyField
+                name="HUGGINGFACE_API_KEY"
+                onChange={setKeyHas('HUGGINGFACE_API_KEY')}
+                verifyLabel="جرّب المفتاح + اسحب الموديلات"
+                verify={async () => {
+                  const r = await window.api.hf.free(true)
+                  return { ok: r.ok, message: r.ok ? 'المفتاح شغّال ✓ — ' + r.models.length + ' موديل مجاني' : (r.error ?? 'فشل التحقق') }
+                }}
+              />
+              <HfPanel />
             </>
           )}
           {prov === 'openrouter' && (

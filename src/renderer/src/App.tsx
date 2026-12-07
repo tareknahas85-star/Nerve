@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { askConfirm } from '../../ui/components/confirm'
 import {
   Bot, Command, Download, FolderKanban, FolderOpen, FolderPlus, Globe, MessageSquare, Moon, Palette as PaletteIcon,
-  PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sparkles, Sun, Trash2, X, Bell, BellOff
+  PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plug, Plus, Search, Settings as SettingsIcon, Sparkles, Sun, Trash2, X, Bell, BellOff
 } from 'lucide-react'
 import appIcon from './assets/icon.png'
 import nerveBanner from './assets/nerve-banner.png'
@@ -12,7 +12,6 @@ import { ChatWindow } from '../../ui/ChatWindow'
 import { SideBrowserPanel } from '../../ui/SideBrowserPanel'
 import { CreativeStudioPage } from '../../ui/CreativeStudioPage'
 import { DONE_KEY, Onboarding, readName } from '../../ui/Onboarding'
-import { MCPPage } from '../../ui/MCPPage'
 import { ModelsPage } from '../../ui/ModelsPage'
 import { ProjectsPage } from '../../ui/ProjectsPage'
 import { SchedulePage } from '../../ui/SchedulePage'
@@ -20,8 +19,8 @@ import { AgentsPage } from '../../ui/AgentsPage'
 import { TasksReportPage } from '../../ui/TasksReportPage'
 import { Settings } from '../../ui/Settings'
 import { InterestsModal } from '../../ui/InterestsModal'
-import { SkillsPage } from '../../ui/SkillsPage'
 import { ToolsPage } from '../../ui/ToolsPage'
+import { PluginsPage } from '../../ui/PluginsPage'
 import { TodoPage } from '../../ui/TodoPage'
 import { NotebookPage } from '../../ui/NotebookPage'
 import { TranslatePage } from '../../ui/TranslatePage'
@@ -136,13 +135,14 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
   )
 }
 
-type Nav = 'chat' | 'studio' | 'spaces' | 'automations' | 'settings'
+type Nav = 'chat' | 'studio' | 'spaces' | 'automations' | 'plugins' | 'settings'
 
 const NAV_ITEMS: { id: Nav; label: string; icon: typeof Bot }[] = [
   { id: 'chat', label: 'المحادثة', icon: MessageSquare },
   { id: 'studio', label: 'استوديو الإبداع', icon: Sparkles },
   { id: 'spaces', label: 'مساحات العمل', icon: FolderKanban },
   { id: 'automations', label: 'الأتمتة والوكلاء', icon: Bot },
+  { id: 'plugins', label: 'الإضافات (Plugins)', icon: Plug },
   { id: 'settings', label: 'الحسابات والإعدادات', icon: SettingsIcon }
 ]
 
@@ -748,17 +748,23 @@ function Shell(): ReactElement {
             ]}
           />
         )}
+        {activeNav === 'plugins' && (
+          <PluginsPage
+            onOpenModels={() => {
+              try { localStorage.setItem('nerve.settings.tab', 'models') } catch { /* ignore */ }
+              setActiveNav('settings')
+            }}
+          />
+        )}
         {activeNav === 'settings' && (
           <Hub
             title="الحسابات والإعدادات"
-            subtitle="ربط الحسابات، الانتقاء الذكي للنماذج، الذاكرة، وأدوات المحترفين (MCP)"
+            subtitle="ربط حسابات الاشتراك والمفاتيح، الذاكرة، وإعدادات النظام"
             storageKey="nerve.settings.tab"
             tabs={[
               { id: 'models', label: '🧠 الذكاء والحسابات', node: <ModelsPage embedded /> },
               { id: 'general', label: '⚙️ الإعدادات والذاكرة', node: <Settings variant="page" /> },
-              { id: 'mcp', label: '🔌 سيرفرات MCP', node: <MCPPage /> },
-              { id: 'skills', label: '⚡ السكيلز', node: <SkillsPage /> },
-              { id: 'tools', label: '🛠️ الأدوات', node: <ToolsPage /> }
+              { id: 'tools', label: '🛠️ أدوات النظام', node: <ToolsPage /> }
             ]}
           />
         )}

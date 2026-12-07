@@ -62,7 +62,7 @@ export type MasterScanStatus = {
   at: number
   entries: { id: string; label: string; total: number; parsed: number; tools: number; type: number; errors: number; avgMs: number; at: number; qualified: boolean; error?: string }[]
 }
-export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean; persona?: string }
+export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean; orchestrator?: 'auto' | 'deep' | 'off'; persona?: string }
 export type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
 export type ProjectMemoryInfo = { id: string; name: string; path: string; summary: string; tech: string[]; ports: number[]; decisions: string[]; updatedAt: number }
 export type MasterMemoryView = { projects: ProjectMemoryInfo[]; general: { text: string; at: number }[]; conflicts: { kind: string; detail: string }[] }
@@ -137,6 +137,8 @@ export type AttachmentInfo = {
   size: number
   text?: string
   note?: string
+  previewUrl?: string
+  pending?: boolean
 }
 
 declare global {
@@ -242,6 +244,7 @@ declare global {
         delete: (name: string) => Promise<boolean>
         lint: (content: string) => Promise<{ id: string; message: string }[]>
         toggle: (name: string) => Promise<boolean | null>
+        importExternal: (source: 'claude' | 'chatgpt' | 'gemini' | 'all') => Promise<{ ok: boolean; added: string[]; skipped: string[]; totalFound: number }>
       }
       mcp: {
         list: () => Promise<MCPServerInfo[]>
@@ -406,7 +409,7 @@ declare global {
     }
     live: {
       available: () => Promise<boolean>
-      start: () => Promise<{ ok: boolean; model?: string; error?: string }>
+      start: (projectId?: string | null) => Promise<{ ok: boolean; model?: string; error?: string }>
       audio: (b64: string) => void
       toolResponse: (id: string, name: string, result: string) => void
       stop: () => Promise<boolean>
@@ -495,6 +498,7 @@ declare global {
         pick: (projectId?: string | null) => Promise<AttachmentInfo[]>
         prepare: (paths: string[], projectId?: string | null) => Promise<AttachmentInfo[]>
         savePasted: (name: string, data: ArrayBuffer, projectId?: string | null) => Promise<AttachmentInfo[]>
+        describe: (path: string, projectId?: string | null) => Promise<{ text?: string; note?: string }>
         pathFor: (file: File) => string
       }
       accounts: {
@@ -517,6 +521,7 @@ declare global {
         delete: (id: string) => Promise<boolean>
         toggle: (id: string) => Promise<boolean | null>
         import: (entries: { title: string; content: string }[], source?: string) => Promise<number>
+        importExternal: (source: 'claude' | 'chatgpt' | 'gemini' | 'all') => Promise<{ ok: boolean; added: number; found: number; message: string }>
         preview: () => Promise<{ text: string; count: number; truncated: boolean }>
       }
       masterTest: { run: () => Promise<{ ok: boolean; file?: string; summary?: string; error?: string }> },

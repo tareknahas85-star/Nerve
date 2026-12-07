@@ -1,4 +1,4 @@
-import { BrowserWindow, app, dialog, ipcMain } from 'electron'
+import { BrowserWindow, app, dialog, ipcMain, nativeImage } from 'electron'
 import fsp from 'fs/promises'
 import path from 'path'
 import JSZip from 'jszip'
@@ -13,6 +13,8 @@ export type Attachment = {
   size: number
   text?: string
   note?: string
+  previewUrl?: string
+  pending?: boolean
 }
 
 const TEXT_EXT = new Set(
@@ -81,7 +83,32 @@ async function xlsxText(file: string): Promise<string> {
   return out.join('\n')
 }
 
-export async function prepareFile(file: string, confidential = false): Promise<Attachment> {
+async function makeImagePreview(file: string, ext: string, size: number): Promise<string | undefined> {
+  try {
+    if (ext === 'svg' && size < 400_000) {
+      return 'data:image/svg+xml;base64,' + (await fsp.readFile(file)).toString('base64')
+    }
+    const img = nativeImage.createFromPath(file)
+    if (!img.isEmpty()) {
+      const sz = img.getSize()
+      const thumb = sz.width > 640 ? img.resize({ width: 640 }) : img
+      return thumb.toDataURL()
+    }
+  } catch {
+    /* fallback below */
+  }
+  if (size > 0 && size < 2_500_000) {
+    try {
+      const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/png'
+      return `data:${mime};base64,${(await fsp.readFile(file)).toString('base64')}`
+    } catch {
+      /* unreadable */
+    }
+  }
+  return undefined
+}
+
+export async function prepareFile(file: string, confidential = false, fastImages = true): Promise<Attachment> {
   const name = path.basename(file)
   const ext = path.extname(file).slice(1).toLowerCase()
   let size = 0
@@ -106,8 +133,12 @@ export async function prepareFile(file: string, confidential = false): Promise<A
       return { ...base, kind: 'pdf', text: clip(r.text), note: r.pages + ' صفحة' }
     }
     if (IMG_EXT.has(ext)) {
+      const previewUrl = await makeImagePreview(file, ext, size)
+      if (fastImages) {
+        return { ...base, kind: 'image', previewUrl, pending: true }
+      }
       const r = await describeImage(file, confidential)
-      return { ...base, kind: 'image', text: r.text ? clip(r.text) : undefined, note: r.note }
+      return { ...base, kind: 'image', previewUrl, text: r.text ? clip(r.text) : undefined, note: r.note }
     }
     if (AUDIO_EXT.has(ext) || VIDEO_EXT.has(ext)) {
       const r = await transcribe(file, confidential)
@@ -133,6 +164,15 @@ export function registerAttachHandlers(): void {
   ipcMain.handle('attach:prepare', async (_e, paths: unknown, projectId?: unknown) =>
     Array.isArray(paths) ? Promise.all(paths.filter((p) => typeof p === 'string').slice(0, 20).map((p) => prepareFile(p as string, isConf(projectId)))) : []
   )
+  ipcMain.handle('attach:describe', async (_e, filePath: unknown, projectId?: unknown) => {
+    if (typeof filePath !== 'string') return { note: 'مسار غير صالح' }
+    try {
+      const r = await describeImage(filePath, isConf(projectId))
+      return { text: r.text ? clip(r.text) : undefined, note: r.note }
+    } catch (e) {
+      return { note: 'فشل وصف الصورة: ' + (e instanceof Error ? e.message : String(e)) }
+    }
+  })
   ipcMain.handle('attach:savePasted', async (_e, name: unknown, data: unknown, projectId?: unknown) => {
     const safe = String(name ?? 'pasted.png').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'pasted.png'
     const dir = path.join(app.getPath('userData'), 'attachments', String(Date.now()))
