@@ -7,8 +7,8 @@ import { getApiKey } from '../store/secure-store'
 import { apinexClient, apinexModelId, hasApinexKey, isApinexModel } from './apinex'
 import { skillCatalog } from '../skills/loader'
 import { emitProgress, currentSignal } from './progress'
-import { cliModelName, isCliModel } from './cli-models'
-import { runCliChatEx } from './cli-agent'
+import { cliModelName, isCliModel, claudeCliPath } from './cli-models'
+import { geminiCliPath, codexCliPath, runCliChatEx } from './cli-agent'
 import { subscriptionEnginesEnabled } from './feature-flags'
 import { modelBlockReason, noteModelFailure, noteRateLimit, noteModelOk, blockNote } from './model-health'
 import { isLocalBaseURL } from './local-guard'
@@ -443,20 +443,69 @@ async function analyzeRequestRaw(userInput: string, localOnly = false, orchestra
 
   // 3) Local models are never used automatically: they are weaker. Only a confidential project (localOnly above) or a model the user picks by hand uses them.
 
-  // 4) Second provider: free OpenRouter models that support tools.
-  for (const model of await openRouterFreeTools()) {
-    if (currentSignal()?.aborted) break
-    if (coolingDown(model)) continue
-    try {
-      emitProgress('الماستر (OpenRouter): ' + model)
-      const a = await askCloud(getClient(), model, system, userInput, names)
-      if (a) return { ...a, source: 'openrouter', masterModel: model, ...(masterError ? { masterError } : {}) }
-      console.warn('[Master] unparseable answer from', model)
-    } catch (error) {
-      noteFailure(model, error)
-      console.warn('[Master] model failed, trying next:', model, error)
+  // 4) Second provider: free OpenRouter models that support tools (only if key exists).
+  if (process.env.OPENROUTER_API_KEY?.trim()) {
+    for (const model of await openRouterFreeTools()) {
+      if (currentSignal()?.aborted) break
+      if (coolingDown(model)) continue
+      try {
+        emitProgress('الماستر (OpenRouter): ' + model)
+        const a = await askCloud(getClient(), model, system, userInput, names)
+        if (a) return { ...a, source: 'openrouter', masterModel: model, ...(masterError ? { masterError } : {}) }
+        console.warn('[Master] unparseable answer from', model)
+      } catch (error) {
+        noteFailure(model, error)
+        console.warn('[Master] model failed, trying next:', model, error)
+      }
     }
   }
+
+  // 5) Direct provider keys (Gemini / OpenAI / Anthropic) when present.
+  const directCandidates = [
+    { key: 'GEMINI_API_KEY', baseURL: hostOf('gemini'), modelId: 'gemini-2.5-flash', tag: 'gemini-direct' },
+    { key: 'OPENAI_API_KEY', baseURL: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', tag: 'openai-direct' },
+    { key: 'ANTHROPIC_API_KEY', baseURL: 'https://api.anthropic.com/v1/', modelId: 'claude-haiku-4-5', tag: 'anthropic-direct' }
+  ] as const
+  for (const d of directCandidates) {
+    if (currentSignal()?.aborted) break
+    const apiKey = getApiKey(d.key).trim()
+    if (!apiKey || coolingDown(d.modelId)) continue
+    try {
+      emitProgress('الماستر (' + d.tag + '): ' + d.modelId)
+      const dc = new OpenAI({ baseURL: d.baseURL, apiKey, timeout: 25000, maxRetries: 0 })
+      const a = await askCloud(dc, d.modelId, system, userInput, names)
+      if (a) {
+        noteModelOk(d.modelId)
+        return { ...a, source: d.tag, masterModel: d.modelId, ...(masterError ? { masterError } : {}) }
+      }
+    } catch (error) {
+      noteFailure(d.modelId, error)
+    }
+  }
+
+  // 6) Automatic subscription CLI fallback (Gemini -> Claude Haiku -> Codex) if no API orchestrator answered.
+  if (subscriptionEnginesEnabled()) {
+    const cliTries = [
+      geminiCliPath() ? 'cli:gemini' : '',
+      claudeCliPath() ? 'cli:claude-haiku' : '',
+      codexCliPath() ? 'cli:codex' : ''
+    ].filter(Boolean)
+    for (const cliId of cliTries) {
+      if (currentSignal()?.aborted) break
+      if (coolingDown(cliId)) continue
+      try {
+        emitProgress('المنسّق التلقائي (' + cliModelName(cliId) + ')…')
+        const a = await askViaCli(cliId, system, userInput, names, 35000)
+        if (a) {
+          noteModelOk(cliId)
+          return { ...a, source: 'cli-auto', masterModel: cliModelName(cliId), ...(masterError ? { masterError } : {}) }
+        }
+      } catch (error) {
+        noteFailure(cliId, error)
+      }
+    }
+  }
+
   masterError ||= 'ما في ماستر سحابي ردّ (تأكد من الاتصال أو الـ VPN). الماستر المحلي ما بيشتغل تلقائياً، اختاره بإيدك من المحادثة إذا بدك'
   emitProgress('الماستر ما قدر يحلل، الأدوات مفعّلة (وضع احتياطي)')
   return { ...fallbackAnalysis(), ...(masterError ? { masterError } : {}) }

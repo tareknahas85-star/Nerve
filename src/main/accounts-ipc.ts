@@ -1,15 +1,60 @@
 import { ipcMain, shell } from 'electron'
 import fs from 'fs/promises'
+import fss from 'fs'
 import os from 'os'
 import path from 'path'
-import { getAccounts, setGoogleEmail, setWriteServer } from '../core/accounts'
-import { callMcpTool, listMcpTools, resetMcp } from '../mcp/runtime'
+import { getAccounts, setConnected, setGoogleEmail, setWriteServer } from '../core/accounts'
+import { findOnPath } from '../core/platform'
+import { callMcpTool, clearMcpFailure, listMcpTools, resetMcp } from '../mcp/runtime'
 import { loadMCPConfig, saveMCPConfig } from '../mcp/client'
 
 const GOOGLE = 'google-workspace'
 const AUTH_URL = /https:\/\/accounts\.google\.com\/[^\s)>\]"']+/
 
+function resolveWorkspaceMcpServer(): { command: string; args: string[] } {
+  const exe = process.platform === 'win32' ? 'workspace-mcp.exe' : 'workspace-mcp'
+  const candidates = [
+    path.join(os.homedir(), '.local', 'bin', exe),
+    path.join(process.env.APPDATA ?? '', 'uv', 'tools', 'workspace-mcp', 'Scripts', exe),
+    findOnPath('workspace-mcp') ?? ''
+  ].filter(Boolean)
+  for (const p of candidates) {
+    if (fss.existsSync(p)) return { command: p, args: [] }
+  }
+  return { command: 'uvx', args: ['workspace-mcp'] }
+}
+
+export function hasGoogleTokenFile(email: string): boolean {
+  if (!email) return false
+  const dir = path.join(os.homedir(), '.google_workspace_mcp', 'credentials')
+  for (const f of [path.join(dir, email + '.json'), path.join(dir, email.toLowerCase() + '.json')]) {
+    try {
+      if (!fss.existsSync(f)) continue
+      const j = JSON.parse(fss.readFileSync(f, 'utf8')) as { token?: string; refresh_token?: string }
+      if (j.token || j.refresh_token) return true
+    } catch {
+      /* ignore corrupt token file */
+    }
+  }
+  return false
+}
+
+async function ensureFastGoogleServer(): Promise<void> {
+  const cfg = await loadMCPConfig()
+  const cur = cfg.servers.find((x) => x.name === GOOGLE)
+  if (!cur || cur.command !== 'uvx') return
+  const fast = resolveWorkspaceMcpServer()
+  if (fast.command !== 'uvx') {
+    cur.command = fast.command
+    cur.args = fast.args
+    cur.enabled = true
+    await saveMCPConfig(cfg)
+    resetMcp()
+  }
+}
+
 async function googleTool(name: string) {
+  clearMcpFailure(GOOGLE)
   const tools = await listMcpTools({ only: GOOGLE, waitMs: 120000 })
   return tools.find((t) => t.server === GOOGLE && t.name === name)
 }
@@ -21,7 +66,11 @@ export function registerAccountsHandlers(): void {
   ipcMain.handle('accounts:googleCreds', async () => {
     const s = (await loadMCPConfig()).servers.find((x) => x.name === GOOGLE)
     const id = s?.env?.GOOGLE_OAUTH_CLIENT_ID ?? ''
-    return { hasCreds: CLIENT_ID_RE.test(id) && !!s?.env?.GOOGLE_OAUTH_CLIENT_SECRET, clientTail: id ? id.slice(0, 10) + '…' : '' }
+    return {
+      hasCreds: CLIENT_ID_RE.test(id) && !!s?.env?.GOOGLE_OAUTH_CLIENT_SECRET,
+      clientTail: id ? id.slice(0, 10) + '…' : '',
+      hasToken: hasGoogleTokenFile(getAccounts().googleEmail)
+    }
   })
   ipcMain.handle('accounts:googleSetup', async (_e, a: unknown, b: unknown) => {
     let id = typeof a === 'string' ? a.trim() : ''
@@ -40,12 +89,15 @@ export function registerAccountsHandlers(): void {
     if (secret.length < 10) return { ok: false, error: 'الـ Client secret ناقص' }
     const cfg = await loadMCPConfig()
     const env = { OAUTHLIB_INSECURE_TRANSPORT: '1' }
+    const srv = resolveWorkspaceMcpServer()
     const cur = cfg.servers.find((x) => x.name === GOOGLE)
     if (cur) {
+      cur.command = srv.command
+      cur.args = srv.args
       cur.env = { ...(cur.env ?? {}), ...env, GOOGLE_OAUTH_CLIENT_ID: id, GOOGLE_OAUTH_CLIENT_SECRET: secret }
       cur.enabled = true
     } else {
-      cfg.servers.push({ name: GOOGLE, command: 'uvx', args: ['workspace-mcp'], env: { ...env, GOOGLE_OAUTH_CLIENT_ID: id, GOOGLE_OAUTH_CLIENT_SECRET: secret }, enabled: true })
+      cfg.servers.push({ name: GOOGLE, command: srv.command, args: srv.args, env: { ...env, GOOGLE_OAUTH_CLIENT_ID: id, GOOGLE_OAUTH_CLIENT_SECRET: secret }, enabled: true })
     }
     await saveMCPConfig(cfg)
     resetMcp()
@@ -54,6 +106,7 @@ export function registerAccountsHandlers(): void {
   // Disconnect = remove the saved sign-in token of this account (the app's own token file), then restart the server.
   ipcMain.handle('accounts:googleDisconnect', async () => {
     const email = getAccounts().googleEmail
+    setConnected(GOOGLE, false)
     resetMcp()
     if (email) {
       const dir = path.join(os.homedir(), '.google_workspace_mcp', 'credentials')
@@ -67,14 +120,20 @@ export function registerAccountsHandlers(): void {
     typeof server === 'string' && typeof on === 'boolean' ? setWriteServer(server, on) : getAccounts().writeServers
   )
 
-  // action: 'connect' opens the Google sign-in page in the browser (the user signs in there); 'test' checks the link.
+  // action: 'connect' opens the Google sign-in page in the browser; 'test' checks live tools; 'quick' reads saved token file.
   ipcMain.handle('accounts:google', async (_e, action: unknown) => {
     const email = getAccounts().googleEmail
     if (!email) return { ok: false, message: 'اكتب إيميل Google أول واحفظه.' }
+    await ensureFastGoogleServer()
+    if (action === 'quick') {
+      const hasTok = hasGoogleTokenFile(email)
+      if (hasTok) setConnected(GOOGLE, true)
+      return { ok: hasTok, message: hasTok ? 'متصل ✓' : 'مش متصل بعد.' }
+    }
     try {
       const wanted = action === 'connect' ? 'start_google_auth' : 'list_calendars'
       const t = await googleTool(wanted)
-      if (!t) return { ok: false, message: `ما لقيت الأداة ${wanted}. السيرفر لسا عم يشغّل (أول مرة بياخد دقيقة أو أكتر). جرّب كمان مرة، أو تأكد إنو شغال بصفحة MCP.` }
+      if (!t) return { ok: false, message: `ما لقيت الأداة ${wanted}. السيرفر لسا عم يشغّل. جرّب كمان مرة، أو تأكد إنو شغال بصفحة MCP.` }
       const props = (t.schema?.properties ?? {}) as Record<string, unknown>
       const args: Record<string, unknown> = {}
       if ('user_google_email' in props) args.user_google_email = email
@@ -86,12 +145,16 @@ export function registerAccountsHandlers(): void {
           void shell.openExternal(url)
           return { ok: true, message: 'انفتح المتصفح: سجّل الدخول ووافق على الصلاحيات، وبعدها اكبس "اختبار".' }
         }
-        return { ok: !out.startsWith('Error'), message: out.slice(0, 300) || 'تم.' }
+        const ok = !out.startsWith('Error')
+        if (ok) setConnected(GOOGLE, true)
+        return { ok, message: out.slice(0, 300) || 'تم.' }
       }
       if (url || /authenticat|authoriz|credentials/i.test(out.slice(0, 300))) {
+        setConnected(GOOGLE, false)
         return { ok: false, message: 'مش متصل بعد. اكبس "اتصل" وسجّل الدخول.' }
       }
       if (out.startsWith('Error')) return { ok: false, message: out.slice(0, 300) }
+      setConnected(GOOGLE, true)
       return { ok: true, message: 'الاتصال شغال.' }
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) }

@@ -2,6 +2,7 @@ import { isGoAhead, isDelegated, routingInput, carriedRequest, delegationHint, m
 import { LYRIA_MODEL, lyriaAudio, lyriaRequest } from '../src/core/lyria'
 import { TRANSLATE_LANGS, TRANSLATE_MODEL, isTranslateLang, translateSetup } from '../src/core/live-translate'
 import './net-health.test'
+import './lightness.test'
 import './review-evidence.test'
 import './free-wait.test'
 import './system-fold.test'

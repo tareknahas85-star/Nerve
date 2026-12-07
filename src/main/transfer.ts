@@ -13,7 +13,7 @@ type Sel = { keys: boolean; skills: boolean; memory: boolean; mcp: boolean; conv
 type Bundle = { v: 1; at: string; files: Record<string, string>; skills: Record<string, string> }
 
 const GROUPS: Record<keyof Sel, string[]> = {
-  keys: ['secure-keys.json', 'custom-models.json', 'custom-tools.json', 'hosts.json', 'vision.json', 'effort.json', 'spend.json', 'telegram.json', 'accounts.json'],
+  keys: ['secure-keys.json', 'custom-models.json', 'custom-tools.json', 'hosts.json', 'vision.json', 'effort.json', 'spend.json', 'accounts.json'],
   skills: [],
   memory: ['memory.json', 'master-memory.json'],
   mcp: ['mcp-config.json'],

@@ -1,5 +1,8 @@
 import fs from 'fs/promises'
-import { spawn } from 'child_process'
+import fss from 'fs'
+import path from 'path'
+import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
+import { findOnPath } from '../core/platform'
 import { getMCPConfigPath } from '../core/paths'
 
 export type MCPServer = {
@@ -69,21 +72,45 @@ export function isRemoteLoginServer(server: MCPServer): boolean {
   return /mcp-remote|mcp-proxy|supergateway/i.test(all) || (/https?:\/\//i.test(all) && /\/(mcp|sse)(\b|\/|$)/i.test(all))
 }
 
+export function resolveMcpSpawnSpec(
+  command: string,
+  args: string[] = [],
+  platform: NodeJS.Platform = process.platform
+): { command: string; args: string[]; shell: boolean } {
+  if (platform !== 'win32') return { command, args, shell: false }
+  const q = (v: string): string => (/[\s&()^%!<>|]/.test(v) && !/^".*"$/.test(v) ? `"${v}"` : v)
+  let resolved = command
+  if (!path.isAbsolute(command) && !command.includes('\\') && !command.includes('/')) {
+    resolved = findOnPath(command) ?? command
+  }
+  const lower = resolved.toLowerCase()
+  const isExe = lower.endsWith('.exe') && !lower.endsWith('cmd.exe')
+  if (isExe) {
+    // Run native .exe binaries directly without cmd.exe so Windows paths containing spaces stay intact.
+    return { command: resolved, args, shell: false }
+  }
+  return { command: q(command), args: args.map(q), shell: true }
+}
+
+export function spawnMcpChild(server: MCPServer): ChildProcessWithoutNullStreams {
+  const spec = resolveMcpSpawnSpec(server.command, server.args ?? [])
+  const cwd = fss.existsSync(server.command) ? path.dirname(server.command) : undefined
+  return spawn(spec.command, spec.args, {
+    env: { ...process.env, ...(server.env ?? {}) },
+    shell: spec.shell,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+    ...(cwd ? { cwd } : {})
+  })
+}
+
 // Spawn the server and perform an MCP `initialize` handshake over stdio.
 export function testMCPServer(server: MCPServer, timeoutMs = 30000): Promise<{ ok: boolean; message: string }> {
   return new Promise((resolve) => {
     let done = false
     let buf = ''
     let stderr = ''
-    // With shell:true on Windows, paths containing spaces (e.g. Program Files) must be quoted.
-    const win = process.platform === 'win32'
-    const q = (v: string): string => (win && /[\s&()^%!<>|]/.test(v) && !/^".*"$/.test(v) ? `"${v}"` : v)
-    const child = spawn(q(server.command), (server.args ?? []).map(q), {
-      env: { ...process.env, ...(server.env ?? {}) },
-      shell: win,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true
-    })
+    const child = spawnMcpChild(server)
     const finish = (ok: boolean, message: string): void => {
       if (done) return
       done = true

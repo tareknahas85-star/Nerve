@@ -7,15 +7,15 @@ import { lintSkill } from '../skills/lint'
 import { freeOnly, setFreeOnly } from '../core/spend'
 import { freeFirst, setFreeFirst } from '../core/free-provider'
 import { localChatModel, setLocalChatModel } from '../core/local-chat'
-import { apinexFreeIds, apinexRefreshNow, hasApinexKey } from '../core/apinex'
+import { apinexRefreshNow } from '../core/apinex'
 import { getRoles, setRoles } from '../core/roles'
 import { getClaudeUsage, setClaudeCap } from '../core/claude-usage'
 import { getEngineSeries } from '../core/usage-log'
-import { clearModelBlock, freeUsage } from '../core/model-health'
+import { freeUsage } from '../core/model-health'
 import { moveCatalogModel } from '../core/catalog'
 import { importExternalMemory, importExternalSkills } from '../core/ai-import'
 import { deleteMemoryEntry, importMemory, listMemory, memoryPrompt, saveMemoryEntry, toggleMemoryEntry } from '../core/memory'
-import { ensureCatalogFresh, fetchOpenRouterModels, listCatalog, resetCatalogEnabled, setCatalogEnabled, testOpenRouterKey } from '../core/catalog'
+import { fetchOpenRouterModels, listCatalog, resetCatalogEnabled, setCatalogEnabled, testOpenRouterKey } from '../core/catalog'
 import { HOST_DEFAULTS, hostOf, hostsInfo, setHost, type HostId } from '../core/hosts'
 import { getApiKey } from '../store/secure-store'
 import { googleListModels, googleGenerateOnce } from '../core/google-native'
@@ -33,11 +33,12 @@ import {
 import { clearAlwaysAllow, computerState, resetComputerSession, setAutoApprove, setComputerEnabled, setFullAccess } from '../computer/control'
 import { addSchedule, listSchedules, removeSchedule, runScheduleNow, runningSchedules, updateSchedule } from '../core/scheduler'
 import { importServers, parseAny, scanSources } from '../mcp/import'
-import { importPlugins, scanPlugins } from '../mcp/plugins'
+import { importPlugins, scanPluginsStatus } from '../mcp/plugins'
 import { accountLogin, accountsStatus, testEngineAccount, getFullAutonomy, setFullAutonomy, type AcctKind } from '../core/cli-agent'
-import { CLAUDE_CLI_MODELS, claudeCliPath, claudeCliStatus, claudePersonalLogin, getClaudeAcctCfg, setClaudeAcctCfg } from '../core/cli-models'
-import { subscriptionEnginesEnabled } from '../core/feature-flags'
+import { claudeCliStatus, claudePersonalLogin, getClaudeAcctCfg, setClaudeAcctCfg } from '../core/cli-models'
 import fsp from 'fs/promises'
+import fss from 'fs'
+import path from 'path'
 import {
   createSkill,
   deleteSkill,
@@ -47,12 +48,16 @@ import {
 } from '../skills/loader'
 import {
   addMCPServer,
+  isRemoteLoginServer,
   listMCPServers,
   loadMCPConfig,
   removeMCPServer,
+  saveMCPConfig,
   testMCPServer,
   toggleMCPServer
 } from '../mcp/client'
+import { clearMcpFailure, resetMcp } from '../mcp/runtime'
+import { getAccounts, setConnected } from '../core/accounts'
 import { AVAILABLE_TOOLS } from '../tools/file-tools'
 import { devToolsInfo } from '../computer/devtools'
 import { eyesToolsInfo } from '../computer/eyes'
@@ -71,11 +76,6 @@ import {
 import { APPROVED_LOCAL_MASTERS } from '../core/config'
 import { getCostPolicy, setCostPolicy } from '../core/cost-policy'
 import { getEffort, setEffort } from '../core/effort'
-import { getPrefs, setPrefs } from '../core/prefs'
-import { analyzeRequest, masterClientFor } from '../core/master'
-import { loadScan } from '../core/master-scan'
-import { isLocalBaseURL } from '../core/local-guard'
-import { CUSTOM_PREFIX, listCustomModels as listMasterCandidates } from '../core/custom-models'
 import { clearGeneral, getMasterMemory, updateProjectMemory } from '../core/master-memory'
 import {
   addCustomTool,
@@ -126,38 +126,6 @@ export function registerManagementHandlers(): void {
   ipcMain.handle('spend:set', (_e, on: unknown) => setFreeOnly(on !== false))
   ipcMain.handle('freeFirst:get', () => freeFirst())
   ipcMain.handle('freeFirst:set', (_e, v: unknown) => setFreeFirst(v === 'apinex' ? 'apinex' : 'openrouter'))
-  // الماستر: المستخدم يختار من كل الموديلات المخصصة، وgemini-4-hydrogen هو الموصى فيه.
-  ipcMain.handle('master:get', () => {
-    const hyd = listMasterCandidates().find((m) => m.model.includes('gemini-4-hydrogen'))
-    return { value: getPrefs().masterModel, recommended: hyd ? CUSTOM_PREFIX + hyd.id : '' }
-  })
-  // كل الموديلات النازلة على البرنامج: مخصصة مفعّلة + كل كتالوج OpenRouter + مجاني apinex. الكتالوج بيتحدث تلقائي.
-  ipcMain.handle('master:candidates', () => {
-    ensureCatalogFresh()
-    const custom = listCustomModelViews().filter((m) => m.enabled && !isLocalBaseURL(m.baseURL)).map((m) => ({ value: CUSTOM_PREFIX + m.id, label: m.name, tier: m.tier }))
-    const router = listCatalog().models.filter((m) => m.pricePerM === 0).map((m) => ({ value: m.id, label: (m.name || m.id) + ' (OpenRouter)', tier: m.tier }))
-    const apinex = hasApinexKey() ? apinexFreeIds().map((id) => ({ value: id, label: id.replace(/^apinex:/, '') + ' (apinex)', tier: 'TIER_1_FREE' })) : []
-    const cli = subscriptionEnginesEnabled() && claudeCliPath() ? CLAUDE_CLI_MODELS.map((x) => ({ value: x.id, label: x.label, tier: 'SUBSCRIPTION' })) : []
-    const scan = loadScan().entries
-    return [...cli, ...custom, ...router, ...apinex].map((o) => {
-      const s = scan[o.value]
-      return { ...o, scan: s ? { qualified: s.qualified, parsed: s.parsed, tools: s.tools, avgMs: s.avgMs, at: s.at } : null }
-    })
-  })
-  ipcMain.handle('master:set', (_e, v: unknown) => setPrefs({ masterModel: typeof v === 'string' ? v : '' }).masterModel)
-  // Runs one real classification through the same code the chat uses and reports which master answered (or why it did not).
-  ipcMain.handle('master:probe', async () => {
-    const t0 = Date.now()
-    // A manual test means "try it for real": forget an old block (e.g. a key fixed since).
-    const picked = getPrefs().masterModel
-    if (picked) {
-      clearModelBlock(picked)
-      const mc = masterClientFor(picked)
-      if (mc) clearModelBlock(mc.modelId)
-    }
-    const a = await analyzeRequest('اكتبلي دالة بايثون ترتب مصفوفة أرقام')
-    return { chosen: getPrefs().masterModel, source: a.source ?? '', masterModel: a.masterModel ?? '', masterError: a.masterError ?? '', ms: Date.now() - t0 }
-  })
   ipcMain.handle('apinex:refresh', () => apinexRefreshNow())
   ipcMain.handle('computer:reset', () => {
     resetComputerSession()
@@ -183,7 +151,14 @@ export function registerManagementHandlers(): void {
   )
 
   // ---- MCP
-  ipcMain.handle('mcp:list', () => listMCPServers())
+  ipcMain.handle('mcp:list', async () => {
+    const connected = new Set(getAccounts().connected)
+    return (await listMCPServers()).map((s) => ({
+      ...s,
+      needsLogin: isRemoteLoginServer(s),
+      connected: connected.has(s.name)
+    }))
+  })
   ipcMain.handle('mcp:get', async (_e, name: unknown) => (await listMCPServers()).find((s) => s.name === name) ?? null)
   ipcMain.handle('mcp:add', async (_e, server: unknown) => {
     try {
@@ -197,6 +172,51 @@ export function registerManagementHandlers(): void {
   ipcMain.handle('mcp:test', async (_e, name: unknown) => {
     const s = (await loadMCPConfig()).servers.find((x) => x.name === name)
     return s ? testMCPServer(s) : { ok: false, message: 'السيرفر مو موجود' }
+  })
+  ipcMain.handle('mcp:login', async (_e, name: unknown) => {
+    if (typeof name !== 'string') return { ok: false, message: 'اسم غير صالح' }
+    const cfg = await loadMCPConfig()
+    const s = cfg.servers.find((x) => x.name === name)
+    if (!s) return { ok: false, message: 'السيرفر مو موجود' }
+    if (s.enabled === false) {
+      s.enabled = true
+      await saveMCPConfig(cfg)
+    }
+    clearMcpFailure(s.name)
+    const r = await testMCPServer(s, 180_000)
+    if (r.ok) {
+      setConnected(s.name, true)
+      resetMcp()
+      return { ok: true, message: 'تم تسجيل الدخول والاتصال بنجاح ✓' }
+    }
+    return { ok: false, message: r.message }
+  })
+  ipcMain.handle('mcp:cleanup', async (_e, failedNames: unknown) => {
+    const cfg = await loadMCPConfig()
+    const failed = new Set(Array.isArray(failedNames) ? failedNames.map(String) : [])
+    const hasAltDesktop = cfg.servers.some((s) => s.name === 'desktopcommander')
+    const disabled: string[] = []
+    const isBrokenServer = (s: { name: string; command: string; args?: string[] }): boolean => {
+      if (failed.has(s.name)) return true
+      if (s.name === 'desktop-commander' && hasAltDesktop) return true
+      if (/^(ruflo|claude-flow|ruv-swarm|codex_app|codex-security|cua_repl|node_repl|docker-toolkit)$/i.test(s.name)) return true
+      if ((path.isAbsolute(s.command) || s.command.startsWith('.')) && !fss.existsSync(s.command)) return true
+      for (const a of s.args ?? []) {
+        if (/^(\.\/|\.\\|[A-Za-z]:[\\/]).+\.(js|mjs|cjs|py|exe|cmd|bat)$/i.test(a) && !fss.existsSync(a)) return true
+      }
+      return false
+    }
+    for (const s of cfg.servers) {
+      if (s.enabled !== false && isBrokenServer(s)) {
+        s.enabled = false
+        disabled.push(s.name)
+      }
+    }
+    if (disabled.length) {
+      await saveMCPConfig(cfg)
+      resetMcp()
+    }
+    return { disabled }
   })
 
   // ---- Tools (built-in + user-defined)
@@ -591,8 +611,12 @@ export function registerManagementHandlers(): void {
   })
   ipcMain.handle('claudeAcct:login', () => claudePersonalLogin())
   ipcMain.handle('mcp:scan', () => scanSources())
-  ipcMain.handle('plugins:scan', () => scanPlugins().map((p) => ({ id: p.id, name: p.name, origin: p.origin, version: p.version, skills: p.skills, mcp: p.mcp.map((m) => m.name), remoteMcp: p.remoteMcp })))
-  ipcMain.handle('plugins:import', (_e, ids: unknown) => importPlugins(Array.isArray(ids) ? ids.map(String) : []))
+  ipcMain.handle('plugins:scan', () => scanPluginsStatus())
+  ipcMain.handle('plugins:import', async (_e, ids: unknown) => {
+    const r = await importPlugins(Array.isArray(ids) ? ids.map(String) : [])
+    resetMcp()
+    return r
+  })
   ipcMain.handle('mcp:parse', (_e, text: unknown) => parseAny(String(text ?? '')))
   ipcMain.handle('mcp:import', (_e, servers: unknown) => importServers(Array.isArray(servers) ? (servers as never[]) : []))
   ipcMain.handle('computer:clearAlways', () => {

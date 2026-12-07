@@ -12,7 +12,6 @@ import { deleteAgent, listAgents, saveAgent } from '../core/agents'
 import { listTodo, onTodoChange, todoOp } from '../core/todo-store'
 import { cloudMemoryPack, getBlocked, projectNames, setBlocked } from '../core/agent-memory'
 import { fetchFeed, gateState, linkMailbox, setGate, syncAgents, testGate } from '../core/gate'
-import { clearTelegramToken, detectChatId, sendTelegram, setTelegram, telegramState } from '../core/telegram'
 
 // ---------- files created by the model: exists / preview / open / reveal ----------
 const RUNNABLE = new Set('exe bat cmd com msi scr vbs vbe js jse wsf wsh ps1 psm1 lnk reg dll jar hta cpl'.split(' '))
@@ -189,18 +188,7 @@ export function registerExtrasHandlers(): void {
   })
   ipcMain.handle('report:tasks', () => tasksReport())
 
-  ipcMain.handle('telegram:get', () => telegramState())
-ipcMain.handle('security:status', () => {
-  const t = telegramState()
-  return { keyStorage: secureStoreMode(), phoneApproval: t.enabled && t.inbound && t.hasToken && !!t.chatId }
-})
-  ipcMain.handle('telegram:set', (_e, p: unknown) => setTelegram((p ?? {}) as never))
-  ipcMain.handle('telegram:clearToken', () => {
-    clearTelegramToken()
-    return telegramState()
-  })
-  ipcMain.handle('telegram:detect', () => detectChatId())
-  ipcMain.handle('telegram:test', () => sendTelegram('✅ تجربة من Nerve — التنبيه شغّال'))
+  ipcMain.handle('security:status', () => ({ keyStorage: secureStoreMode(), phoneApproval: false }))
   ipcMain.handle('agents:list', () => listAgents())
   ipcMain.handle('agents:save', (_e, p: unknown) => {
     const l = saveAgent((p ?? {}) as never)

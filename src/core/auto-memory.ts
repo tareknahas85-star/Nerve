@@ -76,16 +76,15 @@ export function mergeFacts(facts: Fact[]): number {
   return added
 }
 
-/** A cheap cloud model for the extraction: the fastest scan-qualified API model, else the chosen master if it is an API model. Never local, never the CLI. */
+/** A cheap cloud model for the extraction: enabled non-local free/OAuth custom model, else the chosen master if it is an API model. Never local, never the CLI. */
 async function extractorClient(): Promise<{ client: import('openai').default; modelId: string } | null> {
   // Loaded lazily: these modules pull in the whole master stack, which the pure helpers above (and their tests) do not need.
-  const { loadScan } = await import('./master-scan')
+  const { CUSTOM_PREFIX, listCustomModels } = await import('./custom-models')
   const { masterClientFor } = await import('./master')
   const { costClassOf } = await import('./cost-policy') // 5.21.41: the memory extractor never spends a paid API key on its own
-  const ids = Object.values(loadScan().entries)
-    .filter((e) => e.qualified && e.id.startsWith('custom:') && costClassOf(e.id) !== 'key')
-    .sort((a, b) => a.avgMs - b.avgMs)
-    .map((e) => e.id)
+  const ids = listCustomModels()
+    .filter((m) => m.enabled && (m.auth === 'google' || m.tier === 'TIER_1_FREE') && costClassOf(CUSTOM_PREFIX + m.id) !== 'key')
+    .map((m) => CUSTOM_PREFIX + m.id)
   const chosen = getPrefs().masterModel
   if (chosen) ids.push(chosen)
   for (const id of ids) {

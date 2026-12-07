@@ -2,7 +2,7 @@ import { useState } from 'react'
 
 type Sel = { keys: boolean; skills: boolean; memory: boolean; mcp: boolean; conversations: boolean }
 const LABELS: [keyof Sel, string][] = [
-  ['keys', 'المفاتيح والموديلات المخصصة والإعدادات (OpenRouter، Gemini، Telegram، API host...)'],
+  ['keys', 'المفاتيح والموديلات المخصصة والإعدادات (OpenRouter، Gemini، API host...)'],
   ['skills', 'السكيلز'],
   ['memory', 'الذاكرة (العامة وذاكرة الماستر)'],
   ['mcp', 'سيرفرات MCP (مسارات ويندوز ما بتنفع على لينكس)'],

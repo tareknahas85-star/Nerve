@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { askConfirm } from '../../ui/components/confirm'
 import {
@@ -10,26 +10,28 @@ import nerveBanner from './assets/nerve-banner.png'
 import syriaEagle from './assets/syria-eagle.svg'
 import { ChatWindow } from '../../ui/ChatWindow'
 import { SideBrowserPanel } from '../../ui/SideBrowserPanel'
-import { CreativeStudioPage } from '../../ui/CreativeStudioPage'
 import { DONE_KEY, Onboarding, readName } from '../../ui/Onboarding'
-import { ModelsPage } from '../../ui/ModelsPage'
-import { ProjectsPage } from '../../ui/ProjectsPage'
-import { SchedulePage } from '../../ui/SchedulePage'
-import { AgentsPage } from '../../ui/AgentsPage'
-import { TasksReportPage } from '../../ui/TasksReportPage'
-import { Settings } from '../../ui/Settings'
 import { InterestsModal } from '../../ui/InterestsModal'
-import { ToolsPage } from '../../ui/ToolsPage'
-import { PluginsPage } from '../../ui/PluginsPage'
-import { TodoPage } from '../../ui/TodoPage'
-import { NotebookPage } from '../../ui/NotebookPage'
-import { TranslatePage } from '../../ui/TranslatePage'
 import { CommandPalette } from '../../ui/CommandPalette'
 import { WhatsNew } from '../../ui/WhatsNew'
 import { UpdatePrompt } from '../../ui/UpdatePrompt'
 import { PALETTES, ThemeProvider, useTheme } from '../../ui/ThemeContext'
 import { Hub } from '../../ui/components/ui'
 import type { ChatMode, ConversationSummary, ProjectInfo, StoredMessage } from '../../preload/index.d'
+
+const CreativeStudioPage = lazy(() => import('../../ui/CreativeStudioPage').then((m) => ({ default: m.CreativeStudioPage })))
+const ModelsPage = lazy(() => import('../../ui/ModelsPage').then((m) => ({ default: m.ModelsPage })))
+const ProjectsPage = lazy(() => import('../../ui/ProjectsPage').then((m) => ({ default: m.ProjectsPage })))
+const SchedulePage = lazy(() => import('../../ui/SchedulePage').then((m) => ({ default: m.SchedulePage })))
+const AgentsPage = lazy(() => import('../../ui/AgentsPage').then((m) => ({ default: m.AgentsPage })))
+const TasksReportPage = lazy(() => import('../../ui/TasksReportPage').then((m) => ({ default: m.TasksReportPage })))
+const Settings = lazy(() => import('../../ui/Settings').then((m) => ({ default: m.Settings })))
+const ToolsPage = lazy(() => import('../../ui/ToolsPage').then((m) => ({ default: m.ToolsPage })))
+const PluginsPage = lazy(() => import('../../ui/PluginsPage').then((m) => ({ default: m.PluginsPage })))
+const TodoPage = lazy(() => import('../../ui/TodoPage').then((m) => ({ default: m.TodoPage })))
+const NotebookPage = lazy(() => import('../../ui/NotebookPage').then((m) => ({ default: m.NotebookPage })))
+const TranslatePage = lazy(() => import('../../ui/TranslatePage').then((m) => ({ default: m.TranslatePage })))
+const PageFallback = <div className="flex h-full items-center justify-center p-8 text-sm text-muted">جاري التحميل…</div>
 
 const OWNER = { name: 'Tarek Nahas', email: 'tareknahas@live.com', github: 'https://github.com/tareknahas85-star/Nerve' }
 
@@ -62,7 +64,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5">
               <span className="text-base font-bold tracking-tight">Nerve</span>
-              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">v1.0</span>
+              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">v1.1</span>
             </div>
             <div className="truncate text-[11px] text-muted">جهازك العصبي الرقمي</div>
           </div>
@@ -718,7 +720,7 @@ function Shell(): ReactElement {
               }}
             />
           ))}
-        {activeNav === 'studio' && <CreativeStudioPage />}
+        {activeNav === 'studio' && <Suspense fallback={PageFallback}><CreativeStudioPage /></Suspense>}
         {activeNav === 'spaces' && (
           <Hub
             title="مساحات العمل"
@@ -728,11 +730,11 @@ function Shell(): ReactElement {
               {
                 id: 'projects',
                 label: '📁 المشاريع',
-                node: <ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} />
+                node: <Suspense fallback={PageFallback}><ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} /></Suspense>
               },
-              { id: 'notebook', label: '📘 الدفتر الذكي', node: <NotebookPage /> },
-              { id: 'todo', label: '✅ الملاحظات والمهام', node: <TodoPage /> },
-              { id: 'translate', label: '🌐 الترجمة الفورية', node: <TranslatePage /> }
+              { id: 'notebook', label: '📘 الدفتر الذكي', node: <Suspense fallback={PageFallback}><NotebookPage /></Suspense> },
+              { id: 'todo', label: '✅ الملاحظات والمهام', node: <Suspense fallback={PageFallback}><TodoPage /></Suspense> },
+              { id: 'translate', label: '🌐 الترجمة الفورية', node: <Suspense fallback={PageFallback}><TranslatePage /></Suspense> }
             ]}
           />
         )}
@@ -742,19 +744,21 @@ function Shell(): ReactElement {
             subtitle="وكلاء متخصصون ومهام دورية تعمل تلقائياً"
             storageKey="nerve.auto.tab"
             tabs={[
-              { id: 'agents', label: '🤖 الوكلاء', node: <AgentsPage /> },
-              { id: 'schedule', label: '⏰ المهام المجدولة', node: <SchedulePage /> },
-              { id: 'report', label: '📋 سجل التنفيذ', node: <TasksReportPage onOpenConv={(id) => void openConv(id)} /> }
+              { id: 'agents', label: '🤖 الوكلاء', node: <Suspense fallback={PageFallback}><AgentsPage /></Suspense> },
+              { id: 'schedule', label: '⏰ المهام المجدولة', node: <Suspense fallback={PageFallback}><SchedulePage /></Suspense> },
+              { id: 'report', label: '📋 سجل التنفيذ', node: <Suspense fallback={PageFallback}><TasksReportPage onOpenConv={(id) => void openConv(id)} /></Suspense> }
             ]}
           />
         )}
         {activeNav === 'plugins' && (
-          <PluginsPage
-            onOpenModels={() => {
-              try { localStorage.setItem('nerve.settings.tab', 'models') } catch { /* ignore */ }
-              setActiveNav('settings')
-            }}
-          />
+          <Suspense fallback={PageFallback}>
+            <PluginsPage
+              onOpenModels={() => {
+                try { localStorage.setItem('nerve.settings.tab', 'models') } catch { /* ignore */ }
+                setActiveNav('settings')
+              }}
+            />
+          </Suspense>
         )}
         {activeNav === 'settings' && (
           <Hub
@@ -762,9 +766,9 @@ function Shell(): ReactElement {
             subtitle="ربط حسابات الاشتراك والمفاتيح، الذاكرة، وإعدادات النظام"
             storageKey="nerve.settings.tab"
             tabs={[
-              { id: 'models', label: '🧠 الذكاء والحسابات', node: <ModelsPage embedded /> },
-              { id: 'general', label: '⚙️ الإعدادات والذاكرة', node: <Settings variant="page" /> },
-              { id: 'tools', label: '🛠️ أدوات النظام', node: <ToolsPage /> }
+              { id: 'models', label: '🧠 الذكاء والحسابات', node: <Suspense fallback={PageFallback}><ModelsPage embedded /></Suspense> },
+              { id: 'general', label: '⚙️ الإعدادات والذاكرة', node: <Suspense fallback={PageFallback}><Settings variant="page" /></Suspense> },
+              { id: 'tools', label: '🛠️ أدوات النظام', node: <Suspense fallback={PageFallback}><ToolsPage /></Suspense> }
             ]}
           />
         )}

@@ -1,10 +1,9 @@
-import { BrowserWindow, ipcMain, type WebContents } from 'electron'
+import { ipcMain, type WebContents } from 'electron'
 import { analyzeRequest, type Analysis } from '../core/master'
 import { normalizeOrchestratorMode, type OrchestratorMode } from '../core/orchestrator'
 import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-route'
 import { getSkillsDir } from '../core/paths'
 import { skillCatalog } from '../skills/loader'
-import { ensureOllama } from '../core/ollama'
 import { calculateSavedCost, executeWithFallback } from '../core/fallback'
 import { getTierForAnalysis } from '../core/router'
 import { costClassOf, COST_LABEL, getCostPolicy } from '../core/cost-policy'
@@ -15,29 +14,22 @@ import { CLAUDE_CLI, CLAUDE_CLI_MODELS, claudeCliPath, cliModelName, isCliModel 
 import { CODEX_CLI, CODEX_MODEL_PREFIX, GEMINI_CLI, codexCliPath, codexModelsList, geminiCliPath } from '../core/cli-agent'
 import { subscriptionEnginesEnabled } from '../core/feature-flags'
 import { registerManagementHandlers } from './management'
-import { activeProject, buildProject, getConversation, listProjects, saveConversation, setTabProject } from '../core/workspace'
+import { activeProject, buildProject, listProjects, setTabProject } from '../core/workspace'
 import { listAgents } from '../core/agents'
 import { missingFileClaims, claimsWarning } from '../core/claims'
 import { setScheduleRunner, startScheduler } from '../core/scheduler'
-import { refreshFreeRanking } from '../core/free-best'
 import { buildProjectContext } from '../core/project-context'
 import { masterMemoryPrompt, recordTurn } from '../core/master-memory'
 import { registerAccountsHandlers } from './accounts-ipc'
 import { registerMediaIpc } from './media-gen'
-import { registerMediaAccountsIpc } from './media-accounts'
 import { registerAttachHandlers } from './attach'
 import { registerExtrasHandlers } from './extras'
-import { registerMasterTestHandlers } from './master-test-ipc'
 import { registerTransferHandlers } from './transfer'
 import { registerUpdateHandlers } from './updates'
 import { registerHfHandlers, hfFreeCached } from './hf'
 import { registerPlatformHandlers } from './platforms'
 import { registerProviderCheck, checkProvider } from './provider-check'
-import { registerRemoteHandlers } from './remote-ipc'
-import { notifyPhones, setRemoteBridge } from '../remote/host'
-import { registerFreeProbeHandlers, startFreeWatch } from './freeprobe'
-import { notifyDone } from '../core/telegram'
-import { startTelegramInbound, TG_TAB } from '../core/telegram-in'
+import { registerFreeProbeHandlers } from './freeprobe'
 import { registerConnectorsHandlers } from './connectors-ipc'
 import { registerHealthCheck } from './healthcheck'
 import { registerNetHealthHandlers } from './netcheck'
@@ -56,7 +48,7 @@ import { runInContext, cancelRun, isUnattended, setRunMaster, addStage, getStage
 import { createStreamBatcher } from '../core/stream-batch'
 import { ensureCatalogFresh, listCatalog } from '../core/catalog'
 import { apinexFreeIds, hasApinexKey } from '../core/apinex'
-import { nvidiaFreeIds, hasNvidiaKey, startNvidiaWatch } from '../core/nvidia'
+import { nvidiaFreeIds, hasNvidiaKey } from '../core/nvidia'
 import { badReplyReason } from '../core/reply-quality'
 import { CUSTOM_PREFIX, getCustomModel, listCustomModelViews } from '../core/custom-models'
 import { getApiKey, setApiKey } from '../store/secure-store'
@@ -70,29 +62,6 @@ function isKeyName(k: unknown): k is KeyName {
 }
 
 // The core logic reads keys from process.env, so keys saved in the secure store are copied there.
-// Phone chats are mirrored into the normal conversation list (title starts with the phone icon), one conversation per phone tab.
-const phoneConv = new Map<string, string>()
-function mirrorPhoneChat(tabId: string, projectId: string | null, text: string, r: Record<string, unknown>): void {
-  try {
-    const cur = phoneConv.get(tabId) ? getConversation(phoneConv.get(tabId) as string) : null
-    const at = Date.now()
-    const meta = typeof r.meta === 'string' ? r.meta.split(' | Stats:')[0] : undefined
-    const saved = saveConversation({
-      id: cur?.id,
-      projectId,
-      messages: [
-        ...(cur?.messages ?? []),
-        { role: 'user', content: '📱 ' + text.slice(0, 4000), at },
-        { role: 'assistant', content: String(r.content ?? ''), meta, at }
-      ]
-    })
-    phoneConv.set(tabId, saved.id)
-    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('conv:changed')
-  } catch {
-    /* mirroring is best effort */
-  }
-}
-
 export function hydrateEnvFromStore(): void {
   for (const k of KEY_NAMES) {
     const v = getApiKey(k)
@@ -104,11 +73,9 @@ export function registerIpcHandlers(): void {
   registerManagementHandlers()
   registerAccountsHandlers()
   registerMediaIpc()
-  registerMediaAccountsIpc()
   registerConnectorsHandlers()
   registerAttachHandlers()
   registerExtrasHandlers()
-  registerMasterTestHandlers()
   registerTransferHandlers(hydrateEnvFromStore)
   registerUpdateHandlers()
   registerHfHandlers()
@@ -118,7 +85,6 @@ export function registerIpcHandlers(): void {
   registerNetHealthHandlers()
   registerLearnHandlers()
   registerFreeProbeHandlers()
-  void ensureOllama()
 
   type Hist = { role: 'user' | 'assistant'; content: string }[]
   type LastRun = { userMsg: string; analysis: Analysis; tried: string[]; masterMs: number; history: Hist; projectId: string | null }
@@ -377,14 +343,9 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           if (result.modelUsed !== 'none') {
             void autoMemory({ userMsg, reply: result.content, confidential: !!project?.confidential, unattended: isUnattended() || o.tabId.startsWith('sched-') })
           }
-          // A task started on the PC also pings the paired phone app (tasks the phone started already get their own reply there).
-          if (o.tabId !== TG_TAB && !o.tabId.startsWith('phone-') && Date.now() - started >= 20000)
-            notifyPhones(result.modelUsed === 'none' ? 'ما خلصت المهمة' : 'خلصت المهمة على الكمبيوتر', project?.confidential ? 'مشروع سري — ما بنبعت تفاصيل' : userMsg.split('\n[ملفات مرفقة')[0].replace(/\s+/g, ' ').slice(0, 80))
-          if (o.tabId !== TG_TAB) notifyDone({ unattended: isUnattended(), confidential: !!project?.confidential, ms: Date.now() - started, model: shownModel, preview: userMsg.split('\n[ملفات مرفقة')[0], failed: result.modelUsed === 'none' })
-          // needsChoice: nothing answered (free chain exhausted or the picked model failed) -> the UI asks the user what to do.
           const warn = result.modelUsed === 'none' ? '' : claimsWarning(missingFileClaims(result.content, project?.path))
           const tl = result.toolsUsed ?? []
-          const skillHint = result.modelUsed !== 'none' && !project?.confidential && o.tabId !== TG_TAB && !o.tabId.startsWith('sched-') && tl.length >= 4 && !(result.failures ?? []).length && !badReplyReason(result.content) ? { tools: tl } : undefined
+          const skillHint = result.modelUsed !== 'none' && !project?.confidential && !o.tabId.startsWith('sched-') && tl.length >= 4 && !(result.failures ?? []).length && !badReplyReason(result.content) ? { tools: tl } : undefined
           return { content: result.content + warn, meta: result.modelUsed === 'none' ? undefined : meta, needsChoice: result.modelUsed === 'none', policyRefused: !!result.policyRefused, ...waitInfo(result.modelUsed === 'none', project?.path ?? buildProject()?.path), skillHint, ...(process.env.AIR_BENCH === '1' ? { bench: getLastCouncilTrace() } : {}) }
         } catch (e) {
           if (signal.aborted) return { content: '', cancelled: true }
@@ -426,26 +387,7 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
     const fake = { send: () => undefined } as unknown as WebContents
     return (await runChat(fake, prompt, false, [], { tabId: 'sched-' + taskId, projectId, mode: mode === 'free' ? { kind: 'free' } : { kind: 'auto' } })) as { content: string; failed?: boolean; meta?: string }
   })
-  startTelegramInbound(async (text, projectId) => {
-    const fake = { send: () => undefined } as unknown as WebContents
-    return (await runChat(fake, text, false, [], { tabId: TG_TAB, projectId, mode: { kind: 'auto' } })) as { content: string; failed?: boolean }
-  })
-  // Phone link: the same chat pipeline, driven by an encrypted remote session (see src/remote).
-  setRemoteBridge({
-    models: () => pickerModels(),
-    run: (a, sink) => {
-      const fake = { send: (ch: string, _tab: string, ...args: unknown[]) => sink(ch, args) } as unknown as WebContents
-      return (runChat(fake, a.text, false, a.history, { tabId: a.tabId, projectId: a.projectId, mode: parseMode(a.mode) }) as Promise<Record<string, unknown>>).then((r) => {
-        mirrorPhoneChat(a.tabId, a.projectId, a.text, r)
-        return r
-      })
-    }
-  })
-  registerRemoteHandlers()
   startScheduler()
-  startFreeWatch()
-  startNvidiaWatch()
-  void refreshFreeRanking()
   ensureCatalogFresh()
 
   ipcMain.handle('agents:run', async (event, id: unknown, task: unknown) => {
@@ -453,7 +395,7 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
     const t = typeof task === 'string' ? task.trim().slice(0, 20000) : ''
     if (!a) return { content: 'ما لقيت الوكيل.', failed: true }
     if (!t) return { content: 'اكتب المهمة أول.', failed: true }
-    if (a.runOn === 'cloud') return { content: 'هالوكيل مضبوط سحابي بس. بيشتغل من تيليغرام أو الموبايل لما الكمبيوتر مطفي.', failed: true }
+    if (a.runOn === 'cloud') return { content: 'هالوكيل مضبوط سحابي عبر البوابة (Gate).', failed: true }
     const p = activeProject()
     if (p?.confidential) return { content: '🔒 المشروع الفعّال سري. غيّر المشروع أول.', failed: true }
     const r = (await runChat(event.sender, (a.prompt ? a.prompt + '\n\n' : '') + 'المهمة: ' + t, false, [], { tabId: 'agent-' + a.id, projectId: p?.id ?? null, mode: { kind: 'auto' } })) as { content: string; failed?: boolean }

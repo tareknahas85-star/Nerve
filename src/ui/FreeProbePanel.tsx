@@ -98,7 +98,7 @@ export function FreeProbePanel() {
         </button>
       </div>
       <p className="mt-2 text-xs text-muted">
-        آخر فحص أسبوعي: {st && st.lastCheck ? new Date(st.lastCheck).toLocaleDateString('ar') : 'لسا'} · بيتكرر كل أسبوع والتطبيق شغّال وبيبعتلك اقتراح على Telegram إذا لقي أقوى.
+        آخر فحص أسبوعي: {st && st.lastCheck ? new Date(st.lastCheck).toLocaleDateString('ar') : 'لسا'} · بيتكرر كل أسبوع والتطبيق شغّال.
       </p>
       {info && <p className="mt-2 text-xs">{info}</p>}
       {ranked.length > 0 && (

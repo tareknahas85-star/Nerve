@@ -1,7 +1,7 @@
 import { needsFreshInfo } from './guidance'
 import { waitedTotal } from './wait-clock'
 import { isGoAhead } from './delegation'
-import { takePendingImage } from '../tools/android-tools'
+import { ensureOllama } from './ollama'
 import { hostOf } from './hosts'
 import { getApiKey } from '../store/secure-store'
 import OpenAI from 'openai'
@@ -621,8 +621,11 @@ async function executeWithFallbackInner(
               ? 'custom'
               : 'openrouter'
       let extra = effortExtra(modelId, route)
-      // Local Ollama models think by default and burn the whole token budget on reasoning, returning an empty answer: turn thinking off for them.
-      if (model.startsWith(CUSTOM_PREFIX) && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):11434/i.test(getCustomModel(model.slice(CUSTOM_PREFIX.length))?.baseURL ?? '')) extra = { ...extra, reasoning_effort: 'none' }
+      // Local Ollama models think by default and burn the whole token budget on reasoning, returning an empty answer: turn thinking off for them, and ensure Ollama is running lazily.
+      if (model.startsWith(CUSTOM_PREFIX) && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):11434/i.test(getCustomModel(model.slice(CUSTOM_PREFIX.length))?.baseURL ?? '')) {
+        await ensureOllama().catch(() => false)
+        extra = { ...extra, reasoning_effort: 'none' }
+      }
       if (!model.startsWith(CUSTOM_PREFIX)) modelDetail = modelId
       effortApplied = Object.keys(extra).length ? getEffort() : ''
       const isEffortErr = (e: unknown): boolean => Object.keys(extra).length > 0 && [400, 422].includes((e as { status?: number })?.status ?? 0)
@@ -855,9 +858,6 @@ async function executeWithFallbackInner(
               messages.push({ role: 'user', content: '[APP: a build/test command already passed earlier in this task and you keep making extra calls. If every item of the original request is done, STOP calling tools now and write the final short summary (what was built, test result, how to run it). Only continue if an item of the request is still really missing or something truly failed.]' })
             }
           }
-          // Android screenshot taken by a tool this round: attach it so the model can see the screen.
-          const shot = takePendingImage()
-          if (shot) messages.push({ role: 'user', content: [{ type: 'text', text: 'Current Android screen:' }, { type: 'image_url', image_url: { url: shot } }] })
           continue
         }
         // 5.21.36: the reply was cut by the length limit (finish=length): tell the model to work in smaller steps instead of burning the model.
