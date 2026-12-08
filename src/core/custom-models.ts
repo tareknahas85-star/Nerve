@@ -8,6 +8,7 @@ import { googleLoggedIn } from './google-gemini'
 import { googleNativeFetch } from './google-native'
 import { orderCustom, type Prefer, type ScanLite } from './custom-order'
 import { curateModels } from './model-curator'
+import { ensureOllama } from './ollama'
 
 export type Tier = 'TIER_1_FREE' | 'TIER_2_CHEAP' | 'TIER_3_EXPENSIVE'
 export type CustomModel = {
@@ -232,18 +233,26 @@ export function clientForCustomModel(m: CustomModel): { client: OpenAI; modelId:
   }
 }
 
+const isOllamaUrl = (u?: string): boolean => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):11434(\/|$)/i.test(u ?? '')
+const isLocalUrl = (u?: string): boolean => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(u ?? '')
+
 export async function testCustomModel(id: string): Promise<{ ok: boolean; message: string }> {
   const m = getCustomModel(id)
   if (!m) return { ok: false, message: 'الموديل مو موجود' }
+  if (isOllamaUrl(m.baseURL)) {
+    const up = await ensureOllama().catch(() => false)
+    if (!up) return { ok: false, message: 'ما قدرت شغّل Ollama تلقائياً — تأكد إنو مثبّت' }
+  }
   try {
     const { client, modelId } = clientForCustomModel(m)
     const r = await client.chat.completions.create(
-      { model: modelId, messages: [{ role: 'user', content: 'ping' }], max_tokens: 5 },
-      { timeout: 15000, maxRetries: 0 }
+      { model: modelId, messages: [{ role: 'user', content: 'ping' }], max_tokens: 16 },
+      { timeout: isLocalUrl(m.baseURL) ? 45000 : 15000, maxRetries: 0 }
     )
-    const txt = r.choices[0]?.message?.content ?? ''
+    const msg = r.choices[0]?.message as { content?: string | null; reasoning?: string | null } | undefined
+    const txt = (msg?.content ?? msg?.reasoning ?? '') || ''
     if (txt.length < 400 && /to prevent abuse|free resource|too many requests|rate.?limit|quota (exceeded|exhausted)|insufficient (balance|quota|credit)|usage limit/i.test(txt)) return { ok: false, message: 'رفض: ' + txt.slice(0, 100) }
-    return { ok: true, message: 'اشتغل: ' + txt.slice(0, 40) }
+    return { ok: true, message: 'اشتغل' + (txt.trim() ? ': ' + txt.trim().slice(0, 40) : ' ✓') }
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message.slice(0, 160) : String(e) }
   }
@@ -264,10 +273,13 @@ async function probe(url: string, pick: (j: any) => string[]): Promise<string[] 
 }
 
 export async function detectLocalModels(): Promise<LocalRuntime[]> {
-  const [ollama, lmstudio] = await Promise.all([
+  let [ollama, lmstudio] = await Promise.all([
     probe('http://127.0.0.1:11434/api/tags', (j) => (j.models ?? []).map((m: { name: string }) => m.name)),
     probe('http://127.0.0.1:1234/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id))
   ])
+  if (!ollama && (await ensureOllama().catch(() => false))) {
+    ollama = await probe('http://127.0.0.1:11434/api/tags', (j) => (j.models ?? []).map((m: { name: string }) => m.name))
+  }
   const out: LocalRuntime[] = []
   if (ollama) out.push({ runtime: 'Ollama', baseURL: 'http://127.0.0.1:11434/v1', models: ollama })
   if (lmstudio) out.push({ runtime: 'LM Studio', baseURL: 'http://127.0.0.1:1234/v1', models: lmstudio })

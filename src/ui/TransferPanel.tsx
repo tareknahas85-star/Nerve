@@ -27,32 +27,6 @@ export function TransferPanel() {
 
   return (
     <section className="mt-4 space-y-4">
-      <div className="rounded-card border border-primary/30 bg-primary/5 p-4 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold">⚡ استيراد اختياري لإعدادات سابقة على هالجهاز</h3>
-            <p className="mt-1 text-xs text-muted">
-              Nerve يبدأ ببيانات معزولة تماماً (%APPDATA%\Nerve). إذا عندك إعدادات ومفاتيح سابقة على نفس الجهاز وحابب تنقلها (مع ضبط منفذ Remote على 47822 تلقائياً) اضغط الزر:
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              run(async () => {
-                const r = await window.api.transfer.importAlto()
-                return r.ok
-                  ? `تم استيراد ${r.copied} ملف/عناصر من Alto AI (${r.source ?? 'الجهاز'}) بنجاح.`
-                  : 'ما لقيت بيانات Alto AI سابقة على هاد الجهاز.'
-              })
-            }
-            className="rounded-xl bg-primary px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
-          >
-            استيراد من Alto AI
-          </button>
-        </div>
-      </div>
-
       <div className="rounded-card border border-outline bg-surface p-4 shadow-card">
         <h3 className="text-base font-semibold">نقل الإعدادات بين الأجهزة (يدوي)</h3>
       <p className="mt-1 text-xs text-muted">

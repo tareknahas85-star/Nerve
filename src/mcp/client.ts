@@ -1,6 +1,8 @@
 import fs from 'fs/promises'
 import fss from 'fs'
+import os from 'os'
 import path from 'path'
+import crypto from 'crypto'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { findOnPath } from '../core/platform'
 import { getMCPConfigPath } from '../core/paths'
@@ -66,10 +68,69 @@ export async function toggleMCPServer(name: string): Promise<boolean | null> {
   return s.enabled
 }
 
-// 5.21.17: سيرفرات بعيدة بتحتاج تسجيل دخول OAuth (mcp-remote وأمثالها): الفحص ما بيشغّلها لأنها بتفتح صفحة تسجيل دخول بالمتصفح.
+// 5.21.17: سيرفرات بعيدة بتحتاج تسجيل دخول OAuth (mcp-remote وأمثالها): الفحص ما بيشغّلها إلا إذا عندها توكن.
 export function isRemoteLoginServer(server: MCPServer): boolean {
-  const all = [server.command, ...(server.args ?? [])].join(' ')
+  const parts = [server.command, ...(server.args ?? [])]
+  const all = parts.join(' ')
+  const url = parts.find((p) => /^https?:\/\//i.test(p))
+  if (url) {
+    try {
+      const u = new URL(url)
+      const h = u.hostname.toLowerCase()
+      if (h === 'localhost' || h === '127.0.0.1' || h === '[::1]') return false
+      if (h === 'mcp.assemblyai.com' && u.pathname.startsWith('/docs')) return false
+    } catch {
+      /* ignore malformed url */
+    }
+  }
+  if ((server.args ?? []).some((a) => a === '--header')) return false
   return /mcp-remote|mcp-proxy|supergateway/i.test(all) || (/https?:\/\//i.test(all) && /\/(mcp|sse)(\b|\/|$)/i.test(all))
+}
+
+/** Checks whether mcp-remote already saved valid OAuth tokens under ~/.mcp-auth/<ver>/<md5(url)>_tokens.json. */
+export function hasMcpRemoteToken(server: MCPServer): boolean {
+  const url = (server.args ?? []).find((a) => /^https?:\/\//i.test(a))
+  if (!url) return false
+  const authRoot = path.join(os.homedir(), '.mcp-auth')
+  if (!fss.existsSync(authRoot)) return false
+  const hash = crypto.createHash('md5').update(url).digest('hex')
+  try {
+    for (const dir of fss.readdirSync(authRoot)) {
+      const tokPath = path.join(authRoot, dir, `${hash}_tokens.json`)
+      if (!fss.existsSync(tokPath)) continue
+      try {
+        const j = JSON.parse(fss.readFileSync(tokPath, 'utf8')) as { access_token?: string; refresh_token?: string }
+        if (j.access_token || j.refresh_token) return true
+      } catch {
+        /* ignore malformed token */
+      }
+    }
+  } catch {
+    /* ignore unreadable dir */
+  }
+  return false
+}
+
+function resolveGlobalMcpRemoteEntry(): string | null {
+  const appData = process.env.APPDATA ?? ''
+  const bases = [
+    path.join(appData, 'npm', 'node_modules', 'mcp-remote'),
+    path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'node_modules', 'mcp-remote')
+  ]
+  for (const dir of bases) {
+    const pkg = path.join(dir, 'package.json')
+    if (!fss.existsSync(pkg)) continue
+    try {
+      const j = JSON.parse(fss.readFileSync(pkg, 'utf8')) as { bin?: Record<string, string> | string }
+      const rel = typeof j.bin === 'string' ? j.bin : j.bin?.['mcp-remote']
+      const entry = path.join(dir, rel || 'dist/proxy.js')
+      if (fss.existsSync(entry)) return entry
+    } catch {
+      const fallback = path.join(dir, 'dist', 'proxy.js')
+      if (fss.existsSync(fallback)) return fallback
+    }
+  }
+  return null
 }
 
 export function resolveMcpSpawnSpec(
@@ -79,6 +140,16 @@ export function resolveMcpSpawnSpec(
 ): { command: string; args: string[]; shell: boolean } {
   if (platform !== 'win32') return { command, args, shell: false }
   const q = (v: string): string => (/[\s&()^%!<>|]/.test(v) && !/^".*"$/.test(v) ? `"${v}"` : v)
+  if (/^npx(\.cmd)?$/i.test(path.basename(command))) {
+    const idx = args.findIndex((a) => /^mcp-remote(@|$)/i.test(a))
+    if (idx >= 0) {
+      const entry = resolveGlobalMcpRemoteEntry()
+      const nodeExe = findOnPath('node')
+      if (entry && nodeExe && fss.existsSync(nodeExe)) {
+        return { command: nodeExe, args: [entry, ...args.slice(idx + 1)], shell: false }
+      }
+    }
+  }
   let resolved = command
   if (!path.isAbsolute(command) && !command.includes('\\') && !command.includes('/')) {
     resolved = findOnPath(command) ?? command
@@ -92,11 +163,15 @@ export function resolveMcpSpawnSpec(
   return { command: q(command), args: args.map(q), shell: true }
 }
 
-export function spawnMcpChild(server: MCPServer): ChildProcessWithoutNullStreams {
+export function spawnMcpChild(server: MCPServer, opts?: { nonInteractive?: boolean }): ChildProcessWithoutNullStreams {
   const spec = resolveMcpSpawnSpec(server.command, server.args ?? [])
   const cwd = fss.existsSync(server.command) ? path.dirname(server.command) : undefined
   return spawn(spec.command, spec.args, {
-    env: { ...process.env, ...(server.env ?? {}) },
+    env: {
+      ...process.env,
+      ...(server.env ?? {}),
+      ...(opts?.nonInteractive ? { BROWSER: 'echo' } : {})
+    },
     shell: spec.shell,
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
@@ -105,12 +180,12 @@ export function spawnMcpChild(server: MCPServer): ChildProcessWithoutNullStreams
 }
 
 // Spawn the server and perform an MCP `initialize` handshake over stdio.
-export function testMCPServer(server: MCPServer, timeoutMs = 30000): Promise<{ ok: boolean; message: string }> {
+export function testMCPServer(server: MCPServer, timeoutMs = 30000, opts?: { nonInteractive?: boolean }): Promise<{ ok: boolean; message: string }> {
   return new Promise((resolve) => {
     let done = false
     let buf = ''
     let stderr = ''
-    const child = spawnMcpChild(server)
+    const child = spawnMcpChild(server, opts)
     const finish = (ok: boolean, message: string): void => {
       if (done) return
       done = true

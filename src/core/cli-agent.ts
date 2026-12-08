@@ -334,8 +334,6 @@ function agyStateSources(): string[] {
   const list = [path.join(os.homedir(), '.gemini', 'antigravity-cli', 'jetski_state.pbtxt')]
   try {
     list.push(path.join(geminiHome(), '.gemini', 'antigravity-cli', 'jetski_state.pbtxt'))
-    const appData = app.getPath('appData')
-    if (appData) list.push(path.join(appData, 'Alto AI', 'agy-home', '.gemini', 'antigravity-cli', 'jetski_state.pbtxt'))
   } catch {
     /* outside Electron app context */
   }
@@ -362,12 +360,6 @@ function ensureGeminiHome(): { useSubscription: boolean; home: string; env: Node
 
   const dstState = path.join(cliDir, 'jetski_state.pbtxt')
   const syncSources: string[] = [path.join(os.homedir(), '.gemini', 'antigravity-cli', 'jetski_state.pbtxt')]
-  try {
-    const appData = app.getPath('appData')
-    if (appData) syncSources.push(path.join(appData, 'Alto AI', 'agy-home', '.gemini', 'antigravity-cli', 'jetski_state.pbtxt'))
-  } catch {
-    /* optional */
-  }
   let newestSrc = ''
   let newestMtime = 0
   for (const s of syncSources) {
@@ -535,12 +527,6 @@ function codexAccountMeta(): { loggedIn: boolean; email?: string; plan?: string 
 
 function googleCliEmailHint(): string | undefined {
   const cands = [path.join(os.homedir(), '.gemini', 'google_accounts.json')]
-  try {
-    const appData = app.getPath('appData')
-    if (appData) cands.push(path.join(appData, 'Alto AI', 'gemini-home', '.gemini', 'google_accounts.json'))
-  } catch {
-    /* optional */
-  }
   for (const p of cands) {
     try {
       if (!fs.existsSync(p)) continue

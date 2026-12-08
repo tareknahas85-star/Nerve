@@ -5,7 +5,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import path from 'path'
 import type OpenAI from 'openai'
 import { listSkills, loadSkill } from '../skills/loader'
-import { loadMCPConfig, isRemoteLoginServer, spawnMcpChild, type MCPServer } from './client'
+import { hasMcpRemoteToken, loadMCPConfig, isRemoteLoginServer, spawnMcpChild, type MCPServer } from './client'
 import { readFile, listFiles } from '../tools/file-tools'
 import { readState } from '../core/state'
 import { approveNewTool, approveWrite, auditLog, getAccounts } from '../core/accounts'
@@ -33,8 +33,8 @@ class Conn {
   private pending = new Map<number, Pending>()
   dead = false
 
-  constructor(server: MCPServer, onExit: () => void) {
-    this.child = spawnMcpChild(server)
+  constructor(server: MCPServer, onExit: () => void, nonInteractive = false) {
+    this.child = spawnMcpChild(server, { nonInteractive })
     const fail = (e: Error): void => {
       this.dead = true
       for (const p of this.pending.values()) {
@@ -101,11 +101,11 @@ class Conn {
 
 const pool = new Map<string, Promise<Conn>>()
 
-function getConn(server: MCPServer): Promise<Conn> {
+function getConn(server: MCPServer, nonInteractive = false): Promise<Conn> {
   const existing = pool.get(server.name)
   if (existing) return existing
   const p = (async () => {
-    const c = new Conn(server, () => pool.delete(server.name))
+    const c = new Conn(server, () => pool.delete(server.name), nonInteractive)
     try {
       await c.request(
         'initialize',
@@ -179,12 +179,12 @@ export function relevantMcpServers(servers: MCPServer[], query: string, opts?: {
 
 // opts.only: start/ask just this one server (an explicit test must not wait behind 25 cold starts), ignore its recent failure and wait longer.
 // opts.query: lazy on-demand mode — already-cached servers stay available at 0ms, while cold servers only start when relevant to the prompt.
-export async function listMcpTools(opts?: { only?: string; waitMs?: number; query?: string; fresh?: boolean }): Promise<McpToolInfo[]> {
+export async function listMcpTools(opts?: { only?: string; waitMs?: number; query?: string; fresh?: boolean; nonInteractive?: boolean }): Promise<McpToolInfo[]> {
   const cfg = await loadMCPConfig()
   // 5.21.17: سيرفرات OAuth البعيدة ما بتشتغل تلقائياً (بتفتح صفحة تسجيل دخول بالمتصفح)، بس إذا طلبتها بالاسم.
   // 5.21.26: a remote OAuth server the user already connected (sign-in done, token stored) is a normal server; only the never-connected ones stay off.
   const connected = getAccounts().connected
-  const active = cfg.servers.filter((s) => s.enabled !== false && (opts?.only ? s.name === opts.only : !isRemoteLoginServer(s) || connected.includes(s.name)))
+  const active = cfg.servers.filter((s) => s.enabled !== false && (opts?.only ? s.name === opts.only : !isRemoteLoginServer(s) || connected.includes(s.name) || hasMcpRemoteToken(s)))
   let stale = active.filter((s) => {
     const hit = toolCache.get(s.name)
     if (hit && Date.now() - hit.at <= TTL) return false
@@ -200,7 +200,7 @@ export async function listMcpTools(opts?: { only?: string; waitMs?: number; quer
     const work = Promise.all(
       stale.map(async (s) => {
         try {
-          const c = await getConn(s)
+          const c = await getConn(s, !!opts?.nonInteractive)
           const r = await c.request('tools/list', {}, 60000)
           const mapped = ((r?.tools ?? []) as any[]).map(
             (t): McpToolInfo => ({

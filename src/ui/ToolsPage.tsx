@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { askConfirm } from './components/confirm'
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import type { ToolInfo } from '../preload/index.d'
 import { CheckBadge, CheckButton, CheckPanel, useFullCheck } from './FullCheck'
 import { Chip, Modal, PageShell, Toggle, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
@@ -8,10 +8,14 @@ import { Chip, Modal, PageShell, Toggle, cardCls, ghostBtn, inputCls, primaryBtn
 export function ToolsPage() {
   const chk = useFullCheck('tools')
   const [tools, setTools] = useState<ToolInfo[]>([])
+  const [comp, setComp] = useState<{ enabled: boolean; fullAccess: boolean }>({ enabled: false, fullAccess: false })
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState({ name: '', description: '', command: '' })
   const [error, setError] = useState('')
-  const load = useCallback(() => window.api.tools.list().then(setTools), [])
+  const load = useCallback(() => {
+    void window.api.tools.list().then(setTools)
+    void window.api.computer.get().then((c) => setComp({ enabled: c.enabled, fullAccess: c.fullAccess }))
+  }, [])
   useEffect(() => {
     load()
   }, [load])
@@ -43,6 +47,35 @@ export function ToolsPage() {
       }
     >
       <CheckPanel c={chk} />
+      <div className={cardCls + ' mb-4 space-y-2.5 border-primary/30 bg-primary/5'}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <ShieldCheck size={16} className="text-primary" />
+            تفعيل أدوات النظام والتحكم بالكمبيوتر
+          </div>
+          <Toggle
+            checked={comp.enabled}
+            label={comp.enabled ? 'مفعّل ✓' : 'مطفّي'}
+            onChange={async () => {
+              const next = await window.api.computer.set(!comp.enabled)
+              setComp({ enabled: next.enabled, fullAccess: next.fullAccess ?? comp.fullAccess })
+            }}
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline/60 pt-2">
+          <div className="text-xs text-muted">
+            الصلاحية الكاملة (تنفيذ مباشر للأوامر القرائية والآمنة بدون حجب؛ الأوامر الحساسة تبقى بموافقتك):
+          </div>
+          <Toggle
+            checked={comp.fullAccess}
+            label={comp.fullAccess ? 'كاملة ✓' : 'تلقائي آمن'}
+            onChange={async () => {
+              const next = await window.api.computer.setFull(!comp.fullAccess)
+              setComp({ enabled: next.enabled, fullAccess: next.fullAccess })
+            }}
+          />
+        </div>
+      </div>
       <div className="mb-4 flex items-start gap-2 rounded-card border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
         <AlertTriangle size={18} className="mt-0.5 shrink-0" />
         <span>تحذير: الأداة runCommand وأدواتك المخصصة بتنفذ أوامر على جهازك وتحتاج موافقتك قبل التنفيذ. عطّل اللي ما بدك ياه.</span>

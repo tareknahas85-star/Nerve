@@ -359,7 +359,6 @@ declare global {
       transfer: {
         export: (sel: { keys: boolean; skills: boolean; memory: boolean; mcp: boolean; conversations: boolean }, password: string) => Promise<{ ok: boolean; error?: string; path?: string; files?: number; skills?: number }>
         import: (password: string) => Promise<{ ok: boolean; error?: string; files?: number; skills?: number; at?: string }>
-        importAlto: () => Promise<{ ok: boolean; copied: number; source: string | null }>
       }
       security: { status: () => Promise<{ keyStorage: 'os-protected' | 'legacy' | 'memory'; phoneApproval: boolean }> }
     orb: { state: (s: string) => void }

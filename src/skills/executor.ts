@@ -1,4 +1,5 @@
 import type { Analysis } from '../core/master'
+import { looksToolish } from '../core/master'
 import { getTierForAnalysis, strongPaidModels } from '../core/router'
 import { CLAUDE_CLI_MODELS, claudeCliPath, isCliModel } from '../core/cli-models'
 import { subscriptionEnginesEnabled } from '../core/feature-flags'
@@ -97,7 +98,7 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   // Agent mode: whenever a project is open or PC control is on, the tools (and skills) are always offered.
   // 5.21.14: «التحكم بالجهاز» شغّال ما يعني نبعت أدوات الجهاز (حوالي 11 ألف توكن) مع كل رسالة. بنبعتها بوضع المشروع أو لما الطلب فعلاً عن الجهاز.
   const PC_INTENT = /(افتح|شغّل|شغل|سكّر|اغلق|ثبّت|ثبت|نزّل|نزل|حمّل|حمل|لقطة|سكرين|سطح المكتب|على الجهاز|بالجهاز|الكمبيوتر|الكومبيوتر|ملف|مجلد|أدوات|ادوات|أداة|اداة|screenshot|desktop|tools?|open|launch|install|download|folder|file)/i
-  if (go || analysis.need_tools || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || PROJECT_TOOLISH.test(ri) && !!project) {
+  if (go || analysis.need_tools || looksToolish(ri) || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || PROJECT_TOOLISH.test(ri) && !!project) {
     try {
       toolset = await buildToolset(ri, project?.path, { fresh, confidential: !!project?.confidential, lean: (mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */) })
     } catch (err) {

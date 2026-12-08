@@ -86,6 +86,7 @@ export function MCPPage() {
     setTesting(name)
     const r = await window.api.mcp.test(name)
     setResults((p) => ({ ...p, [name]: r }))
+    if (chk.touched) chk.setItem(name, { id: name, label: name, state: r.ok ? 'ok' : 'fail', message: r.message, ms: 0 })
     setTesting(null)
   }
 
@@ -95,6 +96,7 @@ export function MCPPage() {
     try {
       const r = await window.api.mcp.login(name)
       setResults((p) => ({ ...p, [name]: r }))
+      if (r.ok && chk.touched) chk.setItem(name, { id: name, label: name, state: 'ok', message: r.message, ms: 0 })
       await load()
     } finally {
       setLoggingIn(null)
@@ -137,7 +139,7 @@ export function MCPPage() {
       {cleanMsg && <div className="mb-3 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">{cleanMsg}</div>}
       <CheckPanel
         c={chk}
-        actionLabel={(item) => (item.state === 'skip' && /OAuth|تسجيل دخول/.test(item.message) ? '🔑 سجّل دخول' : null)}
+        actionLabel={(item) => ((item.state === 'skip' || item.state === 'fail') && /OAuth|تسجيل دخول/.test(item.message) ? '🔑 سجّل دخول' : null)}
         onItemAction={(id) => void loginServer(id)}
       />
       {servers.length === 0 ? (

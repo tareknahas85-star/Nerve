@@ -15,6 +15,7 @@ import { isLocalBaseURL } from './local-guard'
 import { routeNativeAppSkill, ensureNativeAppSkill } from './native-app-route'
 import { getSkillsDir } from './paths'
 import { parseBlueprintFields, type OrchestratorMode } from './orchestrator'
+import { ensureOllama } from './ollama'
 
 const LOCAL_BASE = 'http://127.0.0.1:11434'
 export type Analysis = {
@@ -118,7 +119,11 @@ export function parseAnalysis(text: string, skillNames: string[] = []): Analysis
 const CODEISH =
   /\b(sql|select|function|code|bug|script|python|javascript|typescript|powershell|regex|query|api|docker|kubernetes|terraform|yaml|debug|refactor|compile)\b|كود|دالة|سكربت|سكريبت|استعلام|برمجة/i
 const TOOLISH =
-  /\b(cpu|ram|memory|disk|process|processes|file|files|folder|directory|search|web|url|github|gcloud|kubectl|terraform|database|table|tables|email|gmail|drive|calendar|canva|outlook|onedrive|onenote|design|miro|notion|box|deepgram|assemblyai|browser-use|filesystem|jira|confluence|gcloud|kubernetes|k8s|terraform|cluster|pod|pods|image|images|picture|draw|hfspace|colab|composio|huggingface)\b|صورة|صور|ارسم|رسم|ولّد|كولاب|كومبوزيو|ميرو|نوشن|جيرا|كلاستر|بورد|خريطة ذهنية|كانفا|تصميم|اوتلوك|ون درايف|مايكروسوفت|ملف|مجلد|ايميل|إيميل|بريد|تقويم|كلندر|موعد|مواعيد|اجتماع|مهام|مهمة|ملاحظ|درايف|جهات الاتصال|مستند|عرض تقديمي|ابحث|بحث|معالج|رام|قرص|جدول|قاعدة بيانات|افتح|شغّل|شغل|اضغط|كبس|اكتب لي على|لقطة شاشة|سكرين|الشاشة|نافذة|برنامج|جهازي|الكمبيوتر|open|click|screenshot|notepad|calc/i
+  /\b(cpu|ram|memory|disk|process|processes|file|files|folder|directory|search|web|url|github|git|gh|repo|commit|branch|gcloud|kubectl|terraform|database|table|tables|email|gmail|drive|calendar|canva|outlook|onedrive|onenote|design|miro|notion|linear|dropbox|slack|cloudflare|higgsfield|box|deepgram|assemblyai|browser-use|filesystem|jira|confluence|cluster|pod|pods|image|images|picture|draw|hfspace|colab|composio|huggingface|weather|news|price)\b|صورة|صور|ارسم|رسم|ولّد|كولاب|كومبوزيو|ميرو|نوشن|لينير|دروب بوكس|جيرا|كلاستر|بورد|خريطة ذهنية|كانفا|تصميم|اوتلوك|ون درايف|مايكروسوفت|ملف|ملفات|مجلد|مجلدات|ايميل|إيميل|بريد|تقويم|كلندر|موعد|مواعيد|اجتماع|مهام|مهمة|ملاحظ|درايف|جهات الاتصال|مستند|عرض تقديمي|ابحث|بحث|موقع|مطعم|صيدلية|معالج|رام|قرص|جدول|قاعدة بيانات|افتح|شغّل|شغل|اضغط|كبس|اكتب لي على|لقطة شاشة|سكرين|الشاشة|شاشة|نافذة|برنامج|جهازي|الكمبيوتر|أمر|ترمنال|غيت هاب|مستودع|open|click|screenshot|notepad|calc/i
+
+export function looksToolish(input: string): boolean {
+  return CODEISH.test(input) || TOOLISH.test(input)
+}
 
 // The small local maestro is lenient-parsed and corrected with a few deterministic rules,
 // because a 1.7B model often mislabels the type or puts a skill name in the wrong field.
@@ -267,6 +272,7 @@ async function installedLocalModels(): Promise<string[]> {
 }
 
 async function tryLocalMaster(userInput: string, system: string, names: string[]): Promise<Analysis | null> {
+  await ensureOllama().catch(() => false)
   const installed = await installedLocalModels()
   const pick = APPROVED_LOCAL_MASTERS.find((m) => installed.includes(m))
   if (!pick) return null

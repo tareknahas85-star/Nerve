@@ -1,5 +1,5 @@
 import { ipcMain, type WebContents } from 'electron'
-import { analyzeRequest, type Analysis } from '../core/master'
+import { analyzeRequest, looksToolish, type Analysis } from '../core/master'
 import { normalizeOrchestratorMode, type OrchestratorMode } from '../core/orchestrator'
 import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-route'
 import { getSkillsDir } from '../core/paths'
@@ -241,7 +241,7 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
               analysis =
                 orchMode === 'deep'
                   ? await analyzed()
-                  : { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'موديل مختار يدوياً', source: 'none', orchestratorMode: 'off' }
+                  : { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: looksToolish(routingInput(userMsg, history)), reason: 'موديل مختار يدوياً', source: 'none', orchestratorMode: 'off' }
             } else if (o.mode.kind === 'auto') {
               if (orchMode !== 'off') {
                 const a = await analyzed()
@@ -260,9 +260,9 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             } else if (orchMode !== 'off') {
               analysis = await analyzed()
             } else if (o.mode.kind === 'council') {
-              analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'المجلس: وضع مباشر', source: 'none', orchestratorMode: 'off' }
+              analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: looksToolish(routingInput(userMsg, history)), reason: 'المجلس: وضع مباشر', source: 'none', orchestratorMode: 'off' }
             } else {
-              analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'محادثة عادية: وضع مباشر', source: 'none', orchestratorMode: 'off' }
+              analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: looksToolish(routingInput(userMsg, history)), reason: 'محادثة عادية: وضع مباشر', source: 'none', orchestratorMode: 'off' }
             }
             masterMs = Date.now() - started
           }

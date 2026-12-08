@@ -97,11 +97,47 @@ export const KITS: Record<string, Kit> = {
 
 const SAFE_SHELL_TOKEN = /^[\w@%+=:,./\\-]+$/
 
+export function resolveDevCliBin(bin: string): string | null {
+  const win = process.platform === 'win32'
+  const exts = win ? (bin === 'gcloud' ? ['.cmd', '.exe', ''] : ['.exe', '.cmd', '']) : ['']
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!dir) continue
+    for (const ext of exts) {
+      const p = path.join(dir, bin.endsWith(ext) ? bin : bin + ext)
+      if (fs.existsSync(p)) return p
+    }
+  }
+  if (win) {
+    const local = process.env.LOCALAPPDATA ?? ''
+    const extra: Record<string, string[]> = {
+      git: ['C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Program Files\\Git\\bin\\git.exe'],
+      gh: ['C:\\Program Files\\GitHub CLI\\gh.exe'],
+      gcloud: [
+        'C:\\Program Files (x86)\\Google\\Cloud SDK\\google-cloud-sdk\\bin\\gcloud.cmd',
+        ...(local ? [path.join(local, 'Google', 'Cloud SDK', 'google-cloud-sdk', 'bin', 'gcloud.cmd')] : [])
+      ],
+      kubectl: [
+        'C:\\Program Files\\Docker\\Docker\\resources\\bin\\kubectl.exe',
+        ...(local ? [path.join(local, 'Microsoft', 'WinGet', 'Links', 'kubectl.exe')] : [])
+      ],
+      terraform: [
+        'C:\\ProgramData\\chocolatey\\bin\\terraform.exe',
+        ...(local ? [path.join(local, 'Microsoft', 'WinGet', 'Links', 'terraform.exe')] : [])
+      ]
+    }
+    for (const p of extra[bin] ?? []) {
+      if (fs.existsSync(p)) return p
+    }
+  }
+  return null
+}
+
 function runDirect(kit: Kit, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve) => {
     if (kit.shell && !args.every((x) => SAFE_SHELL_TOKEN.test(x) || /^--?[\w-]+(=[\w@%+=:,./\\-]+)?$/.test(x))) return resolve('Error: رموز غير آمنة بالأمر (للقراءة المباشرة بس الحروف والأرقام والـ - _ . / : = مسموحة).')
-    const bin = kit.shell && process.platform === 'win32' ? kit.bin + '.cmd' : kit.bin
-    execFile(bin, args, { cwd: cwd || undefined, timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: !!kit.shell && process.platform === 'win32', signal }, (err, stdout, stderr) => {
+    const bin = resolveDevCliBin(kit.bin) ?? (kit.shell && process.platform === 'win32' ? kit.bin + '.cmd' : kit.bin)
+    const useShell = process.platform === 'win32' && (!!kit.shell || /\.(cmd|bat)$/i.test(bin))
+    execFile(bin, args, { cwd: cwd || undefined, timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: useShell, signal }, (err, stdout, stderr) => {
       const out = (stdout || '') + (stderr ? (stdout ? '\n' : '') + stderr : '')
       if (err && !out) return resolve(`Error: ${errMsg(err)}`)
       resolve(cut(out.trim() || (err ? `Error: ${errMsg(err)}` : '(no output)')))
