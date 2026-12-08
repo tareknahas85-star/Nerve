@@ -145,6 +145,7 @@ type Stats = {
   master: string
   masterModel: string
   masterError?: string
+  spendKind?: 'free' | 'personal' | 'key'
   complexity: string
   type: string
   promptTokens: number
@@ -369,12 +370,33 @@ function StatusBar({
   )
 }
 
-function tierChip(saved: string): { label: string; cls: string } {
-  if (saved.includes('اشتراكك')) return { label: 'اشتراكك', cls: 'bg-primary/15 text-primary' }
-  if (saved.includes('مجاني')) return { label: 'مجاني', cls: 'bg-success/15 text-success' }
-  if (saved.includes('رخيص')) return { label: 'رخيص', cls: 'bg-primary/15 text-primary' }
-  if (saved.includes('مخصص')) return { label: 'مخصص', cls: 'bg-surface2 text-fg' }
-  return { label: 'قوي', cls: 'bg-warning/20 text-warning' }
+function spendBadge(m: { model: string; saved: string; stats: Stats | null }): { label: string; cls: string; tip: string } {
+  const kind: 'free' | 'personal' | 'key' =
+    m.stats?.spendKind ??
+    (m.saved.includes('اشتراكك') || m.model.includes('حسابك') || m.model.includes('حساب شخصي')
+      ? 'personal'
+      : m.saved.includes('مجاني') || m.model.includes('مجاني') || m.model.startsWith('ollama:')
+        ? 'free'
+        : 'key')
+  if (kind === 'free') {
+    return {
+      label: '🟢 مجاني',
+      cls: 'border border-emerald-500/30 bg-emerald-500/10 font-medium text-emerald-600 dark:text-emerald-400',
+      tip: 'مجاني بالكامل (0$) — لم يُسحب شيء من مفاتيحك المدفوعة'
+    }
+  }
+  if (kind === 'personal') {
+    return {
+      label: '🔵 رصيد اشتراكك الأسبوعي',
+      cls: 'border border-sky-500/30 bg-sky-500/10 font-medium text-sky-600 dark:text-sky-400',
+      tip: 'تم الرد من رصيد اشتراكك الشخصي المسجّل مباشرة (0$ من المفاتيح)'
+    }
+  }
+  return {
+    label: '🟡 مفتاح API مدفوع',
+    cls: 'border border-amber-500/30 bg-amber-500/10 font-medium text-amber-600 dark:text-amber-400',
+    tip: 'تم الرد باستخدام مفتاح API مدفوع'
+  }
 }
 
 let speaking: HTMLAudioElement | null = null
@@ -528,11 +550,13 @@ function ExecDetails({ meta }: { meta: string }): ReactElement {
 
 function MetaBar({ meta }: { meta: string }): ReactElement {
   const m = parseMeta(meta)
-  const t = tierChip(m.saved)
+  const b = spendBadge(m)
   return (
     <>
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-      <Chip cls={t.cls}>{t.label}</Chip>
+      <span title={b.tip}>
+        <Chip cls={b.cls}>{b.label}</Chip>
+      </span>
       <Chip>
         <span dir="ltr" style={{ color: brandOf(m.model)?.color }}>{m.model}</span>
       </Chip>
@@ -727,6 +751,15 @@ export function ChatWindow({
     }
   }
   const [showAdv, setShowAdv] = useState(false)
+  const [costLock, setCostLock] = useState<'free-only' | 'ask'>('ask')
+  useEffect(() => {
+    window.api.costPolicy.get(project?.id ?? null).then(setCostLock).catch(() => undefined)
+  }, [project?.id])
+  const toggleCostLock = (): void => {
+    const next = costLock === 'free-only' ? 'ask' : 'free-only'
+    setCostLock(next)
+    window.api.costPolicy.set(next, project?.id ?? null).then(setCostLock).catch(() => undefined)
+  }
   const [enhancing, setEnhancing] = useState(false)
   const [enhanceErr, setEnhanceErr] = useState('')
   const advVisible = persona === 'developer' || showAdv
@@ -1644,6 +1677,22 @@ export function ChatWindow({
             <option value="deep">🧠 Orchestrator: تخطيط عميق</option>
             <option value="off">⏸️ بدون منسّق (مباشر)</option>
           </select>
+          <button
+            type="button"
+            onClick={toggleCostLock}
+            title={
+              costLock === 'free-only'
+                ? 'قفل الصرف مفعّل: يستخدم المجاني ورصيد اشتراكاتك الأسبوعية فقط ويمنع المفاتيح المدفوعة نهائياً (اضغط للسماح بالمفاتيح عند الحاجة)'
+                : 'يبدأ بالمجاني ثم اشتراكاتك الأسبوعية، ويستأذنك قبل استخدام أي مفتاح API مدفوع (اضغط لقفل المفاتيح نهائياً)'
+            }
+            className={
+              costLock === 'free-only'
+                ? 'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400'
+                : 'rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-600 hover:bg-amber-500/20 dark:text-amber-400'
+            }
+          >
+            {costLock === 'free-only' ? '🔒 مجاني + اشتراكاتي فقط' : '⚡ المفاتيح مسموحة (باستئذان)'}
+          </button>
           {persona !== 'developer' && (
             <button
               type="button"
@@ -1718,7 +1767,6 @@ export function ChatWindow({
               )}
             </>
           )}
-          {mode.kind !== 'free' && <span className="text-warning">ممكن يستهلك رصيدك</span>}
         </div>
         {prep > 0 && (
           <div className="mx-auto mb-1.5 flex max-w-3xl items-center gap-2 text-[11px] text-muted">

@@ -83,6 +83,22 @@ const hasCreds = (a: ClaudeAcct): boolean => {
   return fs.existsSync(path.join(personalClaudeDir(), '.credentials.json'))
 }
 
+/** Fast synchronous check whether the user has a signed-in Claude subscription (CLI OAuth). */
+export function hasClaudeSubscription(): boolean {
+  try {
+    if (fs.existsSync(path.join(os.homedir(), '.claude', '.credentials.json'))) return true
+    const workCfg = path.join(os.homedir(), '.claude.json')
+    if (fs.existsSync(workCfg)) {
+      const parsed = JSON.parse(fs.readFileSync(workCfg, 'utf8')) as { oauthAccount?: unknown }
+      if (parsed.oauthAccount) return true
+    }
+    if (fs.existsSync(path.join(personalClaudeDir(), '.credentials.json'))) return true
+  } catch {
+    /* outside Electron app context or unreadable file */
+  }
+  return false
+}
+
 export function cleanEnv(acct: ClaudeAcct = 'work'): NodeJS.ProcessEnv {
   const env = { ...process.env }
   delete env.ANTHROPIC_API_KEY

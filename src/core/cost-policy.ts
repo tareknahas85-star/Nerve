@@ -16,7 +16,7 @@ export const COST_LABEL: Record<CostClass, string> = { free: 'مجاني', perso
 
 // engine = CLI / agent engines that run on the user's own subscription login (no API key spend).
 export function costClassOf(model: string, engine?: (m: string) => boolean): CostClass {
-  if (isApinexModel(model) || isNvidiaModel(model) || /:free$/i.test(model) || /^free\//i.test(model)) return 'free'
+  if (isApinexModel(model) || isNvidiaModel(model) || /:free$/i.test(model) || /^free\//i.test(model) || /^ollama:/i.test(model)) return 'free'
   if (model.startsWith(CUSTOM_PREFIX)) {
     const m = getCustomModel(model.slice(CUSTOM_PREFIX.length))
     if (!m) return 'key'

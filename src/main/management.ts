@@ -586,6 +586,15 @@ export function registerManagementHandlers(): void {
     if (!p) return 'ask'
     return setCostPolicy(policy === 'free-only' ? 'free-only' : 'ask', p.path)
   })
+  ipcMain.handle('costPolicy:get', (_e, projectId?: unknown) => {
+    const p = typeof projectId === 'string' && projectId ? listProjects().projects.find((x) => x.id === projectId) : undefined
+    return getCostPolicy(p?.path)
+  })
+  ipcMain.handle('costPolicy:set', (_e, policy: unknown, projectId?: unknown) => {
+    const next = policy === 'free-only' ? 'free-only' : 'ask'
+    const p = typeof projectId === 'string' && projectId ? listProjects().projects.find((x) => x.id === projectId) : undefined
+    return setCostPolicy(next, p?.path)
+  })
   ipcMain.handle('schedules:list', () => ({ tasks: listSchedules(), running: runningSchedules() }))
   ipcMain.handle('schedules:add', (_e, t: unknown) => {
     try {

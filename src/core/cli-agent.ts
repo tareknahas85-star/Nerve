@@ -4,7 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { findOnPath, isWin } from './platform'
-import { claudeCliPath, claudeCliStatus, cleanEnv, cliModelAlias, getClaudeAcctCfg, runClaudeCliEx } from './cli-models'
+import { claudeCliPath, claudeCliStatus, cleanEnv, cliModelAlias, getClaudeAcctCfg, hasClaudeSubscription, runClaudeCliEx } from './cli-models'
 import { readJson, writeJson } from './json-store'
 import { getApiKey } from '../store/secure-store'
 import { recordClaudeRun } from './claude-usage'
@@ -64,8 +64,8 @@ export const AUTONOMY_RULES = `
 - جاوب بلهجة شامية بسيطة وبنص عادي بدون نجوم ولا رموز تنسيق ولا حروف صينية أو روسية. المصطلحات التقنية بالإنجليزي.
 `
 
-type Opts = { signal?: AbortSignal; model?: string; system?: string; effort?: string; onProgress?: (t: string) => void; timeoutMs?: number; cwd?: string }
-export type AgentResult = { text: string; model?: string; tools: string[] }
+type Opts = { signal?: AbortSignal; model?: string; system?: string; effort?: string; onProgress?: (t: string) => void; timeoutMs?: number; cwd?: string; forceApiKey?: boolean }
+export type AgentResult = { text: string; model?: string; tools: string[]; usedPaidKey?: boolean }
 
 function runProc(exe: string, args: string[], input: string, o: Opts, env: NodeJS.ProcessEnv, onLine: (l: string) => void): Promise<{ code: number | null; err: string }> {
   return new Promise((resolve, reject) => {
@@ -349,42 +349,57 @@ export function hasAgySubscription(): boolean {
 }
 
 export const geminiLoggedIn = (): boolean => hasAgySubscription() || !!geminiKey()
+export const hasGeminiApiKey = (): boolean => !!geminiKey().trim()
+export const isGeminiQuotaError = (msg: string): boolean => /quota|resource_exhausted|rate[ _-]?limit|\b429\b|exhausted|limit\s+reached|usage\s+limit|weekly\s+limit/i.test(msg)
 
-function ensureGeminiHome(): { useSubscription: boolean; home: string; env: NodeJS.ProcessEnv } {
-  const home = geminiHome()
+/** Signed-in subscription engines available at $0 API cost (Google weekly -> Claude -> ChatGPT). */
+export function availableSubscriptionCliModels(): string[] {
+  if (!subscriptionEnginesEnabled()) return []
+  const list: string[] = []
+  if (geminiCliPath() && hasAgySubscription()) list.push(GEMINI_CLI)
+  if (claudeCliPath() && hasClaudeSubscription()) list.push('cli:claude')
+  if (codexCliPath() && codexLoggedIn()) list.push(CODEX_CLI)
+  return list
+}
+
+function ensureGeminiHome(forceApiKey = false): { useSubscription: boolean; home: string; env: NodeJS.ProcessEnv } {
+  const useSubscription = !forceApiKey && hasAgySubscription()
+  // Keep GEMINI_API_KEY fallback in a separate home folder so it never overwrites the signed-in subscription state.
+  const home = useSubscription ? geminiHome() : path.join(app.getPath('userData'), 'agy-key-home')
   const cliDir = path.join(home, '.gemini', 'antigravity-cli')
   const cfgDir = path.join(home, '.gemini', 'config')
   fs.mkdirSync(cliDir, { recursive: true })
   fs.mkdirSync(cfgDir, { recursive: true })
   fs.writeFileSync(path.join(cfgDir, 'mcp_config.json'), '{"mcpServers":{}}', 'utf8')
 
-  const dstState = path.join(cliDir, 'jetski_state.pbtxt')
-  const syncSources: string[] = [path.join(os.homedir(), '.gemini', 'antigravity-cli', 'jetski_state.pbtxt')]
-  let newestSrc = ''
-  let newestMtime = 0
-  for (const s of syncSources) {
-    try {
-      if (fs.existsSync(s)) {
-        const st = fs.statSync(s)
-        if (st.size > 20 && st.mtimeMs > newestMtime) {
-          newestMtime = st.mtimeMs
-          newestSrc = s
+  if (useSubscription) {
+    const dstState = path.join(cliDir, 'jetski_state.pbtxt')
+    const syncSources: string[] = [path.join(os.homedir(), '.gemini', 'antigravity-cli', 'jetski_state.pbtxt')]
+    let newestSrc = ''
+    let newestMtime = 0
+    for (const s of syncSources) {
+      try {
+        if (fs.existsSync(s)) {
+          const st = fs.statSync(s)
+          if (st.size > 20 && st.mtimeMs > newestMtime) {
+            newestMtime = st.mtimeMs
+            newestSrc = s
+          }
         }
+      } catch {
+        /* ignore */
       }
-    } catch {
-      /* ignore */
     }
-  }
-  if (newestSrc) {
-    try {
-      const dstMtime = fs.existsSync(dstState) ? fs.statSync(dstState).mtimeMs : 0
-      if (newestMtime > dstMtime) fs.copyFileSync(newestSrc, dstState)
-    } catch {
-      /* ignore */
+    if (newestSrc) {
+      try {
+        const dstMtime = fs.existsSync(dstState) ? fs.statSync(dstState).mtimeMs : 0
+        if (newestMtime > dstMtime) fs.copyFileSync(newestSrc, dstState)
+      } catch {
+        /* ignore */
+      }
     }
   }
 
-  const useSubscription = fs.existsSync(dstState) && fs.statSync(dstState).size > 20
   const settingsObj = useSubscription
     ? { trustedWorkspaces: [os.homedir(), os.tmpdir()] }
     : { modelProvider: 'gemini', trustedWorkspaces: [os.homedir(), os.tmpdir()] }
@@ -418,7 +433,7 @@ export async function runGeminiAgent(prompt: string, o: Opts): Promise<AgentResu
 async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult> {
   const exe = geminiCliPath()
   if (!exe) throw new Error('agy (Antigravity) مو مثبّتة')
-  const g = ensureGeminiHome()
+  const g = ensureGeminiHome(!!o.forceApiKey)
   if (!g.useSubscription && !geminiKey()) throw new Error('حساب Google غير مسجّل الدخول وما في مفتاح Gemini (سجّل دخول من الحسابات الأساسية أو أضف مفتاح)')
   const env = g.env
   // The task goes through a file (command-line length / Arabic safe); the argument only points at it.
@@ -451,7 +466,7 @@ async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult>
         else errMsg = j.result.error ?? 'status ' + j.result.status
       }
     })
-    if (text.trim()) return { text: text.trim(), tools }
+    if (text.trim()) return { text: text.trim(), tools, usedPaidKey: !g.useSubscription }
     if (errMsg) throw new Error('agy: ' + short(errMsg, 160))
     throw new Error('agy: ' + short(r.err || 'ما رجع جواب (' + r.code + ')', 160))
   } finally {
@@ -460,10 +475,10 @@ async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult>
 }
 
 /** Plain chat answer via Google Antigravity CLI (signed-in Google account or Gemini key fallback). */
-export async function runGeminiCliEx(prompt: string, signal?: AbortSignal, model?: string, timeoutMs = 120000, system?: string): Promise<{ text: string; model?: string }> {
+export async function runGeminiCliEx(prompt: string, signal?: AbortSignal, model?: string, timeoutMs = 120000, system?: string, forceApiKey = false): Promise<{ text: string; model?: string; usedPaidKey?: boolean }> {
   const exe = geminiCliPath()
   if (!exe) throw new Error('أداة Google Antigravity (agy) مو مثبّتة')
-  const g = ensureGeminiHome()
+  const g = ensureGeminiHome(forceApiKey)
   if (!g.useSubscription && !geminiKey()) throw new Error('حساب Google غير مسجّل الدخول بعد (اضغط تسجيل الدخول في الحسابات الأساسية)')
   const t0 = Date.now()
   const fullPrompt = ((system ? 'INSTRUCTIONS:\n' + system + '\n\n' : '') + prompt).slice(-24000)
@@ -484,7 +499,7 @@ export async function runGeminiCliEx(prompt: string, signal?: AbortSignal, model
       else if (j.error) errMsg = String(j.error)
       else if (j.result?.error) errMsg = String(j.result.error)
     })
-    if (text.trim()) return { text: text.trim(), model: model || 'gemini-antigravity' }
+    if (text.trim()) return { text: text.trim(), model: model || 'gemini-antigravity', usedPaidKey: !g.useSubscription }
     throw new Error('gemini: ' + short(errMsg || r.err || 'ما رجع جواب (' + r.code + ')', 160))
   } finally {
     recordEngineRun(GEMINI_CLI, (Date.now() - t0) / 60000)
@@ -492,10 +507,10 @@ export async function runGeminiCliEx(prompt: string, signal?: AbortSignal, model
 }
 
 /** Unified plain-chat CLI dispatcher: routes cli:codex*, cli:gemini*, or cli:claude* to its matching engine. */
-export async function runCliChatEx(modelId: string, prompt: string, signal?: AbortSignal, timeoutMs = 180000, effort?: string, system?: string): Promise<{ text: string; model?: string }> {
+export async function runCliChatEx(modelId: string, prompt: string, signal?: AbortSignal, timeoutMs = 180000, effort?: string, system?: string, forceApiKey = false): Promise<{ text: string; model?: string; usedPaidKey?: boolean }> {
   const kind = resolveCliEngine(modelId)
   if (kind === 'codex') return runCodexCliEx(prompt, signal, codexModelOf(modelId), timeoutMs, system)
-  if (kind === 'gemini') return runGeminiCliEx(prompt, signal, undefined, timeoutMs, system)
+  if (kind === 'gemini') return runGeminiCliEx(prompt, signal, undefined, timeoutMs, system, forceApiKey)
   return runClaudeCliEx(prompt, signal, cliModelAlias(modelId), timeoutMs, effort, system)
 }
 

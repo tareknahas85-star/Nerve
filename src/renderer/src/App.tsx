@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { askConfirm } from '../../ui/components/confirm'
 import {
-  Bot, Command, Download, FolderKanban, FolderOpen, FolderPlus, Globe, MessageSquare, Moon, Palette as PaletteIcon,
+  Command, Download, FolderKanban, FolderOpen, FolderPlus, Globe, MessageSquare, Moon, Palette as PaletteIcon,
   PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plug, Plus, Search, Settings as SettingsIcon, Sparkles, Sun, Trash2, X, Bell, BellOff
 } from 'lucide-react'
 import appIcon from './assets/icon.png'
@@ -23,7 +23,6 @@ const CreativeStudioPage = lazy(() => import('../../ui/CreativeStudioPage').then
 const ModelsPage = lazy(() => import('../../ui/ModelsPage').then((m) => ({ default: m.ModelsPage })))
 const ProjectsPage = lazy(() => import('../../ui/ProjectsPage').then((m) => ({ default: m.ProjectsPage })))
 const SchedulePage = lazy(() => import('../../ui/SchedulePage').then((m) => ({ default: m.SchedulePage })))
-const AgentsPage = lazy(() => import('../../ui/AgentsPage').then((m) => ({ default: m.AgentsPage })))
 const TasksReportPage = lazy(() => import('../../ui/TasksReportPage').then((m) => ({ default: m.TasksReportPage })))
 const Settings = lazy(() => import('../../ui/Settings').then((m) => ({ default: m.Settings })))
 const ToolsPage = lazy(() => import('../../ui/ToolsPage').then((m) => ({ default: m.ToolsPage })))
@@ -64,7 +63,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5">
               <span className="text-base font-bold tracking-tight">Nerve</span>
-              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">v1.1</span>
+              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">v1.2</span>
             </div>
             <div className="truncate text-[11px] text-muted">جهازك العصبي الرقمي</div>
           </div>
@@ -137,13 +136,12 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
   )
 }
 
-type Nav = 'chat' | 'studio' | 'spaces' | 'automations' | 'plugins' | 'settings'
+type Nav = 'chat' | 'studio' | 'spaces' | 'plugins' | 'settings'
 
-const NAV_ITEMS: { id: Nav; label: string; icon: typeof Bot }[] = [
+const NAV_ITEMS: { id: Nav; label: string; icon: typeof MessageSquare }[] = [
   { id: 'chat', label: 'المحادثة', icon: MessageSquare },
   { id: 'studio', label: 'استوديو الإبداع', icon: Sparkles },
   { id: 'spaces', label: 'مساحات العمل', icon: FolderKanban },
-  { id: 'automations', label: 'الأتمتة والوكلاء', icon: Bot },
   { id: 'plugins', label: 'الإضافات (Plugins)', icon: Plug },
   { id: 'settings', label: 'الحسابات والإعدادات', icon: SettingsIcon }
 ]
@@ -724,7 +722,7 @@ function Shell(): ReactElement {
         {activeNav === 'spaces' && (
           <Hub
             title="مساحات العمل"
-            subtitle="مشاريعك، دفترك الذكي لتحليل المستندات، الملاحظات، والترجمة بمكان واحد"
+            subtitle="مشاريعك، دفترك الذكي، الملاحظات، المهام المجدولة، والترجمة بمكان واحد"
             storageKey="nerve.spaces.tab"
             tabs={[
               {
@@ -734,19 +732,8 @@ function Shell(): ReactElement {
               },
               { id: 'notebook', label: '📘 الدفتر الذكي', node: <Suspense fallback={PageFallback}><NotebookPage /></Suspense> },
               { id: 'todo', label: '✅ الملاحظات والمهام', node: <Suspense fallback={PageFallback}><TodoPage /></Suspense> },
-              { id: 'translate', label: '🌐 الترجمة الفورية', node: <Suspense fallback={PageFallback}><TranslatePage /></Suspense> }
-            ]}
-          />
-        )}
-        {activeNav === 'automations' && (
-          <Hub
-            title="الأتمتة والوكلاء"
-            subtitle="وكلاء متخصصون ومهام دورية تعمل تلقائياً"
-            storageKey="nerve.auto.tab"
-            tabs={[
-              { id: 'agents', label: '🤖 الوكلاء', node: <Suspense fallback={PageFallback}><AgentsPage /></Suspense> },
               { id: 'schedule', label: '⏰ المهام المجدولة', node: <Suspense fallback={PageFallback}><SchedulePage /></Suspense> },
-              { id: 'report', label: '📋 سجل التنفيذ', node: <Suspense fallback={PageFallback}><TasksReportPage onOpenConv={(id) => void openConv(id)} /></Suspense> }
+              { id: 'translate', label: '🌐 الترجمة الفورية', node: <Suspense fallback={PageFallback}><TranslatePage /></Suspense> }
             ]}
           />
         )}
@@ -768,7 +755,8 @@ function Shell(): ReactElement {
             tabs={[
               { id: 'models', label: '🧠 الذكاء والحسابات', node: <Suspense fallback={PageFallback}><ModelsPage embedded /></Suspense> },
               { id: 'general', label: '⚙️ الإعدادات والذاكرة', node: <Suspense fallback={PageFallback}><Settings variant="page" /></Suspense> },
-              { id: 'tools', label: '🛠️ أدوات النظام', node: <Suspense fallback={PageFallback}><ToolsPage /></Suspense> }
+              { id: 'tools', label: '🛠️ أدوات النظام', node: <Suspense fallback={PageFallback}><ToolsPage /></Suspense> },
+              { id: 'report', label: '📋 سجل التنفيذ والاستهلاك', node: <Suspense fallback={PageFallback}><TasksReportPage onOpenConv={(id) => void openConv(id)} /></Suspense> }
             ]}
           />
         )}

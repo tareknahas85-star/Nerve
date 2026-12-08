@@ -591,7 +591,6 @@ test('allowWeaker: طلب فيه أدوات يبقى قوي حتى لو البس
 })
 
 // 5.17.3: بوابة "الرسالة البسيطة" (بدون أدوات، المحلي أولاً) + ذاكرة آخر موديل نجح/فشل
-import { cleanSchedule, cleanSources, cleanTool } from '../src/core/agents'
 import { looksSecret, filterLines, buildPack, cleanTerms } from '../src/core/agent-memory'
 import { isTrivialChat, localSuitable, hasCjk, cityFrom, DEFAULT_CITY, pickLocalModel, noteLocal, needsNoThink, stripThink, preferGood, noteResult, resetTrivialState } from '../src/core/trivial'
 
@@ -703,17 +702,6 @@ test('agent-memory: secrets, blocked words and pack building', () => {
   assert.ok(p.text.includes('Speaks Arabic'))
   assert.ok(!/acme|hidden/i.test(p.text.split('\n').slice(1).join('\n')))
 })
-test('agents: schedule and mail sources are validated', () => {
-  assert.equal(cleanSchedule({ time: '25:00', task: 'x' }), null)
-  assert.equal(cleanSchedule({ time: '08:30', task: '  ' }), null)
-  const s = cleanSchedule({ time: '08:30', days: 'work', task: ' report ', tz: 'Not/AZone' })
-  assert.equal(s?.time, '08:30')
-  assert.equal(s?.days, 'work')
-  assert.equal(s?.task, 'report')
-  assert.ok(s && s.tz.length > 0 && s.tz !== 'Not/AZone')
-  assert.deepEqual(cleanSources('Gmail, out look;x'), ['gmail', 'out', 'lookx'])
-  assert.deepEqual(cleanSources(['A', '', 'b']), ['a', 'b'])
-}) 
 
 test('todo store: ops are pure and tolerate junk', async () => {
   const { applyOp, splitLines, cleanItems } = await import('../src/core/todo-store')
@@ -847,13 +835,6 @@ test('custom kind: قراءة الصورة من ردّ OpenAI أو OpenRouter', 
   assert.deepEqual(parseImageResponse({ data: [{ url: 'https://x/y.png' }] }), { url: 'https://x/y.png' })
   assert.deepEqual(parseImageResponse({ choices: [{ message: { images: [{ image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }), { b64: 'QUJD' })
   assert.equal(parseImageResponse({ choices: [{ message: { content: 'no image' } }] }), null)
-})
-
-test('agents: tool type accepts text, image and video only', () => {
-  assert.equal(cleanTool('video'), 'video')
-  assert.equal(cleanTool('image'), 'image')
-  assert.equal(cleanTool('x'), 'text')
-  assert.equal(cleanTool(undefined), 'text')
 })
 
 test('reply-quality: loop, stall, refusal and build-claim checks', () => {
@@ -1814,4 +1795,27 @@ test('Nerve v1.0.2: liveSetup includes memory context and liveToolDecls always e
   assert.ok(declNames.includes('memory_recall'))
   assert.ok(declNames.includes('memory_remember'))
   assert.ok(declNames.includes('projects_overview'))
+})
+
+test('Nerve v1.2.0: ollama is free, quota error detector works, and cost order is free -> personal -> key', async () => {
+  const { isGeminiQuotaError } = await import('../src/core/cli-agent')
+  assert.equal(costClassOf('ollama:lfm3-1.7b:latest'), 'free')
+  assert.equal(isGeminiQuotaError('Resource exhausted (429)'), true)
+  assert.equal(isGeminiQuotaError('weekly limit reached'), true)
+  assert.equal(isGeminiQuotaError('Quota exceeded'), true)
+  assert.equal(isGeminiQuotaError('connection refused'), false)
+  const eng = (m: string): boolean => m.startsWith('cli:')
+  const ordered = orderByCost(
+    ['gpt-4o', 'cli:claude', 'ollama:qwen', 'cli:gemini', 'google/gemini-2.5-pro', 'qwen:free', 'cli:codex'],
+    eng
+  )
+  assert.deepEqual(ordered, [
+    'ollama:qwen',
+    'qwen:free',
+    'cli:claude',
+    'cli:gemini',
+    'cli:codex',
+    'gpt-4o',
+    'google/gemini-2.5-pro'
+  ])
 })

@@ -7,8 +7,10 @@ import { getApiKey } from '../store/secure-store'
 import { apinexClient, apinexModelId, hasApinexKey, isApinexModel } from './apinex'
 import { skillCatalog } from '../skills/loader'
 import { emitProgress, currentSignal } from './progress'
-import { cliModelName, isCliModel, claudeCliPath } from './cli-models'
-import { geminiCliPath, codexCliPath, runCliChatEx } from './cli-agent'
+import { cliModelName, isCliModel, claudeCliPath, hasClaudeSubscription } from './cli-models'
+import { geminiCliPath, codexCliPath, runCliChatEx, hasAgySubscription, codexLoggedIn, GEMINI_CLI, CODEX_CLI } from './cli-agent'
+import { getCostPolicy } from './cost-policy'
+import { buildProject } from './workspace'
 import { subscriptionEnginesEnabled } from './feature-flags'
 import { modelBlockReason, noteModelFailure, noteRateLimit, noteModelOk, blockNote } from './model-health'
 import { isLocalBaseURL } from './local-guard'
@@ -466,35 +468,12 @@ async function analyzeRequestRaw(userInput: string, localOnly = false, orchestra
     }
   }
 
-  // 5) Direct provider keys (Gemini / OpenAI / Anthropic) when present.
-  const directCandidates = [
-    { key: 'GEMINI_API_KEY', baseURL: hostOf('gemini'), modelId: 'gemini-2.5-flash', tag: 'gemini-direct' },
-    { key: 'OPENAI_API_KEY', baseURL: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', tag: 'openai-direct' },
-    { key: 'ANTHROPIC_API_KEY', baseURL: 'https://api.anthropic.com/v1/', modelId: 'claude-haiku-4-5', tag: 'anthropic-direct' }
-  ] as const
-  for (const d of directCandidates) {
-    if (currentSignal()?.aborted) break
-    const apiKey = getApiKey(d.key).trim()
-    if (!apiKey || coolingDown(d.modelId)) continue
-    try {
-      emitProgress('الماستر (' + d.tag + '): ' + d.modelId)
-      const dc = new OpenAI({ baseURL: d.baseURL, apiKey, timeout: 25000, maxRetries: 0 })
-      const a = await askCloud(dc, d.modelId, system, userInput, names)
-      if (a) {
-        noteModelOk(d.modelId)
-        return { ...a, source: d.tag, masterModel: d.modelId, ...(masterError ? { masterError } : {}) }
-      }
-    } catch (error) {
-      noteFailure(d.modelId, error)
-    }
-  }
-
-  // 6) Automatic subscription CLI fallback (Gemini -> Claude Haiku -> Codex) if no API orchestrator answered.
+  // 5) Automatic subscription CLI fallback (Google weekly -> Claude Haiku -> ChatGPT) BEFORE touching any paid direct API key.
   if (subscriptionEnginesEnabled()) {
     const cliTries = [
-      geminiCliPath() ? 'cli:gemini' : '',
-      claudeCliPath() ? 'cli:claude-haiku' : '',
-      codexCliPath() ? 'cli:codex' : ''
+      geminiCliPath() && hasAgySubscription() ? GEMINI_CLI : '',
+      claudeCliPath() && hasClaudeSubscription() ? 'cli:claude:haiku' : '',
+      codexCliPath() && codexLoggedIn() ? CODEX_CLI : ''
     ].filter(Boolean)
     for (const cliId of cliTries) {
       if (currentSignal()?.aborted) break
@@ -508,6 +487,31 @@ async function analyzeRequestRaw(userInput: string, localOnly = false, orchestra
         }
       } catch (error) {
         noteFailure(cliId, error)
+      }
+    }
+  }
+
+  // 6) Direct paid provider keys (Gemini / OpenAI / Anthropic) ONLY as last resort and never when cost policy is free-only.
+  if (getCostPolicy(buildProject()?.path) !== 'free-only') {
+    const directCandidates = [
+      { key: 'GEMINI_API_KEY', baseURL: hostOf('gemini'), modelId: 'gemini-2.5-flash', tag: 'gemini-direct' },
+      { key: 'OPENAI_API_KEY', baseURL: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', tag: 'openai-direct' },
+      { key: 'ANTHROPIC_API_KEY', baseURL: 'https://api.anthropic.com/v1/', modelId: 'claude-haiku-4-5', tag: 'anthropic-direct' }
+    ] as const
+    for (const d of directCandidates) {
+      if (currentSignal()?.aborted) break
+      const apiKey = getApiKey(d.key).trim()
+      if (!apiKey || coolingDown(d.modelId)) continue
+      try {
+        emitProgress('الماستر (' + d.tag + '): ' + d.modelId)
+        const dc = new OpenAI({ baseURL: d.baseURL, apiKey, timeout: 25000, maxRetries: 0 })
+        const a = await askCloud(dc, d.modelId, system, userInput, names)
+        if (a) {
+          noteModelOk(d.modelId)
+          return { ...a, source: d.tag, masterModel: d.modelId, ...(masterError ? { masterError } : {}) }
+        }
+      } catch (error) {
+        noteFailure(d.modelId, error)
       }
     }
   }

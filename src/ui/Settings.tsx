@@ -1,9 +1,7 @@
-import { useState, useEffect } from 'react'
-import { Modal, PageShell, inputCls } from './components/ui'
+import { useState } from 'react'
+import { PageShell } from './components/ui'
 import { MemoryPanel } from './MemoryPanel'
 import { MasterMemoryPanel } from './MasterMemoryPanel'
-import { AccountsPanel } from './AccountsPanel'
-import { ComputerPanel } from './ComputerPanel'
 import { LocationPanel } from './LocationPanel'
 import { SecurityPanel } from './SecurityPanel'
 import { LearningPanel } from './LearningPanel'
@@ -11,17 +9,13 @@ import { TransferPanel } from './TransferPanel'
 import { UpdatePanel } from './UpdatePanel'
 import { ProviderHealthPanel } from './ProviderHealthPanel'
 
-const KEY_NAMES = ['OPENROUTER_API_KEY', 'APINEX_API_KEY', 'NVIDIA_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HUGGINGFACE_API_KEY', 'VIRUSTOTAL_API_KEY'] as const
-type KeyName = (typeof KEY_NAMES)[number]
-
 const TABS = [
   { id: 'general', label: 'عام' },
-  { id: 'connectors', label: 'الموصلات' },
   { id: 'memory', label: 'الذاكرة' }
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
-export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void; variant?: 'modal' | 'page' | 'inline' }) {
+export function Settings({ variant: _variant = 'page' }: { onClose?: () => void; variant?: 'modal' | 'page' | 'inline' } = {}) {
   const [tab, setTab] = useState<TabId>(() => {
     try {
       const v = localStorage.getItem('air.settings.tab')
@@ -38,104 +32,36 @@ export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void;
       /* storage unavailable */
     }
   }
-  const [keys, setKeys] = useState<Record<KeyName, string>>({
-    OPENROUTER_API_KEY: '',
-    APINEX_API_KEY: '',
-    NVIDIA_API_KEY: '',
-    GEMINI_API_KEY: '',
-    OPENAI_API_KEY: '',
-    ANTHROPIC_API_KEY: '',
-    HUGGINGFACE_API_KEY: '',
-    VIRUSTOTAL_API_KEY: ''
-  })
 
-  useEffect(() => {
-    Promise.all(KEY_NAMES.map((k) => window.api.getKey(k))).then((values) => {
-      setKeys({
-        OPENROUTER_API_KEY: values[0],
-        APINEX_API_KEY: values[1],
-        NVIDIA_API_KEY: values[2],
-        GEMINI_API_KEY: values[3],
-        OPENAI_API_KEY: values[4],
-        ANTHROPIC_API_KEY: values[5],
-        HUGGINGFACE_API_KEY: values[6],
-        VIRUSTOTAL_API_KEY: values[7]
-      })
-    })
-  }, [])
-
-  const save = (k: KeyName, v: string): void => {
-    window.api.setKey(k, v)
-    setKeys((prev) => ({ ...prev, [k]: v }))
-  }
-
-  const form = (
-    <>
-      <p className="mb-4 text-xs text-muted">
-        المفاتيح {keys.OPENROUTER_API_KEY ? '✅' : '❌ OpenRouter مطلوب'}
-      </p>
-      <div className="space-y-3">
-        {KEY_NAMES.map((k) => (
-          <div key={k}>
-            <label className="mb-1 block text-xs text-muted">{k}</label>
-            <input
-              dir="ltr"
-              type="password"
-              value={keys[k]}
-              onChange={(e) => save(k, e.target.value)}
-              placeholder={k}
-              className={inputCls}
-            />
-          </div>
+  return (
+    <PageShell title="الإعدادات" subtitle="عام • الذاكرة">
+      <div className="mb-4 flex gap-2">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => pickTab(t.id)}
+            className={'rounded-full px-4 py-1.5 text-sm ' + (tab === t.id ? 'bg-primary text-white' : 'border border-outline hover:bg-surface2')}
+          >
+            {t.label}
+          </button>
         ))}
       </div>
-    </>
-  )
-
-  if (variant === 'page') {
-    // Keys now live in the Models page; this page is intentionally empty until we decide what goes here.
-    return (
-      <PageShell title="الإعدادات" subtitle="عام • الموصلات • الذاكرة">
-        <div className="mb-4 flex gap-2">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => pickTab(t.id)}
-              className={'rounded-full px-4 py-1.5 text-sm ' + (tab === t.id ? 'bg-primary text-white' : 'border border-outline hover:bg-surface2')}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        {tab === 'general' && (
-          <>
-            <ComputerPanel />
-            <LocationPanel />
-            <SecurityPanel />
-            <TransferPanel />
-            <UpdatePanel />
-            <ProviderHealthPanel />
-          </>
-        )}
-        {tab === 'connectors' && (
-          <>
-            <AccountsPanel />
-          </>
-        )}
-        {tab === 'memory' && (
-          <>
-            <LearningPanel />
-            <MasterMemoryPanel />
-            <MemoryPanel />
-          </>
-        )}
-      </PageShell>
-    )
-  }
-  if (variant === 'inline') return <div className="max-w-md">{form}</div>
-  return (
-    <Modal title="الإعدادات" onClose={onClose ?? (() => undefined)}>
-      {form}
-    </Modal>
+      {tab === 'general' && (
+        <>
+          <LocationPanel />
+          <SecurityPanel />
+          <TransferPanel />
+          <UpdatePanel />
+          <ProviderHealthPanel />
+        </>
+      )}
+      {tab === 'memory' && (
+        <>
+          <LearningPanel />
+          <MasterMemoryPanel />
+          <MemoryPanel />
+        </>
+      )}
+    </PageShell>
   )
 }

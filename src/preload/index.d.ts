@@ -421,23 +421,6 @@ declare global {
       op: (op: unknown) => Promise<TodoInfo[]>
       onChanged: (cb: () => void) => () => void
     }
-    agentMem: {
-      get: () => Promise<AgentMemInfo>
-      set: (list: string[]) => Promise<AgentMemInfo>
-    }
-    agents: {
-      list: () => Promise<AgentInfo[]>
-      save: (p: { id?: string; name: string; prompt: string; runOn: string; memory?: string; model?: string; tool?: string; schedule?: AgentSchedule | null; sources?: string[] }) => Promise<AgentInfo[]>
-      remove: (id: string) => Promise<AgentInfo[]>
-      run: (id: string, task: string) => Promise<{ content: string; failed?: boolean }>
-    }
-    gate: {
-      get: () => Promise<GateInfo>
-      set: (p: { enabled?: boolean; url?: string; key?: string }) => Promise<GateInfo>
-      test: () => Promise<{ ok: boolean; error?: string }>
-      feed: () => Promise<GateFeedItem[] | null>
-      linkMail: (src: string) => Promise<{ ok: boolean; script?: string; error?: string }>
-    }
       attach: {
         pick: (projectId?: string | null) => Promise<AttachmentInfo[]>
         prepare: (paths: string[], projectId?: string | null) => Promise<AttachmentInfo[]>
@@ -547,6 +530,10 @@ declare global {
         pick: () => Promise<{ ok: boolean; project?: ProjectInfo; error?: string }>
         remove: (id: string) => Promise<boolean>
         setActive: (id: string | null) => Promise<boolean>
+      }
+      costPolicy: {
+        get: (projectId?: string | null) => Promise<'free-only' | 'ask'>
+        set: (policy: 'free-only' | 'ask', projectId?: string | null) => Promise<'free-only' | 'ask'>
       }
       conversations: {
         search: (q: string) => Promise<{ id: string; snippet: string }[]>
