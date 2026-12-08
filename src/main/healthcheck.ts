@@ -1,7 +1,9 @@
 import { ipcMain, type WebContents } from 'electron'
-import { spawn } from 'child_process'
-import { loadMCPConfig, testMCPServer, isRemoteLoginServer } from '../mcp/client'
-import { devToolsInfo } from '../computer/devtools'
+import { execFile } from 'child_process'
+import { loadMCPConfig, testMCPServer, isRemoteLoginServer, hasMcpRemoteToken } from '../mcp/client'
+import { listMcpTools } from '../mcp/runtime'
+import { getAccounts, setConnected } from '../core/accounts'
+import { devToolsInfo, resolveDevCliBin } from '../computer/devtools'
 import { AVAILABLE_TOOLS } from '../tools/file-tools'
 import { listCustomTools } from '../core/workspace'
 import { readState } from '../core/state'
@@ -9,7 +11,7 @@ import { getApiKey } from '../store/secure-store'
 import { listCustomModels, testCustomModel } from '../core/custom-models'
 import { checkProvider } from './provider-check'
 import { hfVisionModels } from './hf'
-import { connectorsHealth } from './connectors-ipc'
+import { connectorCheckList } from './connectors-ipc'
 import { getPrefs } from '../core/prefs'
 import { getFix } from '../tools/place-tools'
 import { softenCheck } from '../core/check-soften'
@@ -49,12 +51,15 @@ async function pool<T>(arr: T[], n: number, fn: (x: T) => Promise<void>, cancell
   )
 }
 
-const onPath = (cmd: string): Promise<boolean> =>
-  new Promise((resolve) => {
-    const c = spawn(process.platform === 'win32' ? 'where' : 'which', [cmd], { shell: process.platform === 'win32', windowsHide: true, stdio: 'ignore' })
-    c.on('error', () => resolve(false))
-    c.on('exit', (code) => resolve(code === 0))
+function execCheck(bin: string, args: string[], timeoutMs = 10000): Promise<{ ok: boolean; out: string }> {
+  return new Promise((resolve) => {
+    const win = process.platform === 'win32'
+    const useShell = win && /\.(cmd|bat)$/i.test(bin)
+    execFile(bin, args, { timeout: timeoutMs, windowsHide: true, shell: useShell }, (err, so, se) => {
+      resolve({ ok: !err, out: ((so || '') + '\n' + (se || '')).trim() })
+    })
   })
+}
 
 type Job = { id: string; label: string; run: () => Promise<{ state: CheckItem['state']; message: string }> }
 
@@ -62,13 +67,25 @@ async function jobsFor(kind: CheckKind): Promise<Job[]> {
   const timeoutMsg = { ok: false, message: 'ما رد بالوقت (' + PER_ITEM_MS / 1000 + ' ث)' }
   if (kind === 'mcp') {
     const cfg = await loadMCPConfig()
+    const connected = new Set(getAccounts().connected)
     return cfg.servers.map((s) => ({
       id: s.name,
       label: s.name,
       run: async () => {
         if (s.enabled === false) return { state: 'skip' as const, message: 'معطّل يدوياً' }
-        if (isRemoteLoginServer(s)) return { state: 'skip' as const, message: 'بدو تسجيل دخول (OAuth). ما بنفتح المتصفح بالفحص، سجّل دخول من زر الاتصال أو عطّلو.' }
-        const r = await withTimeout(testMCPServer(s, MCP_ITEM_MS), MCP_ITEM_MS + 2000, () => ({ ok: false, message: 'ما رد بالوقت (' + MCP_ITEM_MS / 1000 + ' ث): غالباً بدو مفتاح API أو تسجيل دخول' }))
+        const remote = isRemoteLoginServer(s)
+        const signedIn = remote ? connected.has(s.name) || hasMcpRemoteToken(s) : true
+        if (remote && !signedIn) return { state: 'skip' as const, message: 'بدو تسجيل دخول (OAuth). اكبس «تسجيل دخول» لربطه.' }
+        const r = await withTimeout(
+          testMCPServer(s, MCP_ITEM_MS, { nonInteractive: true }),
+          MCP_ITEM_MS + 2000,
+          () => ({ ok: false, message: 'ما رد بالوقت (' + MCP_ITEM_MS / 1000 + ' ث)' })
+        )
+        if (r.ok && remote && !connected.has(s.name)) setConnected(s.name, true)
+        if (!r.ok && remote) {
+          setConnected(s.name, false)
+          return { state: 'fail' as const, message: 'انتهت جلسة الدخول (OAuth) — اكبس «تسجيل دخول» لتجديدها' }
+        }
         return { state: r.ok ? ('ok' as const) : ('fail' as const), message: r.message.slice(0, 120) }
       }
     }))
@@ -80,7 +97,7 @@ async function jobsFor(kind: CheckKind): Promise<Job[]> {
       label: t.name,
       run: async () => (disabled.includes(t.name) ? { state: 'skip' as const, message: 'معطّلة يدوياً' } : { state: 'ok' as const, message: 'جاهزة' })
     }))
-    // أدوات المطوّر (git/gh/kubectl/gcloud/terraform + ويب + ملفات): الـCLI بنتأكد إنو موجود بالـ PATH، والباقي جاهز.
+    // أدوات المطوّر (git/gh/kubectl/gcloud/terraform + ويب + ملفات): بنتأكد من المسار الفعلي + حالة تسجيل الدخول.
     const CLI_BIN: Record<string, string> = { git_cli: 'git', gh_cli: 'gh', kubectl_cli: 'kubectl', gcloud_cli: 'gcloud', terraform_cli: 'terraform' }
     for (const t of devToolsInfo()) {
       jobs.push({
@@ -90,7 +107,23 @@ async function jobsFor(kind: CheckKind): Promise<Job[]> {
           if (disabled.includes(t.name)) return { state: 'skip' as const, message: 'معطّلة يدوياً' }
           const bin = CLI_BIN[t.name]
           if (!bin) return { state: 'ok' as const, message: 'جاهزة' }
-          return (await onPath(bin)) ? { state: 'ok' as const, message: 'الأمر موجود: ' + bin } : { state: 'fail' as const, message: bin + ' مو منزّل أو مو بالـ PATH (الأداة بتفشل لحد ما تنزّلو)' }
+          const resolved = resolveDevCliBin(bin)
+          if (!resolved) {
+            if (bin === 'kubectl' || bin === 'terraform') {
+              return { state: 'skip' as const, message: `${bin} غير مثبّت عالجهاز (اختياري)` }
+            }
+            return { state: 'fail' as const, message: bin + ' مو منزّل أو مو بالـ PATH' }
+          }
+          if (bin === 'gh') {
+            const st = await execCheck(resolved, ['auth', 'status'], 8000)
+            return st.ok ? { state: 'ok' as const, message: 'مسجّل دخول وجاهز (gh)' } : { state: 'skip' as const, message: 'gh مثبّت بس بدو تسجيل دخول (gh auth login)' }
+          }
+          if (bin === 'gcloud') {
+            const st = await execCheck(resolved, ['auth', 'list', '--filter=status:ACTIVE', '--format=value(account)'], 12000)
+            const acct = st.out.split(/\r?\n/)[0]?.trim()
+            return acct ? { state: 'ok' as const, message: 'مسجّل دخول: ' + acct } : { state: 'skip' as const, message: 'gcloud مثبّت بس مو مسجّل — سجّل من الموصّلات (Google Cloud)' }
+          }
+          return { state: 'ok' as const, message: 'الأمر موجود: ' + bin }
         }
       })
     }
@@ -103,7 +136,7 @@ async function jobsFor(kind: CheckKind): Promise<Job[]> {
           const first = (t.command.trim().match(/^"([^"]+)"|^(\S+)/) ?? [])[1] ?? (t.command.trim().match(/^(\S+)/) ?? [])[1] ?? ''
           if (!first) return { state: 'fail' as const, message: 'أمر فاضي' }
           const builtin = /^(cd|dir|echo|type|set|where|ver|cls)$/i.test(first)
-          return (await onPath(first)) || builtin ? { state: 'ok' as const, message: 'الأمر موجود: ' + first } : { state: 'fail' as const, message: 'الأمر مو موجود بالـ PATH: ' + first }
+          return resolveDevCliBin(first) || builtin ? { state: 'ok' as const, message: 'الأمر موجود: ' + first } : { state: 'fail' as const, message: 'الأمر مو موجود بالـ PATH: ' + first }
         }
       })
     }
@@ -122,7 +155,13 @@ async function jobsFor(kind: CheckKind): Promise<Job[]> {
       run: async () => {
         if (!getPrefs().locationEnabled) return { state: 'skip' as const, message: 'مطفية (الإعدادات ← عام ← الموقع)' }
         try {
-          const r = await fetch('https://overpass-api.de/api/status', { headers: { 'User-Agent': 'Nerve/1.0 (personal assistant)', Accept: '*/*' }, signal: AbortSignal.timeout(PER_ITEM_MS) })
+          const r = await fetch('https://overpass-api.de/api/status', {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Nerve/1.1',
+              Accept: '*/*'
+            },
+            signal: AbortSignal.timeout(PER_ITEM_MS)
+          })
           return r.ok ? { state: 'ok' as const, message: 'Overpass شغّال' } : { state: 'fail' as const, message: 'Overpass رجّع ' + r.status }
         } catch (e) {
           return { state: 'fail' as const, message: 'ما وصلت لـ Overpass: ' + (e instanceof Error ? e.message : String(e)).slice(0, 80) }
@@ -132,16 +171,36 @@ async function jobsFor(kind: CheckKind): Promise<Job[]> {
     return jobs
   }
   if (kind === 'connectors') {
-    const h = await withTimeout(connectorsHealth(), 40000, () => [])
-    return h.map((c) => ({
-      id: c.id,
-      label: c.title,
-      run: async () => {
-        if (!c.connected) return { state: 'skip' as const, message: 'مو متصل' }
-        if (c.unavailable) return { state: 'fail' as const, message: c.unavailable }
-        return c.tools > 0 ? { state: 'ok' as const, message: `شغّال (${c.tools} أداة)` } : { state: 'fail' as const, message: 'ما رجّع أدوات: غالباً بدو تسجيل دخول من جديد' }
-      }
-    }))
+    const acc = getAccounts()
+    const list = await connectorCheckList()
+    const jobs: Job[] = []
+    if (acc.googleEmail) {
+      jobs.push({
+        id: 'google-workspace',
+        label: 'Google Workspace (' + acc.googleEmail + ')',
+        run: async () => {
+          const tools = await withTimeout(listMcpTools({ only: 'google-workspace', waitMs: 45000, nonInteractive: true }), 47000, () => [])
+          return tools.length > 0 ? { state: 'ok' as const, message: `شغّال (${tools.length} أداة)` } : { state: 'fail' as const, message: 'ما ردّ بأدوات — افتح بطاقة Google ودوس اختبار' }
+        }
+      })
+    }
+    for (const c of list) {
+      jobs.push({
+        id: c.id,
+        label: c.title,
+        run: async () => {
+          if (!c.connected) return { state: 'skip' as const, message: 'مو متصل' }
+          if (c.unavailable) return { state: 'fail' as const, message: c.unavailable }
+          const tools = await withTimeout(listMcpTools({ only: c.id, waitMs: 45000, nonInteractive: true }), 47000, () => [])
+          if (tools.length > 0) return { state: 'ok' as const, message: `شغّال (${tools.length} أداة)` }
+          if (c.id === 'ms365' || c.id === 'dropbox' || c.id === 'miro' || c.id === 'notion' || c.id === 'linear' || c.id === 'canva' || c.id === 'cloudflare' || c.id === 'higgsfield') {
+            return { state: 'fail' as const, message: 'انتهت الجلسة أو ما ردّ بأدوات — دوس «اتصل من جديد»' }
+          }
+          return { state: 'fail' as const, message: 'ما رجّع أدوات — دوس «اتصل من جديد»' }
+        }
+      })
+    }
+    return jobs
   }
   // models: provider keys + enabled custom models
   const jobs: Job[] = []

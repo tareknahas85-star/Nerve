@@ -15,7 +15,7 @@ export function setPhoneLocationProvider(fn: typeof phoneProvider): void {
   phoneProvider = fn
 }
 
-const UA = 'Nerve/1.0 (personal desktop assistant)'
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Nerve/1.1'
 
 function windowsFix(): Promise<Fix | null> {
   if (process.platform !== 'win32') return Promise.resolve(null)

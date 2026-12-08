@@ -5,7 +5,7 @@ import { ghostBtn } from './components/ui'
 
 type Kind = 'mcp' | 'tools' | 'connectors' | 'models'
 type Done = { ok: number; fail: number; skipped: number; cancelled: boolean }
-export type FullCheck = { kind: Kind; items: Record<string, CheckItemInfo>; running: boolean; done: Done | null; touched: boolean; start: () => Promise<void>; cancel: () => void }
+export type FullCheck = { kind: Kind; items: Record<string, CheckItemInfo>; running: boolean; done: Done | null; touched: boolean; start: () => Promise<void>; cancel: () => void; setItem: (id: string, item: CheckItemInfo) => void }
 
 // One "full check" per tab: runs only when the button is pressed (never at startup), shows each result next to its item as it arrives.
 export function useFullCheck(kind: Kind): FullCheck {
@@ -42,7 +42,10 @@ export function useFullCheck(kind: Kind): FullCheck {
   const cancel = useCallback((): void => {
     void window.api.check.cancel(kind)
   }, [kind])
-  return { kind, items, running, done, touched, start, cancel }
+  const setItem = useCallback((id: string, item: CheckItemInfo): void => {
+    setItems((p) => ({ ...p, [id]: item }))
+  }, [])
+  return { kind, items, running, done, touched, start, cancel, setItem }
 }
 
 export function CheckButton({ c, label = 'فحص كامل' }: { c: FullCheck; label?: string }) {

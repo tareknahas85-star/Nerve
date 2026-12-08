@@ -4,7 +4,6 @@ import path from 'path'
 import crypto from 'crypto'
 import { getSkillsDir } from '../core/paths'
 import { exportKeysFile } from '../store/secure-store'
-import { importFromAlto } from './data-migrate'
 
 // Manual settings transfer (Windows <-> Ubuntu). Never automatic. The bundle holds API keys, so it is
 // always encrypted with a password you choose (scrypt + AES-256-GCM). Nothing leaves the machine.
@@ -58,11 +57,6 @@ function walk(dir: string, base = ''): string[] {
 }
 
 export function registerTransferHandlers(onImported?: () => void): void {
-  ipcMain.handle('transfer:importAlto', () => {
-    const res = importFromAlto(true)
-    if (res.ok) onImported?.()
-    return res
-  })
   ipcMain.handle('transfer:export', async (_e, sel: Sel, password: unknown) => {
     try {
       if (typeof password !== 'string' || password.length < 6) return { ok: false, error: 'كلمة السر لازم 6 أحرف على الأقل' }
@@ -92,7 +86,7 @@ export function registerTransferHandlers(onImported?: () => void): void {
   ipcMain.handle('transfer:import', async (_e, password: unknown) => {
     try {
       if (typeof password !== 'string' || !password) return { ok: false, error: 'اكتب كلمة السر' }
-      const r = await dialog.showOpenDialog({ title: 'اختار ملف الإعدادات', properties: ['openFile'], filters: [{ name: 'Nerve / Legacy settings', extensions: ['nervex', 'madaarx', 'altox', 'trlx'] }] })
+      const r = await dialog.showOpenDialog({ title: 'اختار ملف الإعدادات', properties: ['openFile'], filters: [{ name: 'Nerve settings', extensions: ['nervex'] }] })
       if (r.canceled || !r.filePaths[0]) return { ok: false, error: 'انلغى' }
       const b = JSON.parse(decrypt(fs.readFileSync(r.filePaths[0]), password).toString('utf-8')) as Bundle
       if (b.v !== 1) throw new Error('إصدار الملف مو مدعوم')
@@ -115,6 +109,7 @@ export function registerTransferHandlers(onImported?: () => void): void {
         fs.writeFileSync(dst, Buffer.from(data, 'base64'))
         skills++
       }
+      onImported?.()
       return { ok: true, files, skills, at: b.at }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }

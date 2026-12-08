@@ -48,6 +48,7 @@ import {
 } from '../skills/loader'
 import {
   addMCPServer,
+  hasMcpRemoteToken,
   isRemoteLoginServer,
   listMCPServers,
   loadMCPConfig,
@@ -153,11 +154,17 @@ export function registerManagementHandlers(): void {
   // ---- MCP
   ipcMain.handle('mcp:list', async () => {
     const connected = new Set(getAccounts().connected)
-    return (await listMCPServers()).map((s) => ({
-      ...s,
-      needsLogin: isRemoteLoginServer(s),
-      connected: connected.has(s.name)
-    }))
+    return (await listMCPServers()).map((s) => {
+      if (isRemoteLoginServer(s) && !connected.has(s.name) && hasMcpRemoteToken(s)) {
+        setConnected(s.name, true)
+        connected.add(s.name)
+      }
+      return {
+        ...s,
+        needsLogin: isRemoteLoginServer(s),
+        connected: connected.has(s.name)
+      }
+    })
   })
   ipcMain.handle('mcp:get', async (_e, name: unknown) => (await listMCPServers()).find((s) => s.name === name) ?? null)
   ipcMain.handle('mcp:add', async (_e, server: unknown) => {

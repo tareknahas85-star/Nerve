@@ -53,30 +53,6 @@ export const setClaudeAcctCfg = (p: Partial<AcctCfg>): AcctCfg => {
 }
 export const personalClaudeDir = (): string => path.join(app.getPath('userData'), 'claude-personal')
 
-// Read-only one-time seed: if Nerve's personal Claude folder has no credentials yet,
-// copy existing credentials/meta from Alto AI's claude-personal folder without modifying Alto AI.
-function seedPersonalClaudeFromAlto(): void {
-  try {
-    const pDir = personalClaudeDir()
-    const dstCreds = path.join(pDir, '.credentials.json')
-    if (fs.existsSync(dstCreds)) return
-    const appDataDir = app.getPath('appData')
-    if (!appDataDir) return
-    const srcDir = path.join(appDataDir, 'Alto AI', 'claude-personal')
-    const srcCreds = path.join(srcDir, '.credentials.json')
-    if (!fs.existsSync(srcCreds)) return
-    fs.mkdirSync(pDir, { recursive: true })
-    fs.copyFileSync(srcCreds, dstCreds)
-    const srcCfg = path.join(srcDir, '.claude.json')
-    const dstCfg = path.join(pDir, '.claude.json')
-    if (fs.existsSync(srcCfg) && !fs.existsSync(dstCfg)) {
-      fs.copyFileSync(srcCfg, dstCfg)
-    }
-  } catch {
-    /* optional migration */
-  }
-}
-
 function readClaudeOauthMeta(acct: ClaudeAcct): { email?: string; plan?: string } {
   try {
     const cfgPath = acct === 'work' ? path.join(os.homedir(), '.claude.json') : path.join(personalClaudeDir(), '.claude.json')
@@ -104,7 +80,6 @@ function readClaudeOauthMeta(acct: ClaudeAcct): { email?: string; plan?: string 
 
 const hasCreds = (a: ClaudeAcct): boolean => {
   if (a === 'work') return true
-  seedPersonalClaudeFromAlto()
   return fs.existsSync(path.join(personalClaudeDir(), '.credentials.json'))
 }
 
@@ -141,7 +116,6 @@ export function claudeCliStatus(acct: ClaudeAcct = 'work'): Promise<{ installed:
   return new Promise((resolve) => {
     const exe = claudeCliPath()
     if (!exe) return resolve({ installed: false, loggedIn: false })
-    if (acct === 'personal') seedPersonalClaudeFromAlto()
     execFile(exe, ['auth', 'status'], { timeout: 20000, windowsHide: true, env: cleanEnv(acct), cwd: os.tmpdir() }, (_e, out) => {
       try {
         const j = JSON.parse(String(out))

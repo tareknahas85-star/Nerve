@@ -376,8 +376,7 @@ const api = {
   },
   transfer: {
     export: (sel: unknown, password: string) => ipcRenderer.invoke('transfer:export', sel, password),
-    import: (password: string) => ipcRenderer.invoke('transfer:import', password),
-    importAlto: () => ipcRenderer.invoke('transfer:importAlto')
+    import: (password: string) => ipcRenderer.invoke('transfer:import', password)
   },
   security: { status: () => ipcRenderer.invoke('security:status') },
   orb: {

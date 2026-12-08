@@ -4,7 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { getAccounts, setConnected, setWriteServer } from '../core/accounts'
-import { loadMCPConfig, saveMCPConfig, testMCPServer, type MCPServer } from '../mcp/client'
+import { hasMcpRemoteToken, loadMCPConfig, saveMCPConfig, testMCPServer, type MCPServer } from '../mcp/client'
 import { callMcpTool, listMcpTools, mcpStatus, resetMcp } from '../mcp/runtime'
 import { findOnPath } from '../core/platform'
 
@@ -251,6 +251,50 @@ function microsoftLogin(send: (code: string, url: string) => void, flag: '--logi
   })
 }
 
+function runGcloud(args: string[], timeoutMs = 180000): Promise<{ code: number | null; out: string }> {
+  return new Promise((resolve) => {
+    const win = process.platform === 'win32'
+    let out = ''
+    const child = spawn(win ? 'gcloud.cmd' : 'gcloud', args, { shell: win, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const timer = setTimeout(() => child.kill(), timeoutMs)
+    child.stdout.on('data', (d: Buffer) => (out += d.toString()))
+    child.stderr.on('data', (d: Buffer) => (out += d.toString()))
+    child.on('error', () => {
+      clearTimeout(timer)
+      resolve({ code: -1, out })
+    })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      resolve({ code, out })
+    })
+  })
+}
+
+async function ensureGcloudAuth(): Promise<string | null> {
+  const active = async () =>
+    runGcloud(['auth', 'list', '--filter=status:ACTIVE', '--format=value(account)'], 15000).then((r) =>
+      r.code === 0 ? r.out.trim().split(/\r?\n/)[0]?.trim() ?? '' : ''
+    )
+  if (await active()) return null
+  const r = await runGcloud(['auth', 'login'], 3 * 60 * 1000)
+  if (r.code !== 0) return 'فشل تسجيل دخول gcloud. تأكد من إكمال الموافقة بالمتصفح.'
+  return (await active()) ? null : 'ما اكتمل تسجيل دخول Google Cloud.'
+}
+
+export async function connectorCheckList(): Promise<{ id: string; title: string; connected: boolean; unavailable: string | null }[]> {
+  const a = getAccounts()
+  return Promise.all(
+    DEFS.map(async (d) => {
+      let connected = a.connected.includes(d.id)
+      if (d.kind === 'remote' && !connected && hasMcpRemoteToken(d.server())) {
+        setConnected(d.id, true)
+        connected = true
+      }
+      return { id: d.id, title: d.title, connected, unavailable: await missing(d) }
+    })
+  )
+}
+
 // Catalog metadata: which category a connector belongs to and what the user must provide to use it.
 const CATS: Record<string, string> = {
   github: 'dev', linear: 'dev', gcloud: 'cloud', terraform: 'cloud', kubernetes: 'cloud', cloudflare: 'cloud',
@@ -270,20 +314,27 @@ export function registerConnectorsHandlers(): void {
   ipcMain.handle('connectors:list', async () => {
     const a = getAccounts()
     return Promise.all(
-      DEFS.map(async (d) => ({
-        id: d.id,
-        title: d.title,
-        subtitle: d.subtitle,
-        group: d.group,
-        kind: d.kind,
-        hint: d.hint,
-        fields: d.fields?.map((f) => f.label),
-        connected: a.connected.includes(d.id),
-        write: a.writeServers.includes(d.id),
-        unavailable: await missing(d),
-        cat: CATS[d.id] ?? 'local',
-        needs: NEEDS[d.kind] ?? ''
-      }))
+      DEFS.map(async (d) => {
+        let connected = a.connected.includes(d.id)
+        if (d.kind === 'remote' && !connected && hasMcpRemoteToken(d.server())) {
+          setConnected(d.id, true)
+          connected = true
+        }
+        return {
+          id: d.id,
+          title: d.title,
+          subtitle: d.subtitle,
+          group: d.group,
+          kind: d.kind,
+          hint: d.hint,
+          fields: d.fields?.map((f) => f.label),
+          connected,
+          write: a.writeServers.includes(d.id),
+          unavailable: await missing(d),
+          cat: CATS[d.id] ?? 'local',
+          needs: NEEDS[d.kind] ?? ''
+        }
+      })
     )
   })
 
@@ -331,6 +382,14 @@ export function registerConnectorsHandlers(): void {
         resetMcp()
         return r
       }
+      if (d.id === 'gcloud') {
+        const err = await ensureGcloudAuth()
+        if (err) return { ok: false, message: err }
+        const r = await testMCPServer(s, 90000)
+        if (r.ok) setConnected(d.id, true)
+        resetMcp()
+        return r.ok ? { ok: true, message: 'اتصلنا بـ Google Cloud.' } : { ok: false, message: r.message.slice(0, 240) }
+      }
       // remote: mcp-remote opens the sign-in page itself and the handshake finishes once the user approves.
       // local : plain handshake, nothing to sign in to.
       const r = await testMCPServer(s, d.kind === 'remote' || d.build ? 180000 : 90000)
@@ -362,8 +421,7 @@ export function registerConnectorsHandlers(): void {
     if (!d) return { ok: false, message: 'خدمة مو معروفة' }
     try {
       await ensureServer(d)
-      // 5.21.26: ask for THIS server by name (remote OAuth servers are skipped by the plain listing) and wait longer for a cold start.
-      const tools = await listMcpTools({ only: d.id, waitMs: 90000 })
+      const tools = await listMcpTools({ only: d.id, waitMs: 45000, nonInteractive: true })
       if (!tools.length) {
         setConnected(d.id, false)
         return { ok: false, message: d.kind === 'remote' ? 'ما رد بأدوات. غالباً بدو تسجيل دخول من جديد، دوس اتصل.' : 'ما في أدوات. دوس اتصل.' }
