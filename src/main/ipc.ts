@@ -28,7 +28,6 @@ import { registerUpdateHandlers } from './updates'
 import { registerHfHandlers, hfFreeCached } from './hf'
 import { registerPlatformHandlers } from './platforms'
 import { registerProviderCheck, checkProvider } from './provider-check'
-import { registerFreeProbeHandlers } from './freeprobe'
 import { registerConnectorsHandlers } from './connectors-ipc'
 import { registerHealthCheck } from './healthcheck'
 import { registerNetHealthHandlers } from './netcheck'
@@ -83,7 +82,6 @@ export function registerIpcHandlers(): void {
   registerHealthCheck()
   registerNetHealthHandlers()
   registerLearnHandlers()
-  registerFreeProbeHandlers()
 
   type Hist = { role: 'user' | 'assistant'; content: string }[]
   type LastRun = { userMsg: string; analysis: Analysis; tried: string[]; masterMs: number; history: Hist; projectId: string | null }
@@ -457,7 +455,14 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
       for (const id of apinexFreeIds()) push({ value: id, label: id.replace(/^apinex:/, '') + ' (apinex)', tier: 'TIER_1_FREE', keyed: true })
     }
     if (subscriptionEnginesEnabled()) {
-      if (geminiCliPath()) push({ value: GEMINI_CLI, label: 'Gemini (Antigravity)', tier: 'SUBSCRIPTION' })
+      if (geminiCliPath()) {
+        push({
+          value: GEMINI_CLI,
+          label: hasAgySubscription() ? 'Google Gemini (حسابك — اشتراك)' : 'Gemini (Antigravity — بمفتاح)',
+          tier: hasAgySubscription() ? 'SUBSCRIPTION' : 'TIER_3_EXPENSIVE',
+          keyed: !hasAgySubscription()
+        })
+      }
       if (codexCliPath()) {
         push({ value: CODEX_CLI, label: 'ChatGPT Codex (حسابك، الافتراضي)', tier: 'SUBSCRIPTION' })
         for (const slug of codexModelsList()) push({ value: CODEX_MODEL_PREFIX + slug, label: 'ChatGPT Codex: ' + slug, tier: 'SUBSCRIPTION' })

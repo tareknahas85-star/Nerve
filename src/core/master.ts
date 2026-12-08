@@ -240,27 +240,9 @@ async function googleFallbackModel(client: OpenAI): Promise<string | null> {
   }
 }
 
-// Free OpenRouter models that support tools, refreshed once per day from the public catalog.
-let openRouterCache: { day: string; ids: string[] } | null = null
+// Fast OpenRouter free orchestrator list: router + 2 verified free models so we fail over in seconds to subscriptions.
 async function openRouterFreeTools(): Promise<string[]> {
-  const day = utcDay()
-  if (openRouterCache?.day === day) return openRouterCache.ids
-  try {
-    const r = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(10000) })
-    const j = (await r.json()) as { data?: { id: string; context_length?: number; supported_parameters?: string[] }[] }
-    const ids = (j.data ?? [])
-      .filter((m) => m.id.endsWith(':free') && (m.supported_parameters ?? []).includes('tools'))
-      .sort((a, b) => (b.context_length ?? 0) - (a.context_length ?? 0))
-      .slice(0, 8)
-      .map((m) => m.id)
-    if (ids.length) {
-      openRouterCache = { day, ids }
-      return ids
-    }
-  } catch (error) {
-    console.warn('[Master] could not load free OpenRouter models:', error)
-  }
-  return MASTER_MODELS
+  return ['openrouter/free', ...MASTER_MODELS.filter((m) => m !== 'openrouter/free').slice(0, 2)]
 }
 
 async function installedLocalModels(): Promise<string[]> {
@@ -319,7 +301,7 @@ async function askCloud(client: OpenAI, modelId: string, system: string, userInp
         { role: 'user', content: userInput }
       ]
     },
-    { signal: currentSignal(), timeout: 25000, maxRetries: 0 }
+    { signal: currentSignal(), timeout: 12000, maxRetries: 0 }
   )
   return parseAnalysis(completion.choices[0]?.message?.content ?? '', names)
 }

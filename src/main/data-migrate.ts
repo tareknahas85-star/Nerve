@@ -7,8 +7,9 @@ const APP_NAME = 'Nerve'
 
 export function setupUserData(): void {
   app.setName(APP_NAME)
+  const custom = process.env.NERVE_USER_DATA_DIR?.trim()
   const base = app.getPath('appData')
-  const newDir = join(base, APP_NAME)
+  const newDir = custom || join(base, APP_NAME)
   app.setPath('userData', newDir)
   try {
     fs.mkdirSync(newDir, { recursive: true })

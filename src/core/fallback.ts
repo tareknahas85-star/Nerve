@@ -180,7 +180,7 @@ export async function executeWithFallback(
     const md = currentMode()
     const handPick = md?.kind === 'model' ? md.id : ''
     if (handPick && weakId(handPick)) emitProgress('الموديل المختار اسمو بيدل إنو خفيف/مجاني: بنحترم اختيارك، والمراجع بيتأكد من النتيجة.')
-    const strongOnly = list.filter((m) => m === roleEx || (!!handPick && m === handPick) || isCliModel(m) || isAgentEngine(m) || costClassOf(m, isEng) === 'free' || strongSet.has(m) || (m.startsWith(CUSTOM_PREFIX) && !WEAK_MODEL.test(getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? 'flash')))
+    const strongOnly = list.filter((m) => m === roleEx || (!!handPick && m === handPick) || isCliModel(m) || isAgentEngine(m) || (costClassOf(m, isEng) === 'free' && !isApinexModel(m) && !weakId(m)) || strongSet.has(m) || (m.startsWith(CUSTOM_PREFIX) && !WEAK_MODEL.test(getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? 'flash')))
     if (!strongOnly.length) {
       return { content: '❌ ما في موديل مناسب لتنفيذ مهمة بناء بأدوات الجهاز (الباقي بس موديلات مجانية أو خفيفة متل Flash وapinex، وهدول ما بينفّذوا بثقة). اختار من قائمة المنفّذ موديل Claude/GPT أو Gemini Pro وأعد الطلب.', modelUsed: 'none', success: false, triedModels: [] as string[] } as unknown as FallbackResult
     }
@@ -189,10 +189,18 @@ export async function executeWithFallback(
     { const withTools = list.filter((m) => !noToolsNow(m)); if (withTools.length) list = [...withTools, ...list.filter((m) => noToolsNow(m))] }
     try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' PC-ORDER :: ' + list.join(' << ') + '\n') } catch { /* السجل اختياري */ }
   }
-  // 5.21.41: cost guard. Free first (apinex, OpenRouter, local), then the personal Google account, then paid keys, which need the user's yes (or are blocked in "free only" projects).
+  // 5.21.41: cost guard. Normal chat: free first -> personal -> paid keys.
+  // In PC/build mode (autoPc): signed-in coding agent engines ($0 API spend) run ahead of free chat gateways.
   const md2 = currentMode()
   const exemptIds = new Set<string>([...(getRoles().executor !== 'auto' ? [getRoles().executor] : []), ...(md2?.kind === 'model' ? [md2.id] : [])])
-  list = [...list.filter((m) => exemptIds.has(m)), ...orderByCost(list.filter((m) => !exemptIds.has(m)), isEng)]
+  const nonExempt = orderByCost(list.filter((m) => !exemptIds.has(m)), isEng)
+  const ordered = autoPc
+    ? [
+        ...nonExempt.filter((m) => isAgentEngine(m) && isEng(m)),
+        ...nonExempt.filter((m) => !(isAgentEngine(m) && isEng(m)))
+      ]
+    : nonExempt
+  list = [...list.filter((m) => exemptIds.has(m)), ...ordered]
   const costGate = makeCostGate({
     exempt: exemptIds,
     engine: isEng,

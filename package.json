@@ -1,6 +1,6 @@
 {
   "name": "nerve",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Nerve — Your Digital Nervous System: Universal AI Studio & Desktop Agent",
   "main": "./out/main/index.js",
   "author": "Tarek Nahas <tareknahas@live.com>",

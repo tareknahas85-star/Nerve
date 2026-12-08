@@ -109,29 +109,21 @@ export function onlyTouchesScratch(cmd: string, cwd?: string): boolean {
 
 const WIN_BLOCK = /(user account control|windows security|credential|windows hello|sign in to|password|uac)/i
 
-// A paired phone can answer approvals too (set by the remote module). The desktop dialog stays open as the fallback;
-// whichever side answers first wins, and the other one is dismissed.
-type PhoneAsk = { promise: Promise<boolean | null>; cancel: () => void }
-let phoneAsk: ((a: { title: string; detail: string; danger: boolean }) => PhoneAsk | null) | null = null
-export const setPhoneApprovalHook = (fn: typeof phoneAsk): void => {
-  phoneAsk = fn
-}
-// 5.14.0: إذا ما حدا جاوب خلال 5 دقايق بنعتبرها رفض تلقائي (بدل ما تضل المهمة واقفة للأبد) والموديل بيكمّل بطريقة تانية أو بيبلّغ إنو محجوب.
+// Desktop confirmation dialog with 5-min unattended timeout.
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
-async function boxOrPhone(win: BrowserWindow | undefined, opts: Electron.MessageBoxOptions, info: { title: string; detail: string; danger: boolean }): Promise<{ response: number } | { phoneOk: boolean }> {
-  const pa = phoneAsk?.(info) ?? null
+async function boxOrPhone(win: BrowserWindow | undefined, opts: Electron.MessageBoxOptions, _info: { title: string; detail: string; danger: boolean }): Promise<{ response: number } | { phoneOk: boolean }> {
   const ac = new AbortController()
   const o2 = { ...opts, signal: ac.signal }
   const box = (win ? dialog.showMessageBox(win, o2) : dialog.showMessageBox(o2)).then((r) => ({ response: r.response }))
-  const ph: Promise<{ phoneOk: boolean }> = pa ? pa.promise.then((v) => (v === null ? new Promise<never>(() => undefined) : { phoneOk: v })) : new Promise<never>(() => undefined)
   let tm: NodeJS.Timeout | undefined
   const timeout = new Promise<{ phoneOk: boolean }>((res) => {
-    tm = setTimeout(() => res({ phoneOk: false }), APPROVAL_TIMEOUT_MS)
+    tm = setTimeout(() => {
+      ac.abort()
+      res({ phoneOk: false })
+    }, APPROVAL_TIMEOUT_MS)
   })
-  const first = await Promise.race([box, ph, timeout])
+  const first = await Promise.race([box, timeout])
   if (tm) clearTimeout(tm)
-  if ('phoneOk' in first) ac.abort()
-  else pa?.cancel()
   return first
 }
 
