@@ -42,7 +42,8 @@ import { recordTurn as recordLearning } from '../core/learning'
 import { needsFreshInfo, needsLocation } from '../core/guidance'
 import { memoryPrompt } from '../core/memory'
 import { autoMemory } from '../core/auto-memory'
-import { runInContext, cancelRun, isUnattended, setRunMaster, addStage, getStages, type RunMode, pushInjection, takeLeftover } from '../core/progress'
+import { runInContext, cancelRun, isUnattended, setRunMaster, addStage, getStages, type RunMode, pushInjection, takeLeftover, emitSteps, getSteps } from '../core/progress'
+import { defaultBuildSteps, seedPlanSteps } from '../core/activity-label'
 import { createStreamBatcher } from '../core/stream-batch'
 import { ensureCatalogFresh, listCatalog } from '../core/catalog'
 import { apinexFreeIds, hasApinexKey } from '../core/apinex'
@@ -267,6 +268,11 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           addStage('تحليل المايسترو', masterMs)
           if (signal.aborted) return { content: '', cancelled: true }
           console.log('[UI] Analysis:', analysis)
+          {
+            const willReview = (o.mode.kind === 'auto' || o.mode.kind === 'council') && analysis.need_tools
+            if (analysis.plan?.length) emitSteps(seedPlanSteps(analysis.plan, willReview), 'seed')
+            else if (o.mode.kind === 'auto' || analysis.need_tools) emitSteps(defaultBuildSteps(willReview), 'seed')
+          }
           const project = projectId ? (listProjects().projects.find((p) => p.id === projectId) ?? null) : null
           setTabProject(project)
           const projectCtx = project ? buildProjectContext(project) : undefined
@@ -330,7 +336,10 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             failures: (result.failures ?? []).map((f) => ({ ...f, model: f.model.startsWith(CUSTOM_PREFIX) ? (getCustomModel(f.model.slice(CUSTOM_PREFIX.length))?.model ?? f.model) + ' · ' + COST_LABEL[costClassOf(f.model, isCliModel)] : f.model })),
             stages: getStages(),
             retried: retry,
-            plan: analysis.plan ?? []
+            plan: (() => {
+              const live = getSteps().map((s) => s.title)
+              return live.length ? live : (analysis.plan ?? [])
+            })()
           }
           const nm = (id?: string): string | undefined => (id && isCliModel(id) ? cliModelName(id) : id?.startsWith(CUSTOM_PREFIX) ? (getCustomModel(id.slice(CUSTOM_PREFIX.length))?.name ?? id) : id)
           const detail = (result as { modelDetail?: string }).modelDetail
@@ -359,7 +368,8 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           release()
         }
       },
-      (ev) => send('chat:tool', ev)
+      (ev) => send('chat:tool', ev),
+      (steps) => send('chat:steps', steps)
     )
     streamOut.flush()
     return out

@@ -23,7 +23,7 @@ import { costClassOf, orderByCost, makeCostGate, getCostPolicy, COST_LABEL } fro
 type CostGate = (model: string) => Promise<{ ok: boolean; reason?: string }>
 import type { Analysis } from './master'
 import type { Toolset } from '../mcp/runtime'
-import { emitProgress, emitStream, emitAgent, emitTool, currentSignal, currentMode, runMasterOn, addStage, takeInjections, injectedSoFar } from './progress'
+import { emitProgress, emitStream, emitAgent, emitTool, currentSignal, currentMode, runMasterOn, addStage, takeInjections, injectedSoFar, advanceStepsToStage, tickSeededStep } from './progress'
 import { rotateLogFile } from './log-rotate'
 import { buildProject, setRunProject } from './workspace'
 import { quarantineEmptyFragments, appendRunLog } from './run-report'
@@ -244,12 +244,14 @@ export async function executeWithFallback(
       const wantNative = isNativeRequest(reviewTask)
       let scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt ?? 0, wantNative) : null
       if (scan?.text) ctx.trace = (ctx.trace + '\n\n' + scan.text).slice(-18000)
+      advanceStepsToStage('review')
       let rv = await independentReview(who, reviewTask, r.content, ctx)
       if (rv) rv = mergeScanIntoReview(rv, scan)
       // مراجع واحد: بيتأكد إنو الطلب انعمل فعلاً. لو غلط بيرجّع المنفّذ يعيد الشغل (لحد MAX_REPAIR_ROUNDS) والمراجع بيعيد الفحص.
       const canRepair = who.startsWith('cli:') || isCliModel(who) || isAgentEngine(who)
       let rounds = 0
       for (let round = 1; rv && rv.verdict === 'FAIL' && rv.findings > 0 && round <= MAX_REPAIR_ROUNDS; round++) {
+        advanceStepsToStage('repair')
         if (canRepair) {
           const fx = await repairFromReview(who, userInput, rv, ctx)
           if (!fx) break
@@ -266,6 +268,7 @@ export async function executeWithFallback(
         ctx.trace = traceOf(r.toolCalls)
         scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt ?? 0, wantNative) : null
         if (scan?.text) ctx.trace = (ctx.trace + '\n\n' + scan.text).slice(-18000)
+        advanceStepsToStage('review')
         rv = mergeScanIntoReview((await independentReview(who, reviewTask, r.content, ctx)) ?? rv, scan)
       }
       addStage('مراجعة مستقلة', Date.now() - reviewT0)
@@ -291,6 +294,7 @@ export async function executeWithFallback(
         }
       }
     }
+    if (r.success) advanceStepsToStage('done')
     const proj = action && r.success ? buildProject() : null
     if (proj && r.startedAt && fs.existsSync(proj.path)) {
       const moved = quarantineEmptyFragments(proj.path, r.startedAt)
@@ -880,6 +884,7 @@ async function executeWithFallbackInner(
               detail: out.replace(/\s+/g, ' ').slice(0, 200),
               ms: Date.now() - toolStart
             })
+            tickSeededStep(toolsUsed.length)
             calls_.push({ name: c.function.name, key: c.function.name + JSON.stringify(args), out })
             if (pcMode) {
               const sv = stuck.note(out)

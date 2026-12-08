@@ -7,6 +7,7 @@ type ChatMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?
 type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean; orchestrator?: 'auto' | 'deep' | 'off'; persona?: string }
 type SpeechPartResult = { ok: boolean; id?: string; url?: string; done?: boolean; error?: string }
 type ToolEventInfo = { tabId: string; id: string; name: string; status: 'start' | 'done' | 'error'; argsPreview?: string; resultPreview?: string; ms?: number }
+type PlanStepInfo = { title: string; status: 'pending' | 'in_progress' | 'done' | 'skipped' | 'failed' }
 type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
 type SideStateInfo = { open: boolean; url: string | null; width: number; canGoBack: boolean }
 type SideViewInfo = { open: boolean; host: string; zoom: number; font: string; reader: boolean; bookmarked: boolean; local: boolean }
@@ -90,8 +91,30 @@ const api = {
     ipcRenderer.on('chat:progress', h)
     return () => ipcRenderer.removeListener('chat:progress', h)
   },
+  onSteps: (cb: (tabId: string, steps: PlanStepInfo[]) => void): (() => void) => {
+    const h = (_e: unknown, tabId: string, steps: PlanStepInfo[]): void => cb(tabId, Array.isArray(steps) ? steps : [])
+    ipcRenderer.on('chat:steps', h)
+    return () => ipcRenderer.removeListener('chat:steps', h)
+  },
   onTool: (cb: (ev: ToolEventInfo) => void): (() => void) => {
-    const h = (_e: unknown, ev: ToolEventInfo): void => cb(ev)
+    const h = (
+      _e: unknown,
+      tabId: string,
+      ev: { id?: string; name?: string; state?: string; status?: string; detail?: string; argsPreview?: string; resultPreview?: string; ms?: number }
+    ): void => {
+      if (!ev || typeof ev !== 'object') return
+      const st = ev.status ?? (ev.state === 'run' ? 'start' : ev.state === 'err' ? 'error' : 'done')
+      const status = st === 'start' || st === 'error' ? st : 'done'
+      cb({
+        tabId,
+        id: ev.id ?? 't-' + Date.now(),
+        name: ev.name ?? 'tool',
+        status,
+        argsPreview: ev.argsPreview ?? (status === 'start' || ev.ms === undefined ? ev.detail : undefined),
+        resultPreview: ev.resultPreview ?? (status !== 'start' && ev.ms !== undefined ? ev.detail : undefined),
+        ms: ev.ms
+      })
+    }
     ipcRenderer.on('chat:tool', h)
     return () => ipcRenderer.removeListener('chat:tool', h)
   },

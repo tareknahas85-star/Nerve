@@ -31,13 +31,13 @@ export function cliModelName(m: string): string {
 }
 
 export function claudeCliPath(): string | null {
-  const onPath = findOnPath('claude')
-  if (onPath) return onPath
   const home = os.homedir()
   const cands = isWin
-    ? [path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'), path.join(home, '.local', 'bin', 'claude.exe')]
+    ? [path.join(home, '.local', 'bin', 'claude.exe'), path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')]
     : [path.join(home, '.local', 'bin', 'claude'), '/usr/local/bin/claude', '/usr/bin/claude']
-  return cands.find((p) => p && fs.existsSync(p)) ?? null
+  const native = cands.find((p) => p && fs.existsSync(p))
+  if (native) return native
+  return findOnPath('claude')
 }
 
 // Child environment without API keys, so the tool uses the signed-in account instead of billing a key.
