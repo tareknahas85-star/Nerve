@@ -18,6 +18,12 @@ process.on('uncaughtException', (e: NodeJS.ErrnoException) => {
   throw e
 })
 
+if (process.env.NERVE_CDP_PORT && /^\d{4,5}$/.test(process.env.NERVE_CDP_PORT)) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.NERVE_CDP_PORT)
+  app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1')
+  app.commandLine.appendSwitch('remote-allow-origins', '*')
+}
+
 setupUserData()
 
 let mainWin: BrowserWindow | null = null

@@ -96,9 +96,8 @@ const CHAT_MODES: { id: 'chat' | 'project' | 'council'; label: string; hint: str
 ]
 const activeChatMode = (mode: ChatMode): string => (mode.kind === 'free' ? 'chat' : mode.kind === 'auto' ? 'project' : mode.kind === 'council' ? 'council' : '')
 
-// خيارات المنفّذ/المراجع: كل خيار مكتوب جنبه «مفتاح» (API) أو «حساب مسجل» (تسجيل دخول). Gemini (Antigravity) بيشتغل بمفتاح دايماً.
 const roleOptions = (list: { value: string; label: string; tier?: string }[]): ReactElement => {
-  const isAcct = (p: { label: string; tier?: string }): boolean => p.tier === 'SUBSCRIPTION' && !/gemini|غووغل/i.test(p.label)
+  const isAcct = (p: { label: string; tier?: string }): boolean => p.tier === 'SUBSCRIPTION'
   const acct = list.filter(isAcct)
   const keyed = list.filter((p) => !isAcct(p))
   return (
