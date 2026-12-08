@@ -1,15 +1,19 @@
 import { AsyncLocalStorage } from 'async_hooks'
 import { EventEmitter } from 'events'
+import type { PlanStep, StepStatus } from './activity-label'
+
+export type { PlanStep, StepStatus }
 
 type Sink = (text: string) => void
 type StreamSink = (kind: 'chunk' | 'reset', text?: string) => void
 export type ToolEvent = { id: string; name: string; state: 'run' | 'ok' | 'err'; detail?: string; ms?: number }
 type ToolSink = (ev: ToolEvent) => void
+type StepsSink = (steps: PlanStep[]) => void
 
 // How the user wants this run to pick models: free chain only, free+paid chain, or one explicit model.
 export type RunMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
 
-type Ctx = { injectedLog?: string[]; tabId?: string; progress: Sink; stream: StreamSink; tool?: ToolSink; ctl: AbortController; mode: RunMode; muted?: boolean; unattended?: boolean; master?: boolean; stages?: { label: string; ms: number }[] }
+type Ctx = { injectedLog?: string[]; tabId?: string; progress: Sink; stream: StreamSink; tool?: ToolSink; stepsSink?: StepsSink; steps?: PlanStep[]; stepsSource?: 'seed' | 'live'; ctl: AbortController; mode: RunMode; muted?: boolean; unattended?: boolean; master?: boolean; stages?: { label: string; ms: number }[] }
 
 // Every chat request runs inside its own async context, so several tabs can work in parallel
 // without sharing progress/stream sinks, cancel signals or the model mode.
@@ -46,7 +50,7 @@ const info = new Map<string, RunInfo>()
 export const runHub = new EventEmitter()
 export const listRuns = (): RunInfo[] => [...info.values()]
 
-export function runInContext<T>(tabId: string, mode: RunMode, progress: Sink, stream: StreamSink, fn: (signal: AbortSignal) => Promise<T>, tool?: ToolSink): Promise<T> {
+export function runInContext<T>(tabId: string, mode: RunMode, progress: Sink, stream: StreamSink, fn: (signal: AbortSignal) => Promise<T>, tool?: ToolSink, stepsSink?: StepsSink): Promise<T> {
   runs.get(tabId)?.abort()
   const ctl = new AbortController()
   runs.set(tabId, ctl)
@@ -58,7 +62,7 @@ export function runInContext<T>(tabId: string, mode: RunMode, progress: Sink, st
     runHub.emit('change')
     progress(t)
   }
-  return als.run({ tabId, progress: tracked, stream, tool, ctl, mode, unattended: tabId.startsWith('sched-') }, () => fn(ctl.signal)).finally(() => {
+  return als.run({ tabId, progress: tracked, stream, tool, stepsSink, ctl, mode, unattended: tabId.startsWith('sched-') }, () => fn(ctl.signal)).finally(() => {
     if (runs.get(tabId) === ctl) {
       const left = injections.get(tabId)
       if (left?.length) leftovers.set(tabId, [...(leftovers.get(tabId) ?? []), ...left])
@@ -85,6 +89,66 @@ export const emitTool = (ev: ToolEvent): void => {
   } catch {
     /* renderer gone */
   }
+}
+export const emitSteps = (steps: PlanStep[], source: 'seed' | 'live' = 'live'): void => {
+  try {
+    const c = als.getStore()
+    if (!c) return
+    const copy = steps.map((s) => ({ title: s.title, status: s.status }))
+    c.steps = copy
+    c.stepsSource = source
+    c.stepsSink?.(copy)
+  } catch {
+    /* renderer gone */
+  }
+}
+export const getSteps = (): PlanStep[] => als.getStore()?.steps ?? []
+
+export const advanceStepsToStage = (stage: 'review' | 'repair' | 'done'): void => {
+  const c = als.getStore()
+  if (!c?.steps?.length) return
+  if (stage === 'done') {
+    const next: PlanStep[] = c.steps.map((s) => ({
+      title: s.title,
+      status: s.status === 'pending' || s.status === 'in_progress' ? 'done' : s.status
+    }))
+    emitSteps(next, c.stepsSource ?? 'live')
+    return
+  }
+  if (stage === 'review') {
+    let foundReview = false
+    const next: PlanStep[] = c.steps.map((s) => {
+      if (/مراجعة/.test(s.title)) {
+        foundReview = true
+        return { title: s.title, status: 'in_progress' }
+      }
+      return { title: s.title, status: s.status === 'skipped' || s.status === 'failed' ? s.status : 'done' }
+    })
+    if (!foundReview) next.push({ title: 'مراجعة مستقلة وفحص النتيجة', status: 'in_progress' })
+    emitSteps(next, c.stepsSource ?? 'live')
+    return
+  }
+  const hasRepair = c.steps.some((s) => /إصلاح/.test(s.title))
+  const next: PlanStep[] = c.steps.map((s) => ({
+    title: s.title,
+    status: /إصلاح/.test(s.title) ? 'in_progress' : s.status === 'in_progress' ? 'done' : s.status
+  }))
+  if (!hasRepair) next.push({ title: 'إصلاح الملاحظات وإعادة الفحص', status: 'in_progress' })
+  emitSteps(next, c.stepsSource ?? 'live')
+}
+
+export const tickSeededStep = (toolCount: number): void => {
+  const c = als.getStore()
+  if (!c || c.stepsSource !== 'seed' || !c.steps || c.steps.length < 3) return
+  const targetIdx = toolCount >= 8 ? 2 : toolCount >= 3 ? 1 : 0
+  if (targetIdx === 0 || /مراجعة/.test(c.steps[targetIdx]?.title ?? '')) return
+  const curIdx = c.steps.findIndex((s) => s.status === 'in_progress')
+  if (curIdx >= targetIdx) return
+  const next: PlanStep[] = c.steps.map((s, i) => ({
+    title: s.title,
+    status: i < targetIdx ? 'done' : i === targetIdx ? 'in_progress' : s.status
+  }))
+  emitSteps(next, 'seed')
 }
 // While muted (council critique/revision steps) model output is not streamed into the chat bubble.
 export const setStreamMuted = (on: boolean): void => {

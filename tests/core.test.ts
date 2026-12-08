@@ -1819,3 +1819,46 @@ test('Nerve v1.2.0: ollama is free, quota error detector works, and cost order i
     'google/gemini-2.5-pro'
   ])
 })
+
+test('Nerve v1.2.2: activity labels, STATE.md checklist parsing, Windows cmd quoting, and skill filtering', async () => {
+  const { formatActivityLabel, parseStateMdSteps, seedPlanSteps } = await import('../src/core/activity-label')
+  const { quoteWinCmdArg } = await import('../src/core/cli-agent')
+  const { relevantSkillsForPrompt } = await import('../src/core/master')
+
+  assert.equal(
+    formatActivityLabel('⟦cli:gemini|منفّذ⟧ edit_file: C:\\Users\\tarek\\My Drive\\Claude\\Projects\\NerveRadar\\MainWindow.xaml'),
+    'يعدّل MainWindow.xaml'
+  )
+  assert.equal(
+    formatActivityLabel('run_command: try { $OutputEncoding = [System.Text.UTF8Encoding]::new($false); } catch {}; dotnet test --nologo'),
+    'يشغّل: dotnet test --nologo'
+  )
+  assert.equal(formatActivityLabel('update_steps: {"steps":[]}'), '')
+
+  const steps = parseStateMdSteps(`
+1. [x] تحليل التصميم
+2. [x] تحديث \`App.xaml\`
+3. [ ] إصلاح القوالب وتشغيل \`MainWindow.xaml\`
+4. [ ] اختبار البناء النهائي
+`)
+  assert.equal(steps.length, 4)
+  assert.equal(steps[0].status, 'done')
+  assert.equal(steps[1].title, 'تحديث App.xaml')
+  assert.equal(steps[2].status, 'in_progress')
+  assert.equal(steps[3].status, 'pending')
+
+  const seeded = seedPlanSteps(['بناء الواجهة', 'تشغيل الاختبارات'], true)
+  assert.equal(seeded[0].status, 'in_progress')
+  assert.equal(seeded[seeded.length - 1].title, 'مراجعة مستقلة وفحص النتيجة')
+
+  const quoted = quoteWinCmdArg('C:\\Users\\tarek\\My Drive\\Claude\\Projects\\NerveRadar')
+  assert.equal(quoted, '"C:\\Users\\tarek\\My Drive\\Claude\\Projects\\NerveRadar"')
+
+  const manySkills = Array.from({ length: 40 }, (_, i) => ({
+    name: i === 17 ? 'wpf-desktop-ui' : 'skill-' + i,
+    description: i === 17 ? 'Build Windows WPF XAML desktop applications' : 'Unrelated domain helper #' + i
+  }))
+  const filtered = relevantSkillsForPrompt(manySkills, 'ابنيلي واجهة WPF desktop XAML على ويندوز', 12)
+  assert.ok(filtered.length <= 12)
+  assert.equal(filtered[0].name, 'wpf-desktop-ui')
+})

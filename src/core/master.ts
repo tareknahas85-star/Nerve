@@ -5,6 +5,7 @@ import { listCustomModels, getCustomModel, clientForCustomModel, CUSTOM_PREFIX }
 import { getPrefs } from './prefs'
 import { getApiKey } from '../store/secure-store'
 import { apinexClient, apinexModelId, hasApinexKey, isApinexModel } from './apinex'
+import { hasNvidiaKey, nvidiaClient, nvidiaFreeIds, nvidiaModelId } from './nvidia'
 import { skillCatalog } from '../skills/loader'
 import { emitProgress, currentSignal } from './progress'
 import { cliModelName, isCliModel, claudeCliPath, hasClaudeSubscription } from './cli-models'
@@ -301,9 +302,30 @@ async function askCloud(client: OpenAI, modelId: string, system: string, userInp
         { role: 'user', content: userInput }
       ]
     },
-    { signal: currentSignal(), timeout: 12000, maxRetries: 0 }
+    { signal: currentSignal(), timeout: 9000, maxRetries: 0 }
   )
   return parseAnalysis(completion.choices[0]?.message?.content ?? '', names)
+}
+
+/** Filters huge external skill catalogs down to skills matching the request so orchestrator prompts stay tiny & fast. */
+export function relevantSkillsForPrompt(
+  catalog: { name: string; description: string }[],
+  userInput: string,
+  limit = 12
+): { name: string; description: string }[] {
+  if (catalog.length <= limit) return catalog
+  const tokens = [...new Set((userInput.toLowerCase().match(/[\p{L}\p{N}_-]{3,}/gu) ?? []))]
+  if (!tokens.length) return []
+  return catalog
+    .map((c) => {
+      const hay = (c.name + ' ' + c.description).toLowerCase()
+      const score = tokens.reduce((acc, t) => acc + (hay.includes(t) ? (c.name.toLowerCase().includes(t) ? 3 : 1) : 0), 0)
+      return { item: { name: c.name, description: c.description.replace(/\s+/g, ' ').slice(0, 100) }, score }
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((x) => x.item)
 }
 
 export async function analyzeRequest(userInput: string, localOnly = false, orchestratorMode: OrchestratorMode = 'auto'): Promise<Analysis> {
@@ -346,13 +368,14 @@ async function analyzeRequestRaw(userInput: string, localOnly = false, orchestra
     catalog = []
   }
   const names = catalog.map((c) => c.name)
+  const pickedSkills = relevantSkillsForPrompt(catalog, userInput)
   emitProgress('🎯 المنسّق (Orchestrator) يحلّل ويخطّط…')
   const deepHint = orchestratorMode === 'deep' ? '\nAlways include a concrete 3-5 step "plan" array and "verify" string in your JSON.' : ''
-  const system = (catalog.length
+  const system = (pickedSkills.length
     ? SYSTEM_PROMPT +
       ' Add an optional field "skill": the EXACT name of ONE skill from AVAILABLE_SKILLS only if it clearly fits the request, otherwise omit it or use null. ' +
       'AVAILABLE_SKILLS:\n' +
-      catalog.map((c) => `- ${c.name}: ${c.description}`).join('\n')
+      pickedSkills.map((c) => `- ${c.name}: ${c.description}`).join('\n')
     : SYSTEM_PROMPT) + deepHint
 
   if (localOnly) {
@@ -450,6 +473,23 @@ async function analyzeRequestRaw(userInput: string, localOnly = false, orchestra
     }
   }
 
+  // 4b) Fast NVIDIA NIM free fallback before spawning slower CLI subprocesses.
+  if (hasNvidiaKey()) {
+    const nvId = nvidiaFreeIds()[0]
+    if (nvId && !coolingDown(nvId)) {
+      try {
+        emitProgress('الماستر (NVIDIA): ' + nvId.replace(/^nvidia:/, ''))
+        const a = await askCloud(nvidiaClient(), nvidiaModelId(nvId), system, userInput, names)
+        if (a) {
+          noteModelOk(nvId)
+          return { ...a, source: 'nvidia', masterModel: nvId, ...(masterError ? { masterError } : {}) }
+        }
+      } catch (error) {
+        noteFailure(nvId, error)
+      }
+    }
+  }
+
   // 5) Automatic subscription CLI fallback (Google weekly -> Claude Haiku -> ChatGPT) BEFORE touching any paid direct API key.
   if (subscriptionEnginesEnabled()) {
     const cliTries = [
@@ -462,7 +502,7 @@ async function analyzeRequestRaw(userInput: string, localOnly = false, orchestra
       if (coolingDown(cliId)) continue
       try {
         emitProgress('المنسّق التلقائي (' + cliModelName(cliId) + ')…')
-        const a = await askViaCli(cliId, system, userInput, names, 35000)
+        const a = await askViaCli(cliId, system, userInput, names, 20000)
         if (a) {
           noteModelOk(cliId)
           return { ...a, source: 'cli-auto', masterModel: cliModelName(cliId), ...(masterError ? { masterError } : {}) }

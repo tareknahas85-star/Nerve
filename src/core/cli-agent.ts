@@ -11,7 +11,8 @@ import { recordClaudeRun } from './claude-usage'
 import { quarantineEmptyFragments } from './run-report'
 import { recordEngineRun } from './usage-log'
 import { subscriptionEnginesEnabled } from './feature-flags'
-import { currentMode } from './progress'
+import { currentMode, emitSteps, emitTool, tickSeededStep, type StepStatus } from './progress'
+import { cleanShellCommand, parseStateMdSteps } from './activity-label'
 
 // Agent engines: the official command-line tools (Claude Code / Codex) run the WHOLE job themselves
 // with their own tools, signed in with the user's account. The app only streams progress and returns the final answer.
@@ -61,16 +62,51 @@ export const AUTONOMY_RULES = `
 - إذا الشغل طويل أو متعدد الخطوات: حافظ على ملف STATE.md بمجلد المشروع (شو انعمل، شو باقي، آخر أمر تحقق ونتيجته) وحدّثو بعد كل مرحلة. إذا انقطعت وجا محرّك تاني بيكمّل منو بدون ما يبدأ من الصفر.
 - إذا انطلبت منك تكمّل شغل محرّك سابق: اقرأ STATE.md وافحص حالة الملفات الفعلية أول شي، ولا تعيد كتابة أو تقلّص أي وثيقة موجودة (SPEC/DESIGN/PLAN... إلخ). عدّل أو زيد عليها بس.
 - التقرير النهائي لازم يعتمد على نتائج فعلية (أكواد خروج، مخرجات اختبارات)، مو على الذاكرة. اذكر شو فشل أو ما اتحقق منو.
+- عند فحص وتشغيل تطبيق سطح مكتب بواجهة رسومية (.exe)، شغّله بشكل غير حاجز (مثل Start-Process -PassThru) وانتظر بضع ثوانٍ للتحقق من استقراره (Responding / HasExited) وسجل النظام بدل انتظار إغلاق النافذة يدوياً.
+- إذا توفرت أداة update_steps استعملها لتحديث خطوات العمل أولاً بأول (أو حدّث مربعات [x] و [ ] في STATE.md).
 - جاوب بلهجة شامية بسيطة وبنص عادي بدون نجوم ولا رموز تنسيق ولا حروف صينية أو روسية. المصطلحات التقنية بالإنجليزي.
 `
 
 type Opts = { signal?: AbortSignal; model?: string; system?: string; effort?: string; onProgress?: (t: string) => void; timeoutMs?: number; cwd?: string; forceApiKey?: boolean }
 export type AgentResult = { text: string; model?: string; tools: string[]; usedPaidKey?: boolean }
 
+export function quoteWinCmdArg(a: string): string {
+  if (!a.length) return '""'
+  if (!/[\s"&|<>^()%!]/.test(a)) return a
+  return '"' + a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1').replace(/%/g, '%%') + '"'
+}
+
+function resolveWinSpawn(exe: string, args: string[]): { cmd: string; args: string[]; verbatim?: boolean } {
+  if (isWin && /codex\.cmd$/i.test(exe)) {
+    const codexJs = path.join(path.dirname(exe), 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
+    const nodeExe = findOnPath('node')
+    if (fs.existsSync(codexJs) && nodeExe && /\.(exe)$/i.test(nodeExe)) {
+      return { cmd: nodeExe, args: [codexJs, ...args] }
+    }
+  }
+  if (isWin && /\.(cmd|bat)$/i.test(exe)) {
+    const line = [quoteWinCmdArg(exe), ...args.map(quoteWinCmdArg)].join(' ')
+    return { cmd: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', '"' + line + '"'], verbatim: true }
+  }
+  return { cmd: exe, args }
+}
+
+function syncStateMdSteps(cwd?: string): void {
+  if (!cwd) return
+  try {
+    const p = path.join(cwd, 'STATE.md')
+    if (!fs.existsSync(p)) return
+    const steps = parseStateMdSteps(fs.readFileSync(p, 'utf8'))
+    if (steps.length >= 2) emitSteps(steps, 'live')
+  } catch {
+    /* best-effort */
+  }
+}
+
 function runProc(exe: string, args: string[], input: string, o: Opts, env: NodeJS.ProcessEnv, onLine: (l: string) => void): Promise<{ code: number | null; err: string }> {
   return new Promise((resolve, reject) => {
-    const useShell = isWin && /\.(cmd|bat)$/i.test(exe)
-    const child = spawn(useShell ? '"' + exe + '"' : exe, args, { cwd: o.cwd || os.homedir(), env, windowsHide: true, shell: useShell })
+    const sp = resolveWinSpawn(exe, args)
+    const child = spawn(sp.cmd, sp.args, { cwd: o.cwd || os.homedir(), env, windowsHide: true, ...(sp.verbatim ? { windowsVerbatimArguments: true } : {}) })
     let buf = ''
     let err = ''
     let done = false
@@ -158,7 +194,7 @@ async function runClaudeAgentOnce(prompt: string, o: Opts): Promise<AgentResult>
   fs.writeFileSync(sysFile, (o.system || '') + '\n' + AUTONOMY_RULES, 'utf8')
   const noDelete = currentMode()?.kind === 'auto' ? ['--disallowedTools', 'Bash(rm:*)', 'Bash(rmdir:*)', 'Bash(rd:*)', 'Bash(del:*)', 'Bash(erase:*)', 'Bash(Remove-Item:*)'] : []
 const perm = [...(getFullAutonomy() ? ['--dangerously-skip-permissions'] : ['--permission-mode', 'acceptEdits', '--allowedTools', 'Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch']), ...noDelete]
-  const args = ['-p', '--model', claudeModelId(o.model), ...(o.cwd ? ['--add-dir', o.cwd] : []), ...(o.effort && o.effort !== 'auto' ? ['--effort', o.effort] : []), '--append-system-prompt-file', sysFile, ...perm, '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--disable-slash-commands']
+  const args = ['-p', '--model', claudeModelId(o.model), ...(o.cwd ? ['--add-dir', o.cwd] : []), ...(o.effort && o.effort !== 'auto' ? ['--effort', o.effort] : []), '--append-system-prompt-file', sysFile, '--setting-sources', 'project', '--strict-mcp-config', ...perm, '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--disable-slash-commands']
   let final = ''
   let isErr = false
   let model: string | undefined
@@ -176,9 +212,15 @@ const perm = [...(getFullAutonomy() ? ['--dangerously-skip-permissions'] : ['--p
         if (m?.model) model = m.model
         for (const c of m?.content ?? []) {
           if (c.type !== 'tool_use') continue
-          tools.push(c.name || '')
+          const name = c.name || 'tool'
+          tools.push(name)
           const inp = c.input ?? {}
-          o.onProgress?.((c.name || 'tool') + ': ' + short(String(inp.command ?? inp.file_path ?? inp.pattern ?? inp.url ?? '')))
+          const rawArg = String(inp.command ?? inp.file_path ?? inp.pattern ?? inp.url ?? '')
+          const detail = short(/^(?:Bash|shell)$/i.test(name) ? cleanShellCommand(rawArg) : rawArg)
+          o.onProgress?.(name + ': ' + detail)
+          emitTool({ id: 'claude-' + tools.length, name, state: 'ok', detail })
+          tickSeededStep(tools.length)
+          if (/state\.md/i.test(rawArg)) syncStateMdSteps(o.cwd)
         }
       } else if (j.type === 'result') {
         final = String(j.result ?? '')
@@ -260,7 +302,11 @@ async function runCodexAgentOnce(prompt: string, o: Opts): Promise<AgentResult> 
       const it = j.item
       if (j.type === 'item.started' && it?.type === 'command_execution') {
         tools.push('shell')
-        o.onProgress?.('shell: ' + short(it.command ?? ''))
+        const detail = cleanShellCommand(it.command ?? '')
+        o.onProgress?.('shell: ' + short(detail))
+        emitTool({ id: 'codex-' + tools.length, name: 'shell', state: 'ok', detail })
+        tickSeededStep(tools.length)
+        if (/state\.md/i.test(it.command ?? '')) syncStateMdSteps(o.cwd)
       }
       if (j.type === 'item.completed' && it?.type === 'agent_message' && it.text) lastMsg = it.text
     })
@@ -423,8 +469,8 @@ export const AGY_DEFAULT_MODEL = 'gemini-3.8-flash-high'
 export async function runGeminiAgent(prompt: string, o: Opts): Promise<AgentResult> {
   const t0 = Date.now()
   try {
-    // 5.16.1: agy idle timeout 2 min by default (was the 10-min generic one), so a stuck run fails fast and the next engine takes over.
-    return await runGeminiAgentOnce(prompt, { ...o, timeoutMs: o.timeoutMs ?? 2 * 60 * 1000 })
+    // agy idle timeout 6 min by default so deep planning or large files do not spuriously abort mid-turn.
+    return await runGeminiAgentOnce(prompt, { ...o, timeoutMs: o.timeoutMs ?? 6 * 60 * 1000 })
   } finally {
     recordEngineRun(GEMINI_CLI, (Date.now() - t0) / 60000)
   }
@@ -458,9 +504,31 @@ async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult>
         const id = String(u.step_index)
         if (seen.has(id)) return
         seen.add(id)
-        tools.push(u.tool_name || 'tool')
+        const name = u.tool_name || 'tool'
         const p = u.tool_info?.parameters ?? {}
-        o.onProgress?.((u.tool_name || 'tool') + ': ' + short(String(p.CommandLine ?? p.TargetFile ?? p.AbsolutePath ?? p.Url ?? p.Query ?? '')))
+        if (name === 'update_steps' && Array.isArray(p.steps)) {
+          const validStatuses = new Set<StepStatus>(['pending', 'in_progress', 'done', 'skipped', 'failed'])
+          const mapped = (p.steps as { title?: unknown; status?: unknown }[])
+            .filter((s) => s && typeof s.title === 'string' && s.title.trim())
+            .map((s) => ({
+              title: String(s.title).trim().slice(0, 110),
+              status: validStatuses.has(s.status as StepStatus) ? (s.status as StepStatus) : 'pending'
+            }))
+          if (mapped.length) emitSteps(mapped, 'live')
+          return
+        }
+        if (name === 'update_focus' && typeof p.focus === 'string' && p.focus.trim()) {
+          o.onProgress?.('update_focus: ' + short(p.focus, 80))
+          return
+        }
+        tools.push(name)
+        const rawArg = String(p.Path ?? p.TargetFile ?? p.AbsolutePath ?? p.CommandLine ?? p.Url ?? p.Query ?? '')
+        const cleanArg = p.CommandLine ? cleanShellCommand(String(p.CommandLine)) : rawArg
+        const detail = short(cleanArg)
+        o.onProgress?.(name + ': ' + detail)
+        emitTool({ id: 'agy-' + id, name, state: 'ok', detail })
+        tickSeededStep(tools.length)
+        if (/state\.md$/i.test(rawArg)) syncStateMdSteps(o.cwd)
       } else if (j.event === 'result' && j.result) {
         if (j.result.status === 'SUCCESS') text = j.result.response ?? ''
         else errMsg = j.result.error ?? 'status ' + j.result.status
@@ -483,7 +551,14 @@ export async function runGeminiCliEx(prompt: string, signal?: AbortSignal, model
   const t0 = Date.now()
   const fullPrompt = ((system ? 'INSTRUCTIONS:\n' + system + '\n\n' : '') + prompt).slice(-24000)
   const sec = Math.max(25, Math.min(180, Math.round(timeoutMs / 1000)))
-  const args = ['--sandbox', '--disable-slash-commands', '--output-format', 'json', '--print-timeout', sec + 's', ...(model ? ['--model', model] : []), '-p', fullPrompt]
+  let promptFile = ''
+  let promptArg = fullPrompt
+  if (fullPrompt.length > 3500) {
+    promptFile = path.join(os.tmpdir(), 'trl-agy-chat-' + process.pid + '-' + Date.now() + '.txt')
+    fs.writeFileSync(promptFile, fullPrompt, 'utf8')
+    promptArg = 'Read the full prompt from ' + promptFile.replace(/\\/g, '/') + ' and answer directly following its instructions.'
+  }
+  const args = ['--sandbox', '--disable-slash-commands', '--output-format', 'json', '--print-timeout', sec + 's', ...(model ? ['--model', model] : []), ...(promptFile ? ['-p=' + promptArg] : ['-p', promptArg])]
   let text = ''
   let errMsg = ''
   try {
@@ -502,6 +577,7 @@ export async function runGeminiCliEx(prompt: string, signal?: AbortSignal, model
     if (text.trim()) return { text: text.trim(), model: model || 'gemini-antigravity', usedPaidKey: !g.useSubscription }
     throw new Error('gemini: ' + short(errMsg || r.err || 'ما رجع جواب (' + r.code + ')', 160))
   } finally {
+    if (promptFile) fs.rm(promptFile, { force: true }, () => undefined)
     recordEngineRun(GEMINI_CLI, (Date.now() - t0) / 60000)
   }
 }

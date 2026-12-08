@@ -9,6 +9,7 @@ export type NetDiagnosisInfo = { verdict: 'ok' | 'slow' | 'provider-down' | 'int
 export type CheckResultInfo = { kind: string; items: CheckItemInfo[]; ok: number; fail: number; skipped: number; cancelled: boolean }
 export type PrefsInfo = { locationEnabled: boolean; learningEnabled: boolean; learningPaused: boolean; onboardingDone: boolean; interests: string[]; catalogEnabled: string[]; askBeforeNewTools: boolean; approvedTools: string[]; securityToolsEnabled: boolean; autoMemoryEnabled: boolean; subscriptionEngines: boolean }
 export type ToolEventInfo = { tabId: string; id: string; name: string; status: 'start' | 'done' | 'error'; argsPreview?: string; resultPreview?: string; ms?: number }
+export type PlanStepInfo = { title: string; status: 'pending' | 'in_progress' | 'done' | 'skipped' | 'failed' }
 export type LearnRing = { id: string; label: string; pct: number; detail: string; editable?: { kind: 'lang' | 'length' | 'tone'; options: { value: string; label: string }[]; current: string } }
 export type LearnViewInfo = {
   enabled: boolean
@@ -194,6 +195,7 @@ declare global {
       onStream: (cb: (tabId: string, kind: 'chunk' | 'reset', text?: string) => void) => () => void
       status: () => Promise<{ key: boolean; ollama: boolean; localMaster: boolean; mcpOn: number; mcpTotal: number; free: { count: number; limit: number; limited: boolean } }>
       onProgress: (cb: (tabId: string, text: string) => void) => () => void
+      onSteps: (cb: (tabId: string, steps: PlanStepInfo[]) => void) => () => void
       onTool: (cb: (ev: ToolEventInfo) => void) => () => void
       getKey: (key: string) => Promise<string>
       setKey: (key: string, value: string) => Promise<boolean>

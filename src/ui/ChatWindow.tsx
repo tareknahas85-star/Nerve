@@ -5,6 +5,8 @@ import { startLiveAudio } from './live-audio'
 import { startWake } from './wake-audio'
 import { ArrowUp, AudioLines, Bot, Check, Copy, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, SlidersHorizontal, Sparkles, Square, Video as VideoIcon, X } from 'lucide-react'
 import { LiveToolFeed, mergeToolEvent, type LiveToolItem } from './chat/LiveToolFeed'
+import { LiveStepCard } from './chat/LiveStepCard'
+import { formatActivityLabel } from '../core/activity-label'
 import { MediaPanel } from './MediaPanel'
 import { MediaCard } from './MediaCard'
 import { encodeMediaMsg, parseMediaMsg, type MediaRef } from '../core/media-msg'
@@ -14,7 +16,7 @@ import eagle from '../renderer/src/assets/syria-eagle.svg'
 import { CostDashboard } from './CostDashboard'
 import { Chip } from './components/ui'
 import { FileChips } from './FileChips'
-import type { AttachmentInfo, ChatMode, ProjectInfo, StoredMessage } from '../preload/index.d'
+import type { AttachmentInfo, ChatMode, PlanStepInfo, ProjectInfo, StoredMessage } from '../preload/index.d'
 import { brandOf, type Brand } from '../core/brands'
 
 type ChatMessage = StoredMessage
@@ -1042,6 +1044,8 @@ export function ChatWindow({
     () =>
       window.api.onProgress((id, t) => {
         if (id !== tabId) return
+        const lbl = formatActivityLabel(t)
+        if (lbl) setActivityLabel(lbl)
         const m = AGENT_TAG.exec(t)
         if (!m) return setProgress(t)
         const [, engine, role, text] = m
@@ -1058,12 +1062,27 @@ export function ChatWindow({
       }),
     [tabId]
   )
+  const [liveSteps, setLiveSteps] = useState<PlanStepInfo[]>([])
+  const [activityLabel, setActivityLabel] = useState('')
+  const [liveDetailsOpen, setLiveDetailsOpen] = useState(false)
+  useEffect(
+    () =>
+      window.api.onSteps((id, steps) => {
+        if (id !== tabId) return
+        setLiveSteps(steps)
+      }),
+    [tabId]
+  )
   const [liveTools, setLiveTools] = useState<LiveToolItem[]>([])
   useEffect(
     () =>
       window.api.onTool((ev) => {
         if (ev.tabId !== tabId) return
         setLiveTools((prev) => mergeToolEvent(prev, ev))
+        if (ev.status === 'start' || ev.argsPreview) {
+          const lbl = formatActivityLabel(ev.name + ': ' + (ev.argsPreview ?? ''))
+          if (lbl) setActivityLabel(lbl)
+        }
       }),
     [tabId]
   )
@@ -1123,7 +1142,7 @@ export function ChatWindow({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, loading])
+  }, [messages, loading, liveSteps.length])
 
   const persist = async (msgs: ChatMessage[]): Promise<void> => {
     try {
@@ -1165,6 +1184,9 @@ export function ChatWindow({
 
   const runRequest = async (retry: boolean, base: ChatMessage[], retryMode?: ChatMode, allowWeaker?: boolean): Promise<void> => {
     setProgress('')
+    setActivityLabel('')
+    setLiveSteps([])
+    setLiveDetailsOpen(false)
     setAgents([])
     setLiveTools([])
     setFreeWait(null)
@@ -1517,22 +1539,28 @@ export function ChatWindow({
           )}
 
           {loading && !streamText && (
-            <div className="flex items-center gap-3">
+            <div className="flex items-start gap-3">
               <Avatar />
-              <div className="flex items-center gap-2 text-sm text-muted">
-                <span>{progress || 'عم يشتغل…'}</span>
-                <span className="flex gap-1">
-                  {[0, 1, 2].map((i) => (
-                    <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" style={{ animationDelay: `${i * 150}ms` }} />
-                  ))}
-                </span>
+              <div className="min-w-0 flex-1">
+                <LiveStepCard
+                  steps={liveSteps}
+                  activity={activityLabel || formatActivityLabel(progress) || progress}
+                  elapsedSec={elapsed}
+                  detailsOpen={liveDetailsOpen}
+                  onToggleDetails={() => setLiveDetailsOpen((v) => !v)}
+                  hasDetails={liveTools.length > 0 || agents.length > 0}
+                />
+                {liveDetailsOpen && (
+                  <div className="mt-2 space-y-2">
+                    {liveTools.length > 0 && <LiveToolFeed tools={liveTools} />}
+                    {agents.length > 0 && (
+                      <div className="flex justify-center">
+                        <AgentPanel agents={agents} />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
-          )}
-          {loading && liveTools.length > 0 && <LiveToolFeed tools={liveTools} />}
-          {loading && agents.length > 0 && (
-            <div className="flex justify-center">
-              <AgentPanel agents={agents} />
             </div>
           )}
           <div ref={bottomRef} />
