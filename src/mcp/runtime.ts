@@ -426,7 +426,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
     all.filter((x) => x.sc > 0 && !disabled.includes(x.t.fullName) && !HARD_BLOCK.test(x.t.name) && RISKY.test(x.t.name) && !writeOn.has(x.t.server)).map((x) => x.t.server)
   )
   const notes: string[] = [...locNote]
-  for (const n of neededConnectors(userInput, acc.connected, !!acc.googleEmail)) notes.push('the request needs the ' + n.title + ' connector, which is not connected; tell the user to connect it in Settings > Connectors (it needs his own sign-in, you cannot do it for him)')
+  for (const n of neededConnectors(userInput, acc.connected, !!acc.googleEmail)) notes.push('the request needs the ' + n.title + ' connector, which is not connected; tell the user to connect it in Plugins (الإضافات) (it needs his own sign-in, you cannot do it for him)')
   if (!projectPath) notes.push('no project is open, so the file tools readFile/listFiles are not available')
   if (!hasEnabledMcp) notes.push('no MCP server is enabled')
   if (lockedServers.size) notes.push(`tools that write, create, send or run exist for [${[...lockedServers].join(', ')}] but are locked until the user enables write access for that server (Accounts page)`)
@@ -483,7 +483,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
         defs.push({ type: 'function', function: { name: t.fullName, description: `[${t.server}] ${t.description}`.slice(0, 500), parameters: t.schema } })
       }
       const lines = ok.map((x) => `- ${x.t.fullName}: ${x.t.description.slice(0, 120)}`)
-      if (locked.length) lines.push(`(locked until the user enables write access for: ${locked.join(', ')} — tell him to switch it on in Settings > Connectors)`)
+      if (locked.length) lines.push(`(locked until the user enables write access for: ${locked.join(', ')} — tell him to switch it on in Plugins (الإضافات))`)
       return (ok.length ? 'These tools are now callable:\n' : 'Nothing callable.\n') + lines.join('\n')
     })
   }

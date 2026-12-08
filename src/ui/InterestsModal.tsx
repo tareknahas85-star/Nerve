@@ -9,7 +9,6 @@ export const INTEREST_CATS: Record<string, string[]> = {
   media: ['media'],
   research: ['research'],
   daily: ['local'],
-  agents: ['office', 'dev'],
   mail: ['office']
 }
 
@@ -20,7 +19,6 @@ const OPTIONS: { id: string; label: string; hint: string }[] = [
   { id: 'media', label: 'تصميم ووسائط', hint: 'Canva، Miro، تفريغ صوت' },
   { id: 'research', label: 'بحث ومعلومات', hint: 'بحث بالنت، أتمتة متصفح' },
   { id: 'daily', label: 'حياة يومية', hint: 'أماكن قريبة، طقس، ملفات الجهاز' },
-  { id: 'agents', label: 'وكلاء وأتمتة', hint: 'جدولة مهام، إيميل، وكلاء سحابيين' },
   { id: 'mail', label: 'إيميل وتواصل', hint: 'Gmail، Outlook، Slack' }
 ]
 

@@ -1,5 +1,5 @@
 // When a request clearly needs an outside service that is not connected yet, the model is told so (and the user gets the answer
-// "connect X in Settings > Connectors") instead of pretending or guessing. Connecting needs the user's own sign-in, so it never happens by itself.
+// "connect X in Plugins (الإضافات)") instead of pretending or guessing. Connecting needs the user's own sign-in, so it never happens by itself.
 const HINTS: { id: string; title: string; re: RegExp }[] = [
   { id: 'google', title: 'Google (Gmail / Calendar / Drive ...)', re: /gmail|جيميل|ايميلاتي|إيميلاتي|بريدي|google (calendar|drive|docs|sheets)|تقويم(ي)? (غوغل|جوجل)|درايف|my emails|my calendar/i },
   { id: 'github', title: 'GitHub', re: /github|pull request|\bPRs?\b|issues? #?\d+|مستودع|ريبو/i },

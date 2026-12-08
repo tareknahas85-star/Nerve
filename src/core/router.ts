@@ -12,6 +12,7 @@ import { apinexFreeIds, hasApinexKey } from './apinex'
 import { nvidiaFreeIds, hasNvidiaKey } from './nvidia'
 import { freeFirst } from './free-provider'
 import type { Prefer } from './custom-order'
+import { availableSubscriptionCliModels } from './cli-agent'
 
 // Built-in tiers plus the user's enabled custom models (custom ones are tried first inside their tier).
 const tier = (t: 'TIER_1_FREE' | 'TIER_2_CHEAP' | 'TIER_3_EXPENSIVE', prefer: Prefer = 'light'): string[] => {
@@ -35,24 +36,27 @@ const paidTiers = (): string[] => [...tier('TIER_3_EXPENSIVE', 'strong'), ...tie
 export function getTierForAnalysis(analysis: Analysis): string[] {
   // A chat run carries its own mode (free / auto / model); outside a run the global free-only guard applies.
   const mode = currentMode()
+  const subs = availableSubscriptionCliModels()
   // وضع "المجلس" بدون كاتب/ناقد محدد: مدفوع فقط (المجاني ما يدخل). حارس الصرف العام له الأولوية.
   if (mode?.kind === 'council' && !mode.author && !mode.critic && !freeOnly()) return paidTiers()
-  // المحادثة العادية: المجاني أولاً، وإذا فشل كله بينتقل للمدفوع تلقائياً (بيتجاوز حارس freeOnly، بقرار المستخدم).
-  if (mode?.kind === 'free') return [...tier('TIER_1_FREE'), ...tier('TIER_2_CHEAP'), ...tier('TIER_3_EXPENSIVE')]
-  // المجلس بدون كاتب/ناقد: المجاني ما يدخل إذا الحارس مفعّل.
+  // المحادثة العادية: المجاني أولاً، ثم حسابات الاشتراك ($0)، وإذا فشل كله بينتقل للمدفوع (بعد موافقة الصرف).
+  if (mode?.kind === 'free') return [...tier('TIER_1_FREE'), ...subs, ...tier('TIER_2_CHEAP'), ...tier('TIER_3_EXPENSIVE')]
+  // المجلس بدون كاتب/ناقد: المجاني + الاشتراكات فقط إذا الحارس مفعّل.
   const lockedFree = mode ? mode.kind === 'council' && freeOnly() : freeOnly()
-  if (lockedFree) return tier('TIER_1_FREE')
+  if (lockedFree) return [...tier('TIER_1_FREE'), ...subs]
   switch (analysis.complexity) {
     case 'simple':
-      return [...tier('TIER_1_FREE'), ...tier('TIER_2_CHEAP')]
+      return [...tier('TIER_1_FREE'), ...subs, ...tier('TIER_2_CHEAP')]
     case 'medium':
       return [
         ...tier('TIER_1_FREE'),
+        ...subs,
         ...tier('TIER_2_CHEAP'),
         ...tier('TIER_3_EXPENSIVE')
       ]
     case 'complex':
       return [
+        ...subs,
         ...tier('TIER_3_EXPENSIVE', 'strong'),
         ...tier('TIER_2_CHEAP', 'strong'),
         ...tier('TIER_1_FREE')

@@ -315,6 +315,10 @@ const api = {
     remove: (id: string) => ipcRenderer.invoke('projects:remove', id),
     setActive: (id: string | null) => ipcRenderer.invoke('projects:setActive', id)
   },
+  costPolicy: {
+    get: (projectId?: string | null): Promise<'free-only' | 'ask'> => ipcRenderer.invoke('costPolicy:get', projectId),
+    set: (policy: 'free-only' | 'ask', projectId?: string | null): Promise<'free-only' | 'ask'> => ipcRenderer.invoke('costPolicy:set', policy, projectId)
+  },
   // F28: side browser panel. Its page has no preload, so only this main window can call these.
   side: {
     open: (url: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> => ipcRenderer.invoke('side:open', url),
@@ -456,23 +460,6 @@ const api = {
       ipcRenderer.on('todo:changed', h)
       return () => ipcRenderer.removeListener('todo:changed', h)
     }
-  },
-  agentMem: {
-    get: () => ipcRenderer.invoke('agentmem:get'),
-    set: (list: string[]) => ipcRenderer.invoke('agentmem:set', list)
-  },
-  agents: {
-    list: () => ipcRenderer.invoke('agents:list'),
-    save: (p: { id?: string; name: string; prompt: string; runOn: string; memory?: string; model?: string; tool?: string; schedule?: unknown; sources?: unknown }) => ipcRenderer.invoke('agents:save', p),
-    remove: (id: string) => ipcRenderer.invoke('agents:remove', id),
-    run: (id: string, task: string) => ipcRenderer.invoke('agents:run', id, task)
-  },
-  gate: {
-    get: () => ipcRenderer.invoke('gate:get'),
-    set: (p: { enabled?: boolean; url?: string; key?: string }) => ipcRenderer.invoke('gate:set', p),
-    test: () => ipcRenderer.invoke('gate:test'),
-    feed: () => ipcRenderer.invoke('gate:feed'),
-    linkMail: (src: string) => ipcRenderer.invoke('gate:linkMail', src)
   },
   conversations: {
     search: (q: string): Promise<{ id: string; snippet: string }[]> => ipcRenderer.invoke('conv:search', q),

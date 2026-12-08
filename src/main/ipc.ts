@@ -11,11 +11,10 @@ import { freeResumeInfo } from '../core/model-health'
 import { executeWithSkill } from '../skills/executor'
 import { runCouncil, resetCouncilTrace, getLastCouncilTrace, type CouncilInfo } from '../core/council'
 import { CLAUDE_CLI, CLAUDE_CLI_MODELS, claudeCliPath, cliModelName, isCliModel } from '../core/cli-models'
-import { CODEX_CLI, CODEX_MODEL_PREFIX, GEMINI_CLI, codexCliPath, codexModelsList, geminiCliPath } from '../core/cli-agent'
+import { CODEX_CLI, CODEX_MODEL_PREFIX, GEMINI_CLI, codexCliPath, codexModelsList, geminiCliPath, hasAgySubscription } from '../core/cli-agent'
 import { subscriptionEnginesEnabled } from '../core/feature-flags'
 import { registerManagementHandlers } from './management'
-import { activeProject, buildProject, listProjects, setTabProject } from '../core/workspace'
-import { listAgents } from '../core/agents'
+import { buildProject, listProjects, setTabProject } from '../core/workspace'
 import { missingFileClaims, claimsWarning } from '../core/claims'
 import { setScheduleRunner, startScheduler } from '../core/scheduler'
 import { buildProjectContext } from '../core/project-context'
@@ -303,8 +302,15 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             : isCustom
               ? (getCustomModel(result.modelUsed.slice(CUSTOM_PREFIX.length))?.name ?? result.modelUsed)
               : result.modelUsed
-          const costTag = result.modelUsed === 'none' ? '' : ' · ' + COST_LABEL[costClassOf(result.modelUsed, isCliModel)] // 5.21.41: free / personal account / key
-          const saved = isCli ? 'استخدمت اشتراكك (بدون رصيد API)' : isCustom ? 'استخدمت موديلك المخصص' : calculateSavedCost(result.modelUsed, analysis)
+          const isPersonalCli = (m: string): boolean => (m === GEMINI_CLI || m.startsWith('cli:gemini:')) ? hasAgySubscription() : isCliModel(m)
+          const spendKind: 'free' | 'personal' | 'key' = (result as { usedPaidKey?: boolean }).usedPaidKey ? 'key' : costClassOf(result.modelUsed, isPersonalCli)
+          const costTag = result.modelUsed === 'none' ? '' : ' · ' + COST_LABEL[spendKind] // 5.21.41: free / personal account / key
+          const saved =
+            spendKind === 'free'
+              ? calculateSavedCost(result.modelUsed, analysis)
+              : spendKind === 'personal'
+                ? 'استخدمت رصيد اشتراكك الأسبوعي (بدون سحب من المفاتيح)'
+                : 'استخدمت مفتاح API مدفوع'
           const u = result.usage
           const stats = {
             masterMs,
@@ -313,6 +319,7 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             master: analysis.source ?? '',
             masterModel: analysis.masterModel ?? '',
             masterError: analysis.masterError ?? '',
+            spendKind,
             complexity: analysis.complexity,
             type: analysis.type,
             promptTokens: u?.promptTokens ?? 0,
@@ -390,17 +397,6 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
   startScheduler()
   ensureCatalogFresh()
 
-  ipcMain.handle('agents:run', async (event, id: unknown, task: unknown) => {
-    const a = listAgents().find((x) => x.id === id)
-    const t = typeof task === 'string' ? task.trim().slice(0, 20000) : ''
-    if (!a) return { content: 'ما لقيت الوكيل.', failed: true }
-    if (!t) return { content: 'اكتب المهمة أول.', failed: true }
-    if (a.runOn === 'cloud') return { content: 'هالوكيل مضبوط سحابي عبر البوابة (Gate).', failed: true }
-    const p = activeProject()
-    if (p?.confidential) return { content: '🔒 المشروع الفعّال سري. غيّر المشروع أول.', failed: true }
-    const r = (await runChat(event.sender, (a.prompt ? a.prompt + '\n\n' : '') + 'المهمة: ' + t, false, [], { tabId: 'agent-' + a.id, projectId: p?.id ?? null, mode: { kind: 'auto' } })) as { content: string; failed?: boolean }
-    return { content: String(r.content ?? ''), failed: !!r.failed }
-  })
   ipcMain.handle('chat:send', (event, userMsg: unknown, history?: unknown, opts?: unknown) => {
     if (typeof userMsg !== 'string' || !userMsg.trim()) return { content: 'Error: empty message' }
     return runChat(event.sender, userMsg, false, history, tabOf(opts))

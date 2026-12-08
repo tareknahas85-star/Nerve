@@ -114,12 +114,13 @@ export type FallbackResult = {
   engine?: string
   startedAt?: number
   toolCalls?: { name: string; key: string; out: string }[]
+  usedPaidKey?: boolean
 }
 
 import { independentReview, repairFromReview, masterReviewer, traceOf, redoNote } from './review'
 import { scanAppProject, mergeScanIntoReview } from './app-scan'
 import { isNativeRequest } from './native-app-route'
-import { isAgentEngine, runClaudeAgent, runCodexAgent, runGeminiAgent, runCliChatEx, hasAgySubscription, geminiLoggedIn, codexModelOf, CODEX_CLI, GEMINI_CLI, engineOrder } from './cli-agent'
+import { isAgentEngine, runClaudeAgent, runCodexAgent, runGeminiAgent, runCliChatEx, hasAgySubscription, hasGeminiApiKey, isGeminiQuotaError, codexModelOf, CODEX_CLI, GEMINI_CLI, engineOrder } from './cli-agent'
 import { getRoles } from './roles'
 import { looksLooping, ENDS_WITH_STALL, REFUSES_TOOLS, BUILD_TEST_CLAIM, hasBuildProof, WEAK_MODEL } from './reply-quality'
 import { deadClaimedPorts } from './claim-check'
@@ -137,17 +138,9 @@ function completionStatus(content: string): string {
 }
 
 /** 5.14.0: سجل تشغيل آلي (من البرنامج مو من الموديل) بيتضاف لآخر رد مهام التنفيذ: مين اشتغل، شو فشل، وليش. */
-// 5.16.1: الأسئلة القصيرة (بدون ملفات أو أوامر) بتروح لـ Gemini API مباشرة، بدل ما تشغّل agy كوكيل كامل (أبطأ بكتير).
-// agy بيبقى آخر خيار إذا فشل الـ API.
-const FAST_GEMINI_API_MODEL = 'google/gemini-3.8-flash'
-const FAST_Q_MAX_CHARS = 200
-const ACTION_HINT = /```|[\\/]|https?:|\.\w{2,4}\b|ملف|مجلد|افتح|اكتب|اعمل|عدّل|عدل|احذف|ثبّت|ثبت|شغّل|شغل|نفّذ|نفذ|ابحث|ارسل|أرسل|create|write|open|run|edit|install|delete|fix|build|deploy|file|folder|code|script/i
-function fastGeminiRoute(models: string[], userInput: string): string[] {
-  if (currentMode()?.kind === 'model' || hasAgySubscription()) return models
-  const text = (userInput || '').trim()
-  if (!models.includes(GEMINI_CLI) || !geminiLoggedIn() || !process.env.GEMINI_API_KEY) return models
-  if (!text || text.length > FAST_Q_MAX_CHARS || ACTION_HINT.test(text)) return models
-  return [FAST_GEMINI_API_MODEL, ...models.filter((m) => m !== GEMINI_CLI && m !== FAST_GEMINI_API_MODEL), GEMINI_CLI]
+// Never jump ahead of free models or personal Google subscription with a paid API model.
+function fastGeminiRoute(models: string[], _userInput: string): string[] {
+  return models
 }
 // وضع بناء مشروع + منفّذ مخصص (من Settings > roles) + شغل فيه أدوات: الموديل المخصص يصير أول واحد.
 // الباقي يبقى كاحتياطي بالترتيب العادي.
@@ -168,7 +161,7 @@ export async function executeWithFallback(
 ): Promise<FallbackResult> {
   // 5.17.8: بناء مشروع مع أدوات تحكم بالجهاز: موديلات apinex المجانية ما بتنفّذ بثقة، ما بننزّل مهمة تنفيذ عليها. إذا ما بقي غيرها نوقف برسالة واضحة.
   let list = customExecutorFirst(fastGeminiRoute(models, userInput), toolset)
-  const isEng = (m: string): boolean => isCliModel(m) || isAgentEngine(m)
+  const isEng = (m: string): boolean => (m === GEMINI_CLI || m.startsWith('cli:gemini:')) ? hasAgySubscription() : (isCliModel(m) || isAgentEngine(m))
   // 5.21.17: منفّذ مختار بإيدك + المايسترو مطفي: بيشتغل هو وحدو. إذا فشل بنوقف ونقلك السبب، بدون تحويل صامت لموديل تاني.
   {
     const md0 = currentMode()
@@ -332,7 +325,7 @@ async function executeWithFallbackInner(
   })
 
   const triedModels: string[] = []
-  const isEng0 = (m: string): boolean => isCliModel(m) || isAgentEngine(m)
+  const isEng0 = (m: string): boolean => (m === GEMINI_CLI || m.startsWith('cli:gemini:')) ? hasAgySubscription() : (isCliModel(m) || isAgentEngine(m))
 
   // Direct provider keys for Tier 2/3. Direct APIs expect the bare model name
   // (no "google/" or "openai/" prefix), so the id sent is returned with the client.
@@ -487,7 +480,7 @@ async function executeWithFallbackInner(
         if (isAgentEngine(model) && (toolset?.defs.length || opts.requireTools)) {
           const engProg: string[] = []
           let engHandoff = ''
-          const runEngine = (m: string): Promise<{ text: string; model?: string; tools: string[] }> => {
+          const runEngine = (m: string): Promise<{ text: string; model?: string; tools: string[]; usedPaidKey?: boolean }> => {
             const p = buildCliPrompt(undefined, history, userInput)
             if (currentMode()?.kind === 'auto') setRunProject(userInput)
             const proj = buildProject()
@@ -496,7 +489,7 @@ async function executeWithFallbackInner(
             return m === CODEX_CLI || codexModelOf(m) ? runCodexAgent(p, { ...base, model: codexModelOf(m) }) : m === GEMINI_CLI ? runGeminiAgent(p, base) : runClaudeAgent(p, { ...base, model: m === model ? alias : undefined, effort: getEffort() })
           }
           // The chosen engine first, then the others in the preferred order (Google, Claude, ChatGPT) if it fails.
-          let ar: { text: string; model?: string; tools: string[] } | null = null
+          let ar: { text: string; model?: string; tools: string[]; usedPaidKey?: boolean } | null = null
           // Executor role (Settings > roles): when set, the action engine runs first; the chat model is the fallback.
           const roleExec = getRoles().executor
           // 5.21.8: إذا المستخدم اختار موديل/محرك بإيدو لهالتبويب، اختيارو بيمشي قبل دور «المنفّذ» بالإعدادات.
@@ -505,6 +498,7 @@ async function executeWithFallbackInner(
           let usedEng = execEngine
           let lastErr: unknown = null
           const candidates = pickedByHand ? [execEngine] : [execEngine, ...engineOrder().filter((e) => e !== execEngine && !(e === 'cli:claude' && model.startsWith('cli:claude')))]
+          let geminiQuotaErr = false
           for (const eng of candidates) {
             try {
               if (eng !== model) emitProgress('جرّب محرّك تاني: ' + eng)
@@ -514,9 +508,28 @@ async function executeWithFallbackInner(
             } catch (e) {
               lastErr = e
               if (signal?.aborted) throw e
-              failures.push({ model: eng, reason: String((e as Error).message).slice(0, 140) })
+              const msg = String((e as Error).message)
+              if (eng === GEMINI_CLI && isGeminiQuotaError(msg)) geminiQuotaErr = true
+              failures.push({ model: eng, reason: msg.slice(0, 140) })
               // 5.14.0: تسليم الحالة للمحرّك التالي (بدل ما يبلّش من الصفر ويخرّب)
-              engHandoff = '\n\nHANDOFF (engine switch): the previous engine (' + eng + ') stopped (' + String((e as Error).message).slice(0, 100) + ') in the middle of this same task. Its changes may already be on disk. FIRST read STATE.md in the project folder (if present) and inspect the real files; then continue from there. Do NOT restart from scratch and do NOT rewrite or shrink existing documents. Its last activity: ' + engProg.slice(-12).map((x) => x.slice(0, 140).replace(/\s+/g, ' ')).join(' | ') + '.'
+              engHandoff = '\n\nHANDOFF (engine switch): the previous engine (' + eng + ') stopped (' + msg.slice(0, 100) + ') in the middle of this same task. Its changes may already be on disk. FIRST read STATE.md in the project folder (if present) and inspect the real files; then continue from there. Do NOT restart from scratch and do NOT rewrite or shrink existing documents. Its last activity: ' + engProg.slice(-12).map((x) => x.slice(0, 140).replace(/\s+/g, ' ')).join(' | ') + '.'
+            }
+          }
+          if (!ar && geminiQuotaErr && hasAgySubscription() && hasGeminiApiKey()) {
+            const gate = opts.costGate ? await opts.costGate('gemini-api-key') : { ok: getCostPolicy(buildProject()?.path) !== 'free-only' }
+            if (gate.ok) {
+              emitProgress('انتهى رصيد اشتراك Google الأسبوعي — الانتقال لمفتاح Gemini المدفوع…')
+              try {
+                const proj = buildProject()
+                const projDir = proj && fs.existsSync(proj.path) ? proj.path : undefined
+                const base = { signal, cwd: projDir, forceApiKey: true, system: (systemPrompt || '') + handoff + engHandoff + (projDir ? '\n\nPROJECT FOLDER (the only folder for this task: every file you read or write must be inside it; never use any other folder, and never create a new folder with the project name elsewhere): ' + projDir : ''), onProgress: (t: string): void => { engProg.push(t); if (engProg.length > 30) engProg.shift(); emitAgent(GEMINI_CLI, 'منفّذ', t) } }
+                ar = await runGeminiAgent(buildCliPrompt(undefined, history, userInput), base)
+                usedEng = GEMINI_CLI
+              } catch (e) {
+                lastErr = e
+                if (signal?.aborted) throw e
+                failures.push({ model: GEMINI_CLI + ' (مفتاح API)', reason: String((e as Error).message).slice(0, 140) })
+              }
             }
           }
           if (!ar) {
@@ -524,7 +537,7 @@ async function executeWithFallbackInner(
             strongFailed = true
             throw lastErr instanceof Error ? lastErr : new Error('كل المحرّكات فشلت')
           }
-          if (ar.model) modelDetail = ar.model
+          if (ar.model) modelDetail = ar.usedPaidKey ? ar.model + ' · عبر مفتاح API' : ar.model
           toolsUsed.push(...ar.tools)
           emitStream('chunk', ar.text)
           return {
@@ -532,6 +545,7 @@ async function executeWithFallbackInner(
             modelUsed: usedEng,
             modelDetail,
             engine: usedEng,
+            usedPaidKey: ar.usedPaidKey,
             startedAt: t0,
             effort: getEffort() === 'auto' ? '' : getEffort(),
             success: true,
@@ -541,8 +555,25 @@ async function executeWithFallbackInner(
             usage: { promptTokens: 0, completionTokens: Math.ceil(ar.text.length / 3.5), genMs: Date.now() - t0, estimated: true }
           }
         }
+        const runCliWithQuotaFallback = async (prompt: string, sys?: string): Promise<{ text: string; model?: string; usedPaidKey?: boolean }> => {
+          try {
+            return await runCliChatEx(model, prompt, signal, 180000, getEffort(), sys)
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e)
+            const moreFreeOrPersonal = queue.some((q) => costClassOf(q, isEng0) !== 'key')
+            if ((model === GEMINI_CLI || model.startsWith('cli:gemini:')) && !signal?.aborted && isGeminiQuotaError(msg) && hasAgySubscription() && hasGeminiApiKey() && !moreFreeOrPersonal) {
+              const gate = opts.costGate ? await opts.costGate('gemini-api-key') : { ok: getCostPolicy(buildProject()?.path) !== 'free-only' }
+              if (gate.ok) {
+                emitProgress('انتهى رصيد اشتراك Google الأسبوعي — الانتقال لمفتاح Gemini المدفوع…')
+                return await runCliChatEx(model, prompt, signal, 180000, getEffort(), sys, true)
+              }
+            }
+            throw e
+          }
+        }
         const hasPc = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
         const sysBase = (systemPrompt || '') + VERIFY_HINT + (hasPc ? PC_HINT + AGENT_HINT : '') + handoff
+        let cliPaidKey = false
         if (toolset?.defs.length) {
           // The account only returns text, so the APP runs the tools for it (text protocol).
           const sys = sysBase + capabilityBlock(model, toolset, false) + textProtocol(toolset)
@@ -555,8 +586,9 @@ async function executeWithFallbackInner(
               toolsUsed.push(n)
             },
             call: async (p) => {
-              const r1 = await runCliChatEx(model, buildCliPrompt(undefined, history, userInput + p), signal, 180000, getEffort(), sys)
+              const r1 = await runCliWithQuotaFallback(buildCliPrompt(undefined, history, userInput + p), sys)
               if (r1.model) modelDetail = r1.model
+              if (r1.usedPaidKey) cliPaidKey = true
               return r1.text
             }
           })
@@ -578,8 +610,9 @@ async function executeWithFallbackInner(
           return {
             content: text,
             modelUsed: model,
-            modelDetail,
+            modelDetail: cliPaidKey && modelDetail ? modelDetail + ' · عبر مفتاح API' : modelDetail,
             effort: effortApplied,
+            usedPaidKey: cliPaidKey,
             success: true,
             triedModels,
             toolsUsed,
@@ -588,9 +621,10 @@ async function executeWithFallbackInner(
           }
         }
         // Signed-in account via the official CLI: plain chat answer when the request needs no tools.
-        const r0 = await runCliChatEx(model, buildCliPrompt(undefined, history, userInput), signal, 180000, getEffort(), sysBase + capabilityBlock(model, null, false, true))
+        const r0 = await runCliWithQuotaFallback(buildCliPrompt(undefined, history, userInput), sysBase + capabilityBlock(model, null, false, true))
         const text = r0.text
-        if (r0.model) modelDetail = r0.model
+        if (r0.model) modelDetail = r0.usedPaidKey ? r0.model + ' · عبر مفتاح API' : r0.model
+        if (r0.usedPaidKey) cliPaidKey = true
         effortApplied = getEffort() === 'auto' ? '' : getEffort()
         emitStream('chunk', text)
         const cliWarn = unverifiedClaimWarning(model, userInput, text, toolsUsed, null, false, true, history)
@@ -599,6 +633,7 @@ async function executeWithFallbackInner(
           modelUsed: model,
           modelDetail,
           effort: effortApplied,
+          usedPaidKey: cliPaidKey,
           success: true,
           triedModels,
           toolsUsed,
