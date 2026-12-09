@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { app } from 'electron'
-import { findOnPath, isWin } from './platform'
+import { findOnPath, isWin, spawnLinuxTerminal } from './platform'
 import { readJson, writeJson } from './json-store'
 
 // Models that run through an official command-line tool the user is already signed in to
@@ -114,7 +114,10 @@ export function claudePersonalLogin(): { ok: boolean; error?: string } {
   const exe = claudeCliPath()
   if (!exe) return { ok: false, error: 'أداة claude مو مثبّتة' }
   fs.mkdirSync(personalClaudeDir(), { recursive: true })
-  if (!isWin) return { ok: false, error: 'شغّل بالتيرمينال: CLAUDE_CONFIG_DIR="' + personalClaudeDir() + '" claude auth login' }
+  if (!isWin) {
+    if (spawnLinuxTerminal('CLAUDE_CONFIG_DIR="' + personalClaudeDir() + '" "' + exe + '" auth login')) return { ok: true }
+    return { ok: false, error: 'شغّل بالتيرمينال: CLAUDE_CONFIG_DIR="' + personalClaudeDir() + '" claude auth login' }
+  }
   // Pick a launcher cmd.exe can run: the npm shim claude.cmd, or a real .exe (never the extensionless sh shim / .ps1).
   let run = exe
   if (!/\.(exe|cmd|bat)$/i.test(run)) {

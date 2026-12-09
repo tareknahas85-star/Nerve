@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, agent-dev]
+    branches: [master, main]
   pull_request:
 jobs:
   typecheck:
@@ -14,3 +14,4 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - run: npm test

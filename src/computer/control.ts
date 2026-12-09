@@ -6,6 +6,7 @@ import { AsyncLocalStorage } from 'async_hooks'
 import { app, BrowserWindow, dialog } from 'electron'
 import fsp from 'fs/promises'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import type OpenAI from 'openai'
 import { BUILD_ENV_PS } from './build-env'
@@ -43,16 +44,18 @@ export function setAutoApprove(on: boolean): void {
   writeCfg({ autoApprove: !!on })
 }
 
+const canControlPlatform = (): boolean => process.platform === 'win32' || process.platform === 'linux'
+
 // Full Access: everything runs without per-action prompts; only destructive commands still need an explicit confirmation click.
-export const fullAccessOn = (): boolean => process.platform === 'win32' && readCfg().fullAccess === true
+export const fullAccessOn = (): boolean => canControlPlatform() && readCfg().fullAccess === true
 export function setFullAccess(on: boolean): void {
-  if (process.platform !== 'win32') return
+  if (!canControlPlatform()) return
   // Turning Full Access on also switches Computer Control on (it is useless without it).
   writeCfg(on ? { fullAccess: true, enabled: true } : { fullAccess: false })
 }
 
 export function computerEnabled(): boolean {
-  if (process.platform !== 'win32') return false // PowerShell-based: Windows only for now
+  if (!canControlPlatform()) return false
   try {
     return JSON.parse(fs.readFileSync(cfgFile(), 'utf-8')).enabled === true
   } catch {
@@ -60,7 +63,7 @@ export function computerEnabled(): boolean {
   }
 }
 export function setComputerEnabled(on: boolean): void {
-  if (process.platform !== 'win32') return
+  if (!canControlPlatform()) return
   writeCfg({ enabled: !!on })
   if (!on) sessionAllowAll = false
 }
@@ -83,7 +86,7 @@ export function resetComputerSession(): void {
 const BLOCKED =
   /(remove-item|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|format-volume|\bformat\s+[a-z]:|clear-disk|diskpart|reg(\.exe)?\s+delete|remove-itemproperty|stop-computer|restart-computer|\bshutdown\b|set-executionpolicy|bcdedit|net\s+user|net\s+localgroup|disable-|uninstall|cipher\s+\/w|vssadmin|wevtutil\s+cl|remove-|clear-eventlog|start-process[^|;]*-verb\s+runas|invoke-expression|\biex\b|downloadstring|downloadfile|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|curl|wget)/i
 const SAFE_CMD =
-  /^\s*(get-[\w-]+|test-path|select-string|measure-object|hostname|whoami|dir|ls|pwd|echo|write-output|type|cat|systeminfo|ipconfig|tasklist|netstat|where\.exe|resolve-path|\$psversiontable|select-object|where-object|sort-object|format-[\w-]+|out-string|group-object)\b/i
+  /^\s*(get-[\w-]+|test-path|select-string|measure-object|hostname|whoami|dir|ls|pwd|echo|write-output|type|cat|systeminfo|ipconfig|tasklist|netstat|where\.exe|resolve-path|\$psversiontable|select-object|where-object|sort-object|format-[\w-]+|out-string|group-object|uname|df|free|ps|uptime|id|which|head|tail|wc|stat)\b/i
 
 function isReadOnly(cmd: string): boolean {
   if (/[;>`&]|\$\(|\bstart-|\bset-|\bnew-|\binvoke-|\bout-file\b/i.test(cmd)) return false
@@ -283,8 +286,11 @@ function taskLog(line: string): void {
   }
 }
 
-// ---------- powershell runner ----------
+// ---------- powershell / bash runner ----------
 function runPs(script: string, args: unknown = {}, timeoutMs = 60000, signal?: AbortSignal, label = 'PowerShell'): Promise<string> {
+  if (process.platform !== 'win32') {
+    return Promise.resolve('Error: هذه الأداة تعتمد على واجهات ويندوز (Windows only)؛ على أوبونتو استعمل pc_run (أوامر bash) وأدوات الملفات.')
+  }
   const b64 = Buffer.from(JSON.stringify(args), 'utf-8').toString('base64')
   const full =
     "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; " +
@@ -361,6 +367,67 @@ function runPs(script: string, args: unknown = {}, timeoutMs = 60000, signal?: A
       finish((out.trim() + (e ? '\n[stderr] ' + e.slice(0, 1500) : '')).trim() || '(no output)')
     })
     p.on('error', (e) => finish('Error: ' + e.message))
+  })
+}
+
+function runBash(cmd: string, cwd = '', timeoutMs = 60000, signal?: AbortSignal, label = 'bash'): Promise<string> {
+  const shellBin = fs.existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh'
+  const workDir = cwd && fs.existsSync(cwd) ? cwd : os.homedir()
+  return new Promise((resolve) => {
+    const p = spawn(shellBin, ['-lc', cmd], { cwd: workDir })
+    let out = ''
+    let err = ''
+    let done = false
+    const startedAt = Date.now()
+    let lastOutAt = startedAt
+    taskLog('START ' + label)
+    const tick = setInterval(() => {
+      if (done) return
+      const secs = Math.round((Date.now() - startedAt) / 1000)
+      const idle = Math.round((Date.now() - lastOutAt) / 1000)
+      const tail = (out + err).trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' | ').slice(0, 220)
+      let line = '⏳ ' + label.slice(0, 80) + ' — شغّال منذ ' + secs + 'ث'
+      line += tail ? ' — آخر ناتج: ' + tail : ' — ما طلع ناتج لحد الحين'
+      if (idle >= 120) line += ' ⚠️ ما في ناتج من ' + idle + 'ث'
+      emitProgress(line)
+    }, 15000)
+    const finish = (s: string): void => {
+      if (done) return
+      done = true
+      clearTimeout(t)
+      clearInterval(tick)
+      taskLog('END ' + Math.round((Date.now() - startedAt) / 1000) + 's ' + label)
+      resolve(s)
+    }
+    const t = setTimeout(() => {
+      try {
+        p.kill('SIGKILL')
+      } catch {
+        /* ignore */
+      }
+      finish((out + '\n[timeout after ' + timeoutMs / 1000 + 's]').trim())
+    }, timeoutMs)
+    signal?.addEventListener('abort', () => {
+      try {
+        p.kill('SIGKILL')
+      } catch {
+        /* ignore */
+      }
+      finish('[cancelled]')
+    })
+    p.stdout.on('data', (d) => {
+      out += d.toString('utf-8')
+      lastOutAt = Date.now()
+    })
+    p.stderr.on('data', (d) => {
+      err += d.toString('utf-8')
+      lastOutAt = Date.now()
+    })
+    p.on('error', (e) => finish('Error: ' + e.message))
+    p.on('close', () => {
+      const e = err.trim()
+      finish((out.trim() + (e ? '\n[stderr] ' + e.slice(0, 1500) : '')).trim() || '(no output)')
+    })
   })
 }
 
@@ -466,7 +533,9 @@ export function addComputerTools(
 
   def(
     'pc_run',
-    "Run a PowerShell command on the user's Windows computer and return its output (the END of the output is kept when it is long). Optional cwd = working folder; optional timeout_seconds (default 120, max 1800) - use a big value for builds. JAVA_HOME / ANDROID_HOME are set up automatically, and 'gradlew assembleDebug' works even when the project has no wrapper (it falls back to the Gradle installed on this machine and steps into a nested Gradle folder). Read-only commands (Get-*, dir, ...) run directly; anything else asks the user for approval. " + (fullAccessOn() ? "FULL ACCESS is ON: every command runs (terminal, installs, downloads, services, registry), except destructive ones (delete/format/registry delete/user changes) which pop a confirmation the user must click. Use pc_power for shutdown/restart/sleep/lock." : "Deleting files, shutdown, registry deletion and downloads are blocked here (use pc_power for shutdown/restart/sleep/lock, it asks the user).") + "",
+    (process.platform === 'win32'
+      ? "Run a PowerShell command on the user's Windows computer and return its output (the END of the output is kept when it is long). Optional cwd = working folder; optional timeout_seconds (default 120, max 1800) - use a big value for builds. JAVA_HOME / ANDROID_HOME are set up automatically, and 'gradlew assembleDebug' works even when the project has no wrapper (it falls back to the Gradle installed on this machine and steps into a nested Gradle folder). Read-only commands (Get-*, dir, ...) run directly; anything else asks the user for approval. "
+      : "Run a Bash command on the user's Linux computer and return its output. Optional cwd = working folder; optional timeout_seconds (default 120, max 1800). Read-only commands (ls, cat, uname, df, free, ps, ...) run directly; anything else asks the user for approval. ") + (fullAccessOn() ? "FULL ACCESS is ON: every command runs (terminal, installs, downloads, services, registry), except destructive ones (delete/format/registry delete/user changes) which pop a confirmation the user must click. Use pc_power for shutdown/restart/sleep/lock." : "Deleting files, shutdown, registry deletion and downloads are blocked here (use pc_power for shutdown/restart/sleep/lock, it asks the user).") + "",
     { command: str, cwd: str, timeout_seconds: num },
     ['command'],
     async (a) => {
@@ -493,9 +562,13 @@ export function addComputerTools(
         if (DESTRUCTIVE.test(cmd) && !onlyTouchesScratch(cmd, a.cwd ? s(a.cwd) : undefined) && !(await confirmAlways('أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd)))
           return 'Error: this destructive command was not confirmed by the user.'
       } else if (BLOCKED.test(cmd)) return 'Error: blocked by safety policy (delete/shutdown/download/policy changes). For shutdown/restart/sleep use pc_power. Otherwise ask the user to turn on Full Access in Settings or do it himself.'
-      if (!isReadOnly(cmd) && !(await ask('بدو ينفذ أمر PowerShell', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd))) return 'Error: the user denied this command.'
-      cmd = cmd.replace(/(?<![\w.-])(?:\.[\\/])?gradlew(?:\.bat)?(?![\w-])/gi, '__gw')
+      if (!isReadOnly(cmd) && !(await ask(process.platform === 'win32' ? 'بدو ينفذ أمر PowerShell' : 'بدو ينفذ أمر Bash', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd))) return 'Error: the user denied this command.'
       const secs = Math.min(1800, Math.max(60, Number(a.timeout_seconds) || 120))
+      if (process.platform !== 'win32') {
+        const out = await runBash(cmd, s(a.cwd), secs * 1000, getSignal?.(), 'pc_run: ' + cmd.replace(/\s+/g, ' ').slice(0, 80))
+        return pre + (out.length > 5500 ? '…[start of output cut]\n' + out.slice(-5500) : out)
+      }
+      cmd = cmd.replace(/(?<![\w.-])(?:\.[\\/])?gradlew(?:\.bat)?(?![\w-])/gi, '__gw')
       const out = await runPs(BUILD_ENV_PS + "\nif($A.cwd){ Set-Location -LiteralPath $A.cwd }\n" + cmd, { cwd: s(a.cwd) }, secs * 1000, getSignal?.(), 'pc_run: ' + cmd.replace(/\s+/g, ' ').slice(0, 80))
       return pre + (out.length > 5500 ? '…[start of output cut]\n' + out.slice(-5500) : out) + bashHint(cmd, out)
     }
@@ -711,6 +784,10 @@ export function addComputerTools(
     if (/\.(wav|mp3|mp4|m4a|avi|mkv|mov|webm|ogg|flac)$/i.test(t))
       return 'Error: media files are not opened automatically (it pops a player/app chooser on the user PC). Just tell the user the file path.'
     if (!(await ask('بدو يفتح', t))) return 'Error: the user denied this.'
+    if (process.platform !== 'win32') {
+      spawn('xdg-open', [t], { detached: true, stdio: 'ignore' }).unref()
+      return 'OK: opened'
+    }
     return runPs('Start-Process -FilePath $A.t; "OK: opened"', { t }, 20000)
   })
   def('pc_focus', 'Bring a window to the foreground by part of its title.', { title: str }, ['title'], async (a) => {

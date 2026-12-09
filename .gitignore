@@ -31,4 +31,5 @@ mobile/air-final.ps1
 bench/
 .wrangler/
 *.bak*
+src/skills/delegate-skills/native-app-from-url/
 

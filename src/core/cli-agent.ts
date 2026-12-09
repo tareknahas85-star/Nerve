@@ -3,7 +3,7 @@ import { app, shell } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { findOnPath, isWin } from './platform'
+import { findOnPath, isWin, spawnLinuxTerminal } from './platform'
 import { claudeCliPath, claudeCliStatus, cleanEnv, cliModelAlias, getClaudeAcctCfg, hasClaudeSubscription, runClaudeCliEx } from './cli-models'
 import { readJson, writeJson } from './json-store'
 import { getApiKey } from '../store/secure-store'
@@ -266,9 +266,14 @@ export async function runClaudeAgent(prompt: string, o: Opts): Promise<AgentResu
 }
 
 export function codexCliPath(): string | null {
-  const cmd = path.join(process.env.APPDATA ?? '', 'npm', 'codex.cmd')
-  if (isWin && fs.existsSync(cmd)) return cmd
-  return findOnPath('codex')
+  if (isWin) {
+    const cmd = path.join(process.env.APPDATA ?? '', 'npm', 'codex.cmd')
+    if (fs.existsSync(cmd)) return cmd
+    return findOnPath('codex')
+  }
+  const onPath = findOnPath('codex')
+  if (onPath) return onPath
+  return [path.join(os.homedir(), '.local', 'bin', 'codex'), '/usr/local/bin/codex', '/usr/bin/codex'].find((p) => fs.existsSync(p)) ?? null
 }
 
 /** 5.16: كل تشغيل بيتسجّل بسجل الاستخدام اليومي لكل محرّك. */
@@ -362,9 +367,14 @@ export async function runCodexCliEx(prompt: string, signal?: AbortSignal, model?
 }
 
 export function geminiCliPath(): string | null {
-  const p = path.join(process.env.LOCALAPPDATA ?? '', 'agy', 'bin', isWin ? 'agy.exe' : 'agy')
-  if (fs.existsSync(p)) return p
-  return findOnPath('agy')
+  if (isWin) {
+    const p = path.join(process.env.LOCALAPPDATA ?? '', 'agy', 'bin', 'agy.exe')
+    if (fs.existsSync(p)) return p
+    return findOnPath('agy')
+  }
+  const onPath = findOnPath('agy')
+  if (onPath) return onPath
+  return [path.join(os.homedir(), '.local', 'bin', 'agy'), '/usr/local/bin/agy', '/usr/bin/agy'].find((p) => fs.existsSync(p)) ?? null
 }
 export const geminiHome = (): string => path.join(app.getPath('userData'), 'agy-home')
 function geminiKey(): string {
@@ -678,7 +688,10 @@ export function accountLogin(kind: AcctKind): { ok: boolean; error?: string } {
       void shell.openExternal('https://antigravity.google')
       return { ok: true }
     }
-    if (!isWin) return { ok: false, error: 'شغّل بالتيرمينال: agy' }
+    if (!isWin) {
+      if (spawnLinuxTerminal('"' + agyExe + '"')) return { ok: true }
+      return { ok: false, error: 'شغّل بالتيرمينال: agy' }
+    }
     const bat = path.join(os.tmpdir(), 'trl-login-gemini.bat')
     fs.writeFileSync(
       bat,
@@ -699,13 +712,16 @@ export function accountLogin(kind: AcctKind): { ok: boolean; error?: string } {
   }
   const exe = kind === 'codex' ? codexCliPath() : claudeCliPath()
   if (!exe) return { ok: false, error: 'الأداة مو مثبّتة' }
-  if (!isWin) return { ok: false, error: 'شغّل بالتيرمينال: ' + path.basename(exe) + (kind === 'codex' ? ' login' : kind === 'claude' ? ' auth login' : '') }
+  const sub = kind === 'codex' ? ' login' : kind === 'claude' ? ' auth login' : ''
+  if (!isWin) {
+    if (spawnLinuxTerminal('"' + exe + '"' + sub)) return { ok: true }
+    return { ok: false, error: 'شغّل بالتيرمينال: ' + path.basename(exe) + sub }
+  }
   let run = exe
   if (!/\.(exe|cmd|bat)$/i.test(run)) {
     const alt = path.join(path.dirname(run), path.basename(run) + '.cmd')
     if (fs.existsSync(alt)) run = alt
   }
-  const sub = kind === 'codex' ? ' login' : kind === 'claude' ? ' auth login' : ''
   const bat = path.join(os.tmpdir(), 'trl-login-' + kind + '.bat')
   fs.writeFileSync(bat, ['@echo off', 'chcp 65001 >nul', 'title Login ' + kind, 'call "' + run + '"' + sub, 'echo.', 'echo Done. You can close this window, then press Refresh in the app.', 'pause', ''].join('\r\n'))
   spawn('cmd.exe', ['/c', 'start', '', bat], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
