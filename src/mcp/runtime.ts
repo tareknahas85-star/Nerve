@@ -19,6 +19,7 @@ import { addSecurityTools } from '../tools/security-tools'
 import { addSandboxTools, needsSandbox } from '../tools/sandbox-tools'
 import { addNotebookTools, needsNotebook } from '../tools/notebook-tools'
 import { addGoogleMediaTools, needsGoogleMedia } from '../tools/google-media-tools'
+import { addWebTools } from '../computer/devtools'
 import { toolPrior } from '../core/learning'
 import { neededConnectors } from '../core/connector-hints'
 import { verifyAfter } from '../computer/extras'
@@ -350,6 +351,14 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   if (computerEnabled()) addComputerTools(defs, handlers, currentSignal)
   // The side browser works without full PC control: opening a page asks the user and uses a separate temporary session.
   else if (needsBrowser(userInput) && !opts.confidential) addBrowserOnlyTools(defs, handlers)
+  // Web search, page fetch and weather tools never require full PC control and are always safe outside confidential projects.
+  if (!opts.confidential) {
+    addWebTools((name, description, props, required, h) => {
+      if (handlers.has(name)) return
+      defs.push({ type: 'function', function: { name, description, parameters: { type: 'object', properties: props, required } } })
+      handlers.set(name, h)
+    })
+  }
 
   // Skills: the model can list and load any enabled skill, like Claude does.
   try {
@@ -490,7 +499,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   // 5.21.55: build/project mode sent ~60 tool definitions (about 11K tokens) with EVERY round, so a 100-round build burned >1M tokens on definitions alone.
   // Offer a small core; find_tool unlocks the rest (built-in and MCP) on demand.
   if (opts.lean) {
-    const CORE = new Set(['pc_run', 'pc_read_file', 'pc_write_file', 'pc_list_dir', 'pc_job_start', 'pc_job_status', 'pc_job_log', 'pc_job_stop', 'readFile', 'listFiles', 'web_search', 'web_fetch', 'file_search', 'pc_lessons', 'find_tool'])
+    const CORE = new Set(['pc_run', 'pc_read_file', 'pc_write_file', 'pc_list_dir', 'pc_job_start', 'pc_job_status', 'pc_job_log', 'pc_job_stop', 'readFile', 'listFiles', 'web_search', 'web_fetch', 'weather_forecast', 'file_search', 'pc_lessons', 'find_tool'])
     const held = new Map<string, OpenAI.Chat.ChatCompletionTool>()
     for (let i = defs.length - 1; i >= 0; i--) {
       const fn = (defs[i] as { function?: { name?: string; description?: string } }).function

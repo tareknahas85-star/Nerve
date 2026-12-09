@@ -633,7 +633,8 @@ async function executeWithFallbackInner(
           }
         }
         // Signed-in account via the official CLI: plain chat answer when the request needs no tools.
-        const r0 = await runCliWithQuotaFallback(buildCliPrompt(undefined, history, userInput), sysBase + capabilityBlock(model, null, false, true))
+        const cliPre = needsFreshInfo(userInput) ? await preSearch(userInput) : ''
+        const r0 = await runCliWithQuotaFallback(buildCliPrompt(undefined, history, userInput + cliPre), sysBase + capabilityBlock(model, null, false, true))
         const text = r0.text
         if (r0.model) modelDetail = r0.usedPaidKey ? r0.model + ' · عبر مفتاح API' : r0.model
         if (r0.usedPaidKey) cliPaidKey = true

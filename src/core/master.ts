@@ -8,16 +8,15 @@ import { apinexClient, apinexModelId, hasApinexKey, isApinexModel } from './apin
 import { hasNvidiaKey, nvidiaClient, nvidiaFreeIds, nvidiaModelId } from './nvidia'
 import { skillCatalog } from '../skills/loader'
 import { emitProgress, currentSignal } from './progress'
-import { cliModelName, isCliModel, claudeCliPath, hasClaudeSubscription } from './cli-models'
-import { geminiCliPath, codexCliPath, runCliChatEx, hasAgySubscription, codexLoggedIn, GEMINI_CLI, CODEX_CLI } from './cli-agent'
-import { getCostPolicy } from './cost-policy'
-import { buildProject } from './workspace'
+import { cliModelName, isCliModel } from './cli-models'
+import { runCliChatEx } from './cli-agent'
 import { subscriptionEnginesEnabled } from './feature-flags'
 import { modelBlockReason, noteModelFailure, noteRateLimit, noteModelOk, blockNote } from './model-health'
 import { isLocalBaseURL } from './local-guard'
 import { routeNativeAppSkill, ensureNativeAppSkill } from './native-app-route'
 import { getSkillsDir } from './paths'
 import { parseBlueprintFields, type OrchestratorMode } from './orchestrator'
+import { needsFreshInfo } from './guidance'
 import { ensureOllama } from './ollama'
 
 const LOCAL_BASE = 'http://127.0.0.1:11434'
@@ -58,17 +57,6 @@ const SKILLS: Analysis['need_skill'][] = [
   'delegate-file'
 ]
 
-function fallbackAnalysis(): Analysis {
-  return {
-    complexity: 'simple',
-    type: 'chat',
-    need_skill: 'none',
-    need_tools: true,
-    reason: 'fallback',
-    source: 'fallback'
-  }
-}
-
 let client: OpenAI | null = null
 let clientKey: string | undefined
 
@@ -88,7 +76,8 @@ function getClient(): OpenAI {
 }
 
 export function parseAnalysis(text: string, skillNames: string[] = []): Analysis | null {
-  const match = text.match(/\{.*\}/s)
+  const cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+  const match = cleaned.match(/\{.*\}/s)
   if (!match) return null
 
   let raw: Record<string, unknown>
@@ -126,6 +115,42 @@ const TOOLISH =
 
 export function looksToolish(input: string): boolean {
   return CODEISH.test(input) || TOOLISH.test(input)
+}
+
+const SEARCH_QUICK_RE = /ابحث|بحث|دوّر|دور|بالنت|على النت|على الانترنت|على الإنترنت|طقس|الجو|حرارة|أخبار|اخبار|سعر|أسعار|اسعار|\b(search|weather|news|price|latest|current|lookup)\b/i
+const PROJECT_QUICK_RE = /مشروع|بناء|ابني|برمج|تطبيق|واجهة|برنامج|ملف|مجلد|سكربت|اختبار|\b(project|build|create app|implement|refactor|compile|debug)\b/i
+
+export function smartFallbackAnalysis(userInput: string): Analysis {
+  if (CODEISH.test(userInput) || PROJECT_QUICK_RE.test(userInput)) {
+    return {
+      complexity: 'complex',
+      type: 'code',
+      need_skill: 'delegate-coding',
+      need_tools: true,
+      reason: 'تصنيف فوري: مهمة برمجة أو بناء',
+      source: 'instant',
+      plan: ['فهم المتطلبات وفحص ملفات المشروع', 'تنفيذ الكود والتعديلات المطلوبة', 'تشغيل الاختبارات والتحقق من النتيجة']
+    }
+  }
+  if (needsFreshInfo(userInput) || SEARCH_QUICK_RE.test(userInput)) {
+    return {
+      complexity: 'simple',
+      type: 'research',
+      need_skill: 'none',
+      need_tools: true,
+      reason: 'تصنيف فوري: بحث أو معلومات حديثة من الإنترنت',
+      source: 'instant',
+      plan: ['البحث في الإنترنت وجلب البيانات الحديثة', 'تجهيز الجواب الدقيق من المصادر']
+    }
+  }
+  return {
+    complexity: 'simple',
+    type: 'chat',
+    need_skill: 'none',
+    need_tools: looksToolish(userInput),
+    reason: 'تصنيف فوري: محادثة سريعة',
+    source: 'instant'
+  }
 }
 
 // The small local maestro is lenient-parsed and corrected with a few deterministic rules,
@@ -340,6 +365,22 @@ export async function analyzeRequest(userInput: string, localOnly = false, orche
       orchestratorMode: 'off'
     }
   }
+  // Instant classification for short everyday chat/search questions so simple requests never wait 1-2 minutes on cloud orchestrator timeouts.
+  const trimmed = userInput.trim()
+  if (
+    orchestratorMode === 'auto' &&
+    !localOnly &&
+    trimmed.length <= 180 &&
+    !getPrefs().masterModel &&
+    !CODEISH.test(trimmed) &&
+    !PROJECT_QUICK_RE.test(trimmed)
+  ) {
+    const instant = { ...smartFallbackAnalysis(trimmed), orchestratorMode }
+    if (instant.plan?.length) {
+      emitProgress('🗺️ خطة المنسّق (' + instant.plan.length + ' خطوات): ' + instant.plan.join(' ← '))
+    }
+    return instant
+  }
   ensureNativeAppSkill(getSkillsDir())
   const a = await analyzeRequestRaw(userInput, localOnly, orchestratorMode)
   let names: string[] = []
@@ -383,7 +424,7 @@ async function analyzeRequestRaw(userInput: string, localOnly = false, orchestra
     const local = await tryLocalMaster(userInput, system, names)
     if (local) return { ...local, complexity: 'complex' }
     emitProgress('مشروع سري: ما في ماستر محلي قوي، وضع احتياطي')
-    return { ...fallbackAnalysis(), complexity: 'complex' }
+    return { ...smartFallbackAnalysis(userInput), source: 'fallback', complexity: 'complex' }
   }
 
   // 1) Primary: gemini-4-hydrogen with the app's Google key.
@@ -490,57 +531,9 @@ async function analyzeRequestRaw(userInput: string, localOnly = false, orchestra
     }
   }
 
-  // 5) Automatic subscription CLI fallback (Google weekly -> Claude Haiku -> ChatGPT) BEFORE touching any paid direct API key.
-  if (subscriptionEnginesEnabled()) {
-    const cliTries = [
-      geminiCliPath() && hasAgySubscription() ? GEMINI_CLI : '',
-      claudeCliPath() && hasClaudeSubscription() ? 'cli:claude:haiku' : '',
-      codexCliPath() && codexLoggedIn() ? CODEX_CLI : ''
-    ].filter(Boolean)
-    for (const cliId of cliTries) {
-      if (currentSignal()?.aborted) break
-      if (coolingDown(cliId)) continue
-      try {
-        emitProgress('المنسّق التلقائي (' + cliModelName(cliId) + ')…')
-        const a = await askViaCli(cliId, system, userInput, names, 20000)
-        if (a) {
-          noteModelOk(cliId)
-          return { ...a, source: 'cli-auto', masterModel: cliModelName(cliId), ...(masterError ? { masterError } : {}) }
-        }
-      } catch (error) {
-        noteFailure(cliId, error)
-      }
-    }
-  }
-
-  // 6) Direct paid provider keys (Gemini / OpenAI / Anthropic) ONLY as last resort and never when cost policy is free-only.
-  if (getCostPolicy(buildProject()?.path) !== 'free-only') {
-    const directCandidates = [
-      { key: 'GEMINI_API_KEY', baseURL: hostOf('gemini'), modelId: 'gemini-2.5-flash', tag: 'gemini-direct' },
-      { key: 'OPENAI_API_KEY', baseURL: 'https://api.openai.com/v1', modelId: 'gpt-4o-mini', tag: 'openai-direct' },
-      { key: 'ANTHROPIC_API_KEY', baseURL: 'https://api.anthropic.com/v1/', modelId: 'claude-haiku-4-5', tag: 'anthropic-direct' }
-    ] as const
-    for (const d of directCandidates) {
-      if (currentSignal()?.aborted) break
-      const apiKey = getApiKey(d.key).trim()
-      if (!apiKey || coolingDown(d.modelId)) continue
-      try {
-        emitProgress('الماستر (' + d.tag + '): ' + d.modelId)
-        const dc = new OpenAI({ baseURL: d.baseURL, apiKey, timeout: 25000, maxRetries: 0 })
-        const a = await askCloud(dc, d.modelId, system, userInput, names)
-        if (a) {
-          noteModelOk(d.modelId)
-          return { ...a, source: d.tag, masterModel: d.modelId, ...(masterError ? { masterError } : {}) }
-        }
-      } catch (error) {
-        noteFailure(d.modelId, error)
-      }
-    }
-  }
-
   masterError ||= 'ما في ماستر سحابي ردّ (تأكد من الاتصال أو الـ VPN). الماستر المحلي ما بيشتغل تلقائياً، اختاره بإيدك من المحادثة إذا بدك'
-  emitProgress('الماستر ما قدر يحلل، الأدوات مفعّلة (وضع احتياطي)')
-  return { ...fallbackAnalysis(), ...(masterError ? { masterError } : {}) }
+  emitProgress('الماستر ما قدر يحلل، تم تفعيل التصنيف الذكي')
+  return { ...smartFallbackAnalysis(userInput), source: 'fallback', ...(masterError ? { masterError } : {}) }
 }
 // --- Simple test (uncomment to try; needs OPENROUTER_API_KEY in the environment) ---
 // import 'dotenv/config'

@@ -10,9 +10,9 @@ export const BAD_COOLDOWN_MS = 10 * 60 * 1000
 export const GOOD_TTL_MS = 30 * 60 * 1000
 export const DEFAULT_CITY = 'Damascus'
 
-// أي إشارة لملف/مشروع/تنفيذ/كتابة كود = مو بسيط، بيضل على المسار الكامل (أدوات).
+// أي إشارة لملف/مشروع/تنفيذ/كتابة كود/إنترنت = مو بسيط، بيضل على المسار الكامل (أدوات).
 const ACTION_RE =
-  /ملف|ملفات|مجلد|مشروع|افتح|اقرأ|راجع|حلل|ولّد|ولد|بني|ابني|بناء|احفظ|انقل|انسخ|شغّل|شغل|نفّذ|نفذ|ثبّت|اعمل|عدّل|عدل|اكتب|كود|سكريبت|ابحث|دوّر|ارسم|رسم|صورة|صور|لوحة|شعار|لوغو|فيديو|كولاب|كومبوزيو|\.[a-z0-9]{1,5}\b|\b(file|folder|project|readme|open|read|review|analy[sz]e|build|compile|save|install|deploy|execute|run|code|script|search|fix|write|image|images|picture|draw|logo|video|colab|composio|huggingface|hfspace)\b/i
+  /ملف|ملفات|مجلد|مشروع|افتح|اقرأ|راجع|حلل|ولّد|ولد|بني|ابني|بناء|احفظ|انقل|انسخ|شغّل|شغل|نفّذ|نفذ|ثبّت|اعمل|عدّل|عدل|اكتب|كود|سكريبت|ابحث|دوّر|ارسم|رسم|صورة|صور|لوحة|شعار|لوغو|فيديو|كولاب|كومبوزيو|بالنت|ع النت|على النت|انترنت|إنترنت|الويب|تصفح|شوف بالنت|دور بالنت|\.[a-z0-9]{1,5}\b|\b(file|folder|project|readme|open|read|review|analy[sz]e|build|compile|save|install|deploy|execute|run|code|script|search|fix|write|image|images|picture|draw|logo|video|colab|composio|huggingface|hfspace|internet|online|web|browse|google)\b/i
 export const DATE_RE = /تاريخ اليوم|تاريخ هلق|شو اليوم|أي يوم|اي يوم|كم الساعة|الساعة كم|الوقت هلق|what('s| is) (the )?(date|time|day)|today'?s date|what time/i
 export const WEATHER_RE = /طقس|الجو |الجو$|درجة الحرارة|حرارة|weather|temperature/i
 
@@ -178,10 +178,27 @@ const WMO: Record<number, string> = {
   95: 'عاصفة رعدية', 96: 'عاصفة رعدية مع برد', 99: 'عاصفة رعدية قوية'
 }
 
+const NON_CITY = /^(النت|بالنت|انترنت|إنترنت|الإنترنت|الانترنت|الويب|ويب|بالتفصيل|بسرعة|بالضبط|اليوم|بكرا|غداً|غدا|هلق|هلأ|الحين|الليل|النهار|الصباح|المساء|العام|الخاص)$/i
+
 export function cityFrom(input: string): string {
-  const m = input.match(/(?:\bin\s+|في\s+|عن\s+)([؀-ۿA-Za-z]{3,})|(?:^|\s)(ب[؀-ۿ]{3,})/i)
-  return m ? cityAlias(m[1] ?? m[2]) : DEFAULT_CITY
+  const candidates: string[] = []
+  const add = (raw?: string): void => {
+    const v = (raw ?? '').trim()
+    if (!v || v.length < 3) return
+    const bare = v.startsWith('ب') && v.length > 3 ? v.slice(1) : v
+    if (NON_CITY.test(v) || NON_CITY.test(bare)) return
+    candidates.push(cityAlias(v))
+  }
+  // 1) Explicit weather target: "طقس دمشق" / "جو مدينة حلب" / "طقس في بيروت" (require space after preposition so "بدمشق" keeps prefix for geocode)
+  for (const m of input.matchAll(/(?:طقس|جو|حرارة)\s+(?:(?:مدينة|في|بـ?)\s+)?([\u0600-\u06FFA-Za-z]{3,})/gi)) add(m[1])
+  // 2) Preposition + space: "في دمشق", "ب دمشق", "بـ دمشق", "عن دمشق", "in Beirut"
+  for (const m of input.matchAll(/(?:^|\s)(?:في|بـ?|عن|\bin)\s+([\u0600-\u06FFA-Za-z]{3,})/gi)) add(m[1])
+  // 3) Attached Arabic prefix: "بدمشق", "بحلب" (skipping words like "بالنت")
+  for (const m of input.matchAll(/(?:^|\s)(ب[\u0600-\u06FF]{3,})/g)) add(m[1])
+  return candidates[0] ?? DEFAULT_CITY
 }
+
+export const isWeatherError = (ctx: string): boolean => /تعذّر (?:تحديد المدينة|جلب الطقس)/.test(ctx)
 
 // أسماء محكية شائعة بتتحوّل للاسم اللي بيفهمو محرّك البحث عن المدن.
 const CITY_ALIAS: Record<string, string> = { الشام: 'دمشق', بالشام: 'دمشق', شام: 'دمشق', بشام: 'دمشق' }
@@ -206,8 +223,27 @@ async function geocode(name: string): Promise<{ lat: number; lon: number; label:
 
 export async function weatherContext(input: string): Promise<string> {
   try {
-    const place = await geocode(cityFrom(input))
-    if (!place) return 'تعذّر تحديد المدينة المطلوبة للطقس، اسأل المستخدم عن اسمها.'
+    const city = cityFrom(input)
+    let place = await geocode(city)
+    if (!place && city !== DEFAULT_CITY) place = await geocode(DEFAULT_CITY)
+    if (!place) {
+      // Fallback to wttr.in JSON when open-meteo geocoding is unreachable or returns empty
+      try {
+        const cleanCity = city.startsWith('ب') && city.length > 3 ? city.slice(1) : city
+        const wr = await fetch('https://wttr.in/' + encodeURIComponent(cleanCity) + '?format=j1', { signal: AbortSignal.timeout(5000) })
+        if (wr.ok) {
+          const wj = (await wr.json()) as { current_condition?: { temp_C?: string; FeelsLikeC?: string; humidity?: string; windspeedKmph?: string; weatherDesc?: { value?: string }[] }[]; weather?: { date?: string; mintempC?: string; maxtempC?: string }[] }
+          const cc = wj.current_condition?.[0]
+          const w0 = wj.weather?.[0]
+          if (cc?.temp_C) {
+            return `الطقس الحالي بـ${cleanCity} (من wttr.in): ${cc.weatherDesc?.[0]?.value ?? ''}، الحرارة ${cc.temp_C}° (الإحساس ${cc.FeelsLikeC ?? cc.temp_C}°)، الرطوبة ${cc.humidity ?? '?'}%، الرياح ${cc.windspeedKmph ?? '?'} كم/س.` + (w0 ? ` اليوم: ${w0.mintempC}° إلى ${w0.maxtempC}°.` : '')
+          }
+        }
+      } catch {
+        /* ignore fallback failure */
+      }
+      return 'تعذّر تحديد المدينة المطلوبة للطقس، اسأل المستخدم عن اسمها.'
+    }
     const u =
       'https://api.open-meteo.com/v1/forecast?latitude=' + place.lat + '&longitude=' + place.lon +
       '&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code' +

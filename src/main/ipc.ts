@@ -43,7 +43,7 @@ import { needsFreshInfo, needsLocation } from '../core/guidance'
 import { memoryPrompt } from '../core/memory'
 import { autoMemory } from '../core/auto-memory'
 import { runInContext, cancelRun, isUnattended, setRunMaster, addStage, getStages, type RunMode, pushInjection, takeLeftover, emitSteps, getSteps } from '../core/progress'
-import { defaultBuildSteps, seedPlanSteps } from '../core/activity-label'
+import { defaultBuildSteps, defaultSearchSteps, seedPlanSteps } from '../core/activity-label'
 import { createStreamBatcher } from '../core/stream-batch'
 import { ensureCatalogFresh, listCatalog } from '../core/catalog'
 import { apinexFreeIds, hasApinexKey } from '../core/apinex'
@@ -271,7 +271,8 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           {
             const willReview = (o.mode.kind === 'auto' || o.mode.kind === 'council') && analysis.need_tools
             if (analysis.plan?.length) emitSteps(seedPlanSteps(analysis.plan, willReview), 'seed')
-            else if (o.mode.kind === 'auto' || analysis.need_tools) emitSteps(defaultBuildSteps(willReview), 'seed')
+            else if (o.mode.kind === 'auto' || analysis.type === 'code') emitSteps(defaultBuildSteps(willReview), 'seed')
+            else if (analysis.type === 'research' || needsFreshInfo(userMsg)) emitSteps(defaultSearchSteps(), 'seed')
           }
           const project = projectId ? (listProjects().projects.find((p) => p.id === projectId) ?? null) : null
           setTabProject(project)

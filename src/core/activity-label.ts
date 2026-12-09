@@ -117,3 +117,10 @@ export function defaultBuildSteps(includeReview: boolean): PlanStep[] {
   ]
   return titles.map((title, i) => ({ title, status: i === 0 ? 'in_progress' : 'pending' }))
 }
+
+export function defaultSearchSteps(): PlanStep[] {
+  return [
+    { title: 'البحث في الإنترنت وجلب البيانات الحديثة', status: 'in_progress' },
+    { title: 'تجهيز الجواب وتلخيص النتيجة', status: 'pending' }
+  ]
+}
