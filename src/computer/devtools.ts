@@ -6,6 +6,7 @@ import path from 'path'
 import { execFile } from 'child_process'
 import { rp } from './pathbase'
 import { currentMode } from '../core/progress'
+import { weatherContext } from '../core/trivial'
 
 type Handler = (a: Record<string, unknown>) => Promise<string>
 type Def = (name: string, description: string, props: Record<string, unknown>, required: string[], h: Handler) => void
@@ -246,28 +247,115 @@ export async function webFetch(url: string, maxChars: number): Promise<string> {
 }
 
 const RECENT_DF: Record<string, string> = { day: 'd', week: 'w', month: 'm', year: 'y' }
+const WEATHER_Q_RE = /طقس|الجو|حرارة|weather|forecast|temperature/i
+
+type SearchHit = { title: string; href: string; snippet: string; date?: string }
+
+function decodeXml(t: string): string {
+  return t
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+async function googleNewsRssSearch(q: string, n: number): Promise<SearchHit[]> {
+  try {
+    const isAr = /[\u0600-\u06FF]/.test(q)
+    const u = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}${isAr ? '&hl=ar&gl=SY&ceid=SY:ar' : '&hl=en-US&gl=US&ceid=US:en'}`
+    const r = await fetch(u, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 Nerve' } })
+    if (r.status !== 200) return []
+    const xml = await r.text()
+    const hits: SearchHit[] = []
+    const itemRe = /<item>([\s\S]*?)<\/item>/g
+    let m: RegExpExecArray | null
+    while ((m = itemRe.exec(xml)) && hits.length < n) {
+      const b = m[1]
+      const title = decodeXml(/<title>([\s\S]*?)<\/title>/.exec(b)?.[1] ?? '')
+      const href = decodeXml(/<link>([\s\S]*?)<\/link>/.exec(b)?.[1] ?? '')
+      const pub = decodeXml(/<pubDate>([\s\S]*?)<\/pubDate>/.exec(b)?.[1] ?? '')
+      const src = decodeXml(/<source[^>]*>([\s\S]*?)<\/source>/.exec(b)?.[1] ?? '')
+      const date = normDate(pub) || 'غير معروف'
+      if (title && href) hits.push({ title, href, snippet: src ? `المصدر: ${src}` : 'Google News', date })
+    }
+    return hits
+  } catch {
+    return []
+  }
+}
+
+async function wikipediaSearch(q: string, lang: 'ar' | 'en', limit = 3): Promise<SearchHit[]> {
+  try {
+    const u = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&srlimit=${limit}`
+    const r = await fetch(u, { signal: AbortSignal.timeout(6000), headers: { 'user-agent': 'Nerve/1.2 (https://github.com/tareknahas85-star/Nerve)' } })
+    if (r.status !== 200) return []
+    const j = (await r.json()) as { query?: { search?: { title?: string; snippet?: string; timestamp?: string }[] } }
+    return (j.query?.search ?? [])
+      .filter((x) => x.title)
+      .map((x) => {
+        const title = String(x.title)
+        const d = normDate(x.timestamp) || 'ويكيبيديا'
+        return {
+          title: `${title} (${lang === 'ar' ? 'ويكيبيديا' : 'Wikipedia'})`,
+          href: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
+          snippet: decodeXml(String(x.snippet ?? '')),
+          date: d
+        }
+      })
+  } catch {
+    return []
+  }
+}
 
 export async function webSearch(q: string, n: number, recent = ''): Promise<string> {
   try {
-    const df = RECENT_DF[recent] ? '&df=' + RECENT_DF[recent] : ''
-    const r = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + df, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Mozilla/5.0 Nerve' } })
-    if (!r.ok) return `Error: HTTP ${r.status}`
-    const html = await r.text()
-    const hits: { title: string; href: string; snippet: string }[] = []
-    const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/g
-    let m: RegExpExecArray | null
-    while ((m = re.exec(html)) && hits.length < n) {
-      let href = m[1]
-      const ud = href.match(/[?&]uddg=([^&]+)/)
-      if (ud) href = decodeURIComponent(ud[1])
-      if (/duckduckgo\.com\/y\.js/.test(href)) continue // sponsored result, not a real hit
-      hits.push({ title: htmlToText(m[2]), href, snippet: htmlToText(m[3] ?? '') })
+    const weatherPromise = WEATHER_Q_RE.test(q) ? weatherContext(q) : Promise.resolve('')
+    let hits: SearchHit[] = []
+    try {
+      const df = RECENT_DF[recent] ? '&df=' + RECENT_DF[recent] : ''
+      const r = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q) + df, {
+        signal: AbortSignal.timeout(8000),
+        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+      })
+      if (r.status === 200) {
+        const html = await r.text()
+        const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/g
+        let m: RegExpExecArray | null
+        while ((m = re.exec(html)) && hits.length < n) {
+          let href = m[1]
+          const ud = href.match(/[?&]uddg=([^&]+)/)
+          if (ud) href = decodeURIComponent(ud[1])
+          if (/duckduckgo\.com\/y\.js/.test(href)) continue
+          hits.push({ title: htmlToText(m[2]), href, snippet: htmlToText(m[3] ?? '') })
+        }
+      }
+    } catch {
+      /* fallback below */
     }
-    if (!hits.length) return 'ما لقيت نتائج (أو المحرك رفض الطلب). جرّب صياغة تانية.'
-    // Each result gets its page date, so an old page can't pass as the latest news.
-    const dates = await Promise.all(hits.map((h) => pageDateOf(h.href)))
-    const lines = hits.map((h, i) => `[${i + 1}] ${h.title}\n   ${h.href}\n   📅 ${dates[i]}\n   ${h.snippet}`)
-    return `${todayLine()}${recent && RECENT_DF[recent] ? ` · فلتر الحداثة: ${recent}` : ''}\n` + lines.join('\n')
+
+    if (hits.length > 0) {
+      const dates = await Promise.all(hits.map((h) => pageDateOf(h.href)))
+      hits = hits.map((h, i) => ({ ...h, date: dates[i] }))
+    } else {
+      const isAr = /[\u0600-\u06FF]/.test(q)
+      const settled = await Promise.allSettled([
+        googleNewsRssSearch(q, n),
+        ...(isAr ? [wikipediaSearch(q, 'ar', 3), wikipediaSearch(q, 'en', 2)] : [wikipediaSearch(q, 'en', 4)])
+      ])
+      for (const s of settled) if (s.status === 'fulfilled') hits.push(...s.value)
+      hits = hits.slice(0, n)
+    }
+
+    const weather = await weatherPromise
+    const weatherHead = weather && !/تعذّر/.test(weather) ? `[الطقس المباشر الآن]\n${weather}\n\n` : ''
+    if (!hits.length && !weatherHead) return 'ما لقيت نتائج حالياً. جرّب صياغة أبسط أو استعمل weather_forecast إذا السؤال عن الطقس.'
+    const lines = hits.map((h, i) => `[${i + 1}] ${h.title}\n   ${h.href}\n   📅 ${h.date ?? 'غير معروف'}\n   ${h.snippet}`)
+    return weatherHead + `${todayLine()}${recent && RECENT_DF[recent] ? ` · فلتر الحداثة: ${recent}` : ''}\n` + lines.join('\n')
   } catch (e) {
     return 'Error: ' + errMsg(e)
   }
@@ -415,15 +503,8 @@ export function addDevTools(def: Def, handlers: Map<string, Handler>, getSignal?
   cli('gcloud', 'شغّل gcloud (… list / describe للقراءة، وأي تعديل بموافقة).')
   cli('terraform', 'شغّل terraform (validate/plan/show/output للقراءة؛ apply/destroy بموافقة، destroy ممنوع ببناء المشروع).')
 
-  // ---- 2) ويب ----
-  def('web_search', 'ابحث بالإنترنت (DuckDuckGo) وارجع عناوين ورابط وملخص وتاريخ نشر لكل نتيجة (📅) مع تاريخ اليوم. لأسئلة "آخر/أحدث/جديد": صيغ البحث بكلمات الموضوع بدون ما تحط رقم إصدار من ذاكرتك (مثال: "Huawei Watch GT latest model" مش "GT 6")، جرّب صياغتين على الأقل، وانتبه لتاريخ كل نتيجة وقارنو بتاريخ اليوم. recent اختياري: day/week/month/year لتقييد النتائج بالأحدث. بعدها استعمل web_fetch لقراءة الصفحة.', { query: str, max_results: num, recent: str }, ['query'], async (a) => {
-    const q = s(a.query).trim()
-    if (!q) return 'Error: query فاضية'
-    return webSearch(q, Math.min(10, Math.max(1, Number(a.max_results) || 6)), s(a.recent).trim().toLowerCase())
-  })
-  def('web_fetch', 'اجلب صفحة ويب (http/https) وارجع نصها بدون HTML مع تاريخ الصفحة (📅) وتاريخ اليوم. ما بينزّل ملفات وما بيفتح عناوين محلية/داخلية.', { url: str, max_chars: num }, ['url'], async (a) =>
-    webFetch(s(a.url).trim(), Math.min(60000, Math.max(500, Number(a.max_chars) || 12000)))
-  )
+  // ---- 2) ويب وطقس ----
+  addWebTools(def)
 
   // ---- 3) ملفات وأرشيف وبيانات ----
   def('file_search', 'ابحث عن نص/Regex داخل محتوى الملفات بمجلد (بيتجاهل node_modules/.git). اختياري glob متل *.ts وmax_results.', { pattern: str, path: str, glob: str, max_results: num }, ['pattern'], async (a) =>
@@ -495,6 +576,24 @@ export function addDevTools(def: Def, handlers: Map<string, Handler>, getSignal?
     const pc = handlers.get('pc_run')
     if (!pc) return 'Error: pc_run مو متاح.'
     return pc({ command: `Expand-Archive -LiteralPath ${psq(rp(s(a.zip)))} -DestinationPath ${psq(rp(s(a.dest)))}; 'extracted'`, timeout_seconds: 300 })
+  })
+}
+
+/** Lightweight web & live weather tools, always available even when PC control is switched off. */
+export function addWebTools(def: Def): void {
+  const str = { type: 'string' }
+  const num = { type: 'number' }
+  def('web_search', 'ابحث بالإنترنت وارجع عناوين وروابط وملخص وتاريخ نشر (📅) مع تاريخ اليوم. يبحث عبر DuckDuckGo وأخبار Google وWikipedia وبيانات الطقس الحية عند الحاجة. recent اختياري: day/week/month/year.', { query: str, max_results: num, recent: str }, ['query'], async (a) => {
+    const q = s(a.query).trim()
+    if (!q) return 'Error: query فاضية'
+    return webSearch(q, Math.min(10, Math.max(1, Number(a.max_results) || 6)), s(a.recent).trim().toLowerCase())
+  })
+  def('web_fetch', 'اجلب صفحة ويب (http/https) وارجع نصها بدون HTML مع تاريخ الصفحة (📅) وتاريخ اليوم. ما بينزّل ملفات وما بيفتح عناوين محلية/داخلية.', { url: str, max_chars: num }, ['url'], async (a) =>
+    webFetch(s(a.url).trim(), Math.min(60000, Math.max(500, Number(a.max_chars) || 12000)))
+  )
+  def('weather_forecast', 'احصل فوراً على حالة الطقس الحالية وتوقعات الـ 7 أيام القادمة لأي مدينة (عربية أو إنجليزية مثل دمشق أو Aleppo أو London) عبر Open-Meteo.', { city: str }, ['city'], async (a) => {
+    const c = s(a.city).trim() || 'دمشق'
+    return weatherContext('الطقس في ' + c)
   })
 }
 

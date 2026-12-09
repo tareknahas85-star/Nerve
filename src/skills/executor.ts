@@ -8,7 +8,7 @@ import { loadSkill } from './loader'
 import { buildToolset } from '../mcp/runtime'
 import type { Project } from '../core/workspace'
 import { currentMode, currentSignal } from '../core/progress'
-import { isTrivialChat, localSuitable, liveContext, tryLocalChat, preferGood, noteResult } from '../core/trivial'
+import { isTrivialChat, localSuitable, liveContext, tryLocalChat, preferGood, noteResult, WEATHER_RE, isWeatherError } from '../core/trivial'
 import { computerEnabled } from '../computer/control'
 import { BROWSER_HINT, FRESH_HINT, LOCATION_HINT, SHAMI_HINT, needsBrowser, needsFreshInfo, needsLocation } from '../core/guidance'
 import { delegationHint, isGoAhead, modelInput, routingInput } from '../core/delegation'
@@ -81,16 +81,19 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   // ما بينطبق على مشروع سري ولا على موديل مختار يدوياً ولا على طلبات الملفات/التنفيذ.
   if (!go && !project && !picked1 && !buildReq && (!mode || mode.kind === 'free' || mode.kind === 'auto') && isTrivialChat(userInput)) {
     const live = await liveContext(userInput)
+    const weatherFailed = WEATHER_RE.test(userInput) && isWeatherError(live)
     // بدون أدوات: نشيل تعليمات "استدعِ أداة" (FRESH/LOCATION) لأنها بتضلّل الموديل، والمعلومة الحيّة جاية من البرنامج.
     const sys = systemPrompt.replace(FRESH_HINT, '').replace(LOCATION_HINT, '').replace(BROWSER_HINT, '') + live
-    const loc = localSuitable(userInput) ? await tryLocalChat(userInput, history, sys, currentSignal()) : null
+    const loc = !weatherFailed && localSuitable(userInput) ? await tryLocalChat(userInput, history, sys, currentSignal()) : null
     if (loc) {
       const id = 'ollama:' + loc.model
       return { content: loc.content, modelUsed: id, success: true, triedModels: [id], toolsUsed: [] as string[], failures: [] as { model: string; reason: string }[], modelDetail: loc.model + ' (محلي)', startedAt: Date.now() - loc.ms }
     }
-    const res = await executeWithFallback(preferGood(modelsToTry), userInput, analysis, sys, null, history, {})
-    noteResult((res.failures ?? []).map((f) => f.model), res.success ? res.modelUsed : undefined)
-    return res
+    if (!weatherFailed) {
+      const res = await executeWithFallback(preferGood(modelsToTry), userInput, analysis, sys, null, history, {})
+      noteResult((res.failures ?? []).map((f) => f.model), res.success ? res.modelUsed : undefined)
+      return res
+    }
   }
   let toolset: Awaited<ReturnType<typeof buildToolset>> = null
   // With an active project, file tools are offered whenever the request looks project/file related, even if the master did not flag tools.

@@ -1882,3 +1882,17 @@ test('Nerve v1.2.3: public release readiness, Linux/Windows updater manifests, a
   assert.match(relWf, /Nerve-\*-linux\.deb/)
   assert.match(relWf, /Nerve-\*-linux\.AppImage/)
 })
+
+test('Nerve v1.2.4: web/weather city extraction skips بالنت, blocks trivial local hijack, and strips think tags in master', async () => {
+  const { parseAnalysis } = await import('../src/core/master')
+  assert.equal(cityFrom('شوف بالنت و عطيني توقعات الطقس ب دمشق اليوم'), 'دمشق')
+  assert.equal(cityFrom('كيف الطقس بحلب بكرا؟'), 'بحلب')
+  assert.equal(isTrivialChat('شوف بالنت و عطيني توقعات الطقس ب دمشق اليوم'), false)
+
+  const parsed = parseAnalysis(
+    '<think>\nreasoning...\n</think>\n{"complexity":"simple","type":"research","need_skill":"none","need_tools":true,"reason":"ok"}'
+  )
+  assert.ok(parsed)
+  assert.equal(parsed?.type, 'research')
+  assert.equal(parsed?.need_tools, true)
+})
