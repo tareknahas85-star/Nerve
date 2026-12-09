@@ -97,6 +97,15 @@ export function registerUpdateHandlers(): void {
     if (!app.isPackaged) {
       return { ok: false, note: 'التحديث من داخل البرنامج بيشتغل بالنسخة المركّبة بس، مش بوضع التطوير' }
     }
+    if (process.platform === 'linux' && !process.env.APPIMAGE) {
+      const r = await checkUpdate()
+      const target = r.url || `https://github.com/${REPO}/releases/latest`
+      void shell.openExternal(target)
+      return {
+        ok: false,
+        note: 'نسخة .deb على أوبونتو بتتحدث بتنزيل الحزمة الجديدة (فتحنا صفحة الإصدار). للتحديث التلقائي المباشر استعمل نسخة AppImage.'
+      }
+    }
     wantInstall = true
     try {
       send('update:progress', { stage: 'checking' })

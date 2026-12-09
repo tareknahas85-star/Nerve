@@ -1862,3 +1862,23 @@ test('Nerve v1.2.2: activity labels, STATE.md checklist parsing, Windows cmd quo
   assert.ok(filtered.length <= 12)
   assert.equal(filtered[0].name, 'wpf-desktop-ui')
 })
+
+test('Nerve v1.2.3: public release readiness, Linux/Windows updater manifests, and clean packaging config', async () => {
+  const { interpretRelease } = await import('../src/core/update-state')
+  const avail = interpretRelease(
+    200,
+    { tag_name: 'v1.2.3', html_url: 'https://github.com/tareknahas85-star/Nerve/releases/tag/v1.2.3' },
+    '1.2.1'
+  )
+  assert.equal(avail.status, 'available')
+  assert.equal(avail.latest, 'v1.2.3')
+
+  const builderCfg = fs.readFileSync(path.join(process.cwd(), 'electron-builder.yml'), 'utf8')
+  assert.equal(/scrcpy-server\.jar/i.test(builderCfg), false)
+
+  const relWf = fs.readFileSync(path.join(process.cwd(), '.github', 'workflows', 'release-assets.yml'), 'utf8')
+  assert.match(relWf, /latest\.yml/)
+  assert.match(relWf, /latest-linux\.yml/)
+  assert.match(relWf, /Nerve-\*-linux\.deb/)
+  assert.match(relWf, /Nerve-\*-linux\.AppImage/)
+})

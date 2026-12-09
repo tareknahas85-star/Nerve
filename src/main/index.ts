@@ -23,6 +23,9 @@ if (process.env.NERVE_CDP_PORT && /^\d{4,5}$/.test(process.env.NERVE_CDP_PORT)) 
   app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1')
   app.commandLine.appendSwitch('remote-allow-origins', '*')
 }
+if (process.platform === 'linux' && process.env.APPIMAGE) {
+  app.commandLine.appendSwitch('no-sandbox')
+}
 
 setupUserData()
 
@@ -156,7 +159,13 @@ app.whenReady().then(() => {
   })
 
   createWindow()
-  createTray()
+  if (process.platform !== 'linux') {
+    try {
+      createTray()
+    } catch {
+      /* tray unavailable */
+    }
+  }
   try {
     globalShortcut.register('CommandOrControl+Alt+Space', () => {
       showMain()

@@ -1,50 +1,89 @@
 name: Release assets
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to attach the files to (e.g. v1.0.0)
+        description: Release tag (e.g. v1.2.3)
         required: true
 permissions:
   contents: write
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Nerve $TAG" --generate-notes
   linux:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - run: sudo apt-get update && (sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2)
       - run: npm ci
       - run: npm run build
       - run: npx electron-builder --linux AppImage deb --publish never
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.inputs.tag }}" release/Nerve-*-linux.* --clobber
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" release/Nerve-*-linux.AppImage release/Nerve-*-linux.deb release/latest-linux.yml --clobber
   windows:
+    needs: prepare
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npx electron-builder --win nsis --publish never
-      - shell: bash
+      - id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          if echo "$ASSETS" | grep -q -- '-setup.exe$' && echo "$ASSETS" | grep -qx 'latest.yml'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        run: npm ci
+      - if: steps.check.outputs.skip != 'true'
+        run: npm run build
+      - if: steps.check.outputs.skip != 'true'
+        run: npx electron-builder --win nsis --publish never
+      - if: steps.check.outputs.skip != 'true'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           f=$(ls release/Nerve-*-setup.exe | head -1)
-          gh release upload "${{ github.event.inputs.tag }}" "$f" --clobber
+          gh release upload "${{ needs.prepare.outputs.tag }}" "$f" "${f}.blockmap" release/latest.yml --clobber
   checksums:
-    needs: [linux, windows]
+    needs: [prepare, linux, windows]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -52,6 +91,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           mkdir dl && cd dl
-          gh release download "${{ github.event.inputs.tag }}" --pattern 'Nerve-*'
+          gh release download "${{ needs.prepare.outputs.tag }}" --pattern 'Nerve-*'
           sha256sum Nerve-* > SHA256SUMS.txt
-          gh release upload "${{ github.event.inputs.tag }}" SHA256SUMS.txt --clobber
+          gh release upload "${{ needs.prepare.outputs.tag }}" SHA256SUMS.txt --clobber

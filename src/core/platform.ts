@@ -1,3 +1,4 @@
+import { spawn } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 
@@ -13,4 +14,28 @@ export function findOnPath(name: string): string | null {
     if (fs.existsSync(p)) return p
   }
   return null
+}
+
+/** Launches an interactive command inside the desktop's terminal emulator on Linux/Ubuntu. */
+export function spawnLinuxTerminal(shellCmd: string): boolean {
+  if (!isLinux) return false
+  const wrapped = `${shellCmd}; echo ""; read -rp "Done. Press Enter to close..." _`
+  const terms: { bin: string; args: string[] }[] = [
+    { bin: 'gnome-terminal', args: ['--', 'bash', '-lc', wrapped] },
+    { bin: 'x-terminal-emulator', args: ['-e', 'bash', '-lc', wrapped] },
+    { bin: 'konsole', args: ['-e', 'bash', '-lc', wrapped] },
+    { bin: 'xfce4-terminal', args: ['-x', 'bash', '-lc', wrapped] },
+    { bin: 'xterm', args: ['-e', 'bash', '-lc', wrapped] }
+  ]
+  for (const t of terms) {
+    const p = findOnPath(t.bin)
+    if (!p) continue
+    try {
+      spawn(p, t.args, { detached: true, stdio: 'ignore' }).unref()
+      return true
+    } catch {
+      /* try next terminal emulator */
+    }
+  }
+  return false
 }
