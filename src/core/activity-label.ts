@@ -124,3 +124,18 @@ export function defaultSearchSteps(): PlanStep[] {
     { title: 'تجهيز الجواب وتلخيص النتيجة', status: 'pending' }
   ]
 }
+
+/** Extracts a concise single-line preview of a user turn for timeline dot tooltips. */
+export function cleanTurnPreview(raw: string, maxLen = 44): string {
+  const s = (raw ?? '')
+    .replace(/\[📎[^\]]*\]/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[*_~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!s) return ''
+  return s.length > maxLen ? s.slice(0, Math.max(1, maxLen - 1)).trimEnd() + '…' : s
+}

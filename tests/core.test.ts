@@ -2031,3 +2031,32 @@ test('Nerve v1.2.6: satisfiesNodeEngine comparator checks and cleanCmdError git 
     'fatal: repository not found'
   )
 })
+
+test('stripManagedMcpParams hides user_google_email for google-workspace even after find_tool', async () => {
+  const { stripManagedMcpParams } = await import('../src/mcp/runtime')
+  const schema = {
+    type: 'object',
+    properties: {
+      user_google_email: { type: 'string' },
+      query: { type: 'string' }
+    },
+    required: ['user_google_email', 'query']
+  }
+  const stripped = stripManagedMcpParams('google-workspace', 'user@gmail.com', schema)
+  assert.ok(stripped)
+  assert.equal('user_google_email' in (stripped.properties ?? {}), false)
+  assert.deepEqual(stripped.required, ['query'])
+  // Original schema stays unmutated and non-google servers stay untouched.
+  assert.equal('user_google_email' in schema.properties, true)
+  const untouched = stripManagedMcpParams('filesystem', 'user@gmail.com', schema)
+  assert.equal('user_google_email' in (untouched?.properties ?? {}), true)
+})
+
+test('cleanTurnPreview strips markdown/attachment noise and truncates cleanly', async () => {
+  const { cleanTurnPreview } = await import('../src/core/activity-label')
+  assert.equal(cleanTurnPreview('[📎 مرفق: screen.png]\n**افحص** `src/app.ts` و[الرابط](https://example.com)'), 'افحص src/app.ts والرابط')
+  assert.equal(cleanTurnPreview('```ts\nconst x = 1\n```\nاختبار قصير'), 'اختبار قصير')
+  const clipped = cleanTurnPreview('أريد فحص جميع الملفات وتحديث التصميم وإصلاح الأخطاء الموجودة هنا الآن', 25)
+  assert.equal(clipped.endsWith('…'), true)
+  assert.equal(clipped.length <= 25, true)
+})

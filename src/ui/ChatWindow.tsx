@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { ModelPicker } from './ModelPicker'
 import { startLiveAudio } from './live-audio'
@@ -6,7 +6,8 @@ import { startWake } from './wake-audio'
 import { ArrowUp, AudioLines, Bot, Check, Copy, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, SlidersHorizontal, Sparkles, Square, Video as VideoIcon, X } from 'lucide-react'
 import { LiveToolFeed, mergeToolEvent, type LiveToolItem } from './chat/LiveToolFeed'
 import { LiveStepCard } from './chat/LiveStepCard'
-import { formatActivityLabel } from '../core/activity-label'
+import { ChatTimelineDots, type TimelineTurn } from './chat/ChatTimelineDots'
+import { cleanTurnPreview, formatActivityLabel } from '../core/activity-label'
 import { MediaPanel } from './MediaPanel'
 import { MediaCard } from './MediaCard'
 import { encodeMediaMsg, parseMediaMsg, type MediaRef } from '../core/media-msg'
@@ -740,6 +741,10 @@ export function ChatWindow({
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
   const [loading, setLoading] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const chatScrollRef = useRef<HTMLDivElement>(null)
+  const [activeTurnIndex, setActiveTurnIndex] = useState<number | null>(null)
+  const [flashTurnIndex, setFlashTurnIndex] = useState<number | null>(null)
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const convIdRef = useRef<string | null>(conversationId)
   const [progress, setProgress] = useState('')
   const [agents, setAgents] = useState<AgentCard[]>([])
@@ -1182,6 +1187,66 @@ export function ChatWindow({
   const [retrying, setRetrying] = useState(false)
   const [retryNote, setRetryNote] = useState('')
 
+  const timelineTurns = useMemo<TimelineTurn[]>(() => {
+    const out: TimelineTurn[] = []
+    let stage = 0
+    for (let i = 0; i < messages.length; i++) {
+      if (retrying && i === messages.length - 1) continue
+      const m = messages[i]
+      if (m.role !== 'user') continue
+      stage += 1
+      const next = messages[i + 1]
+      out.push({
+        msgIndex: i,
+        stageNum: stage,
+        preview: cleanTurnPreview(m.content),
+        at: m.at,
+        hasReply: !!next && next.role === 'assistant'
+      })
+    }
+    return out
+  }, [messages, retrying])
+
+  const updateActiveTurn = useCallback(() => {
+    const scroller = chatScrollRef.current
+    if (!scroller || timelineTurns.length < 2) return
+    const topCutoff = scroller.getBoundingClientRect().top + scroller.clientHeight * 0.35
+    const nodes = scroller.querySelectorAll<HTMLElement>('[data-turn-anchor]')
+    let current = timelineTurns[0].msgIndex
+    nodes.forEach((node) => {
+      const idx = Number(node.dataset.turnAnchor)
+      if (Number.isFinite(idx) && node.getBoundingClientRect().top <= topCutoff) {
+        current = idx
+      }
+    })
+    setActiveTurnIndex((prev) => (prev === current ? prev : current))
+  }, [timelineTurns])
+
+  useEffect(() => {
+    if (timelineTurns.length < 2) {
+      setActiveTurnIndex(null)
+      return
+    }
+    updateActiveTurn()
+  }, [timelineTurns, updateActiveTurn])
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    }
+  }, [])
+
+  const jumpToTurn = useCallback((msgIndex: number) => {
+    const scroller = chatScrollRef.current
+    const el = scroller?.querySelector<HTMLElement>(`[data-turn-anchor="${msgIndex}"]`)
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setActiveTurnIndex(msgIndex)
+    setFlashTurnIndex(msgIndex)
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    flashTimerRef.current = setTimeout(() => setFlashTurnIndex(null), 1400)
+  }, [])
+
   useEffect(
     () =>
       window.api.onStream((id, kind, t) => {
@@ -1409,8 +1474,10 @@ export function ChatWindow({
         <CostDashboard messages={messages} />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <ChatTimelineDots turns={timelineTurns} activeTurnIndex={activeTurnIndex} onJump={jumpToTurn} />
+        <div ref={chatScrollRef} onScroll={updateActiveTurn} className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
           {messages.length === 0 && !loading && (
             <div className="pt-8 text-center">
               <div className="text-lg font-bold">شو حابب ننجز سوا اليوم؟</div>
@@ -1449,7 +1516,14 @@ export function ChatWindow({
 
           {messages.map((msg, i) =>
             retrying && i === messages.length - 1 ? null : msg.role === 'user' ? (
-              <div key={i} className="group ms-auto w-fit max-w-[80%]">
+              <div
+                key={i}
+                data-turn-anchor={i}
+                className={
+                  'group ms-auto w-fit max-w-[80%] scroll-mt-4 rounded-3xl transition-all duration-500' +
+                  (flashTurnIndex === i ? ' bg-primary/5 ring-2 ring-primary/50' : '')
+                }
+              >
                 {editIdx === i ? (
                   <div className="min-w-[300px] max-w-full rounded-2xl border border-primary bg-surface p-3 shadow-card">
                     <textarea
@@ -1582,6 +1656,7 @@ export function ChatWindow({
           )}
           <div ref={bottomRef} />
         </div>
+      </div>
       </div>
 
       <div

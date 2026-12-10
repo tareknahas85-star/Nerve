@@ -256,7 +256,8 @@ const api = {
     google: (action: 'connect' | 'test' | 'quick') => ipcRenderer.invoke('accounts:google', action),
     googleDisconnect: () => ipcRenderer.invoke('accounts:googleDisconnect'),
     googleCreds: () => ipcRenderer.invoke('accounts:googleCreds'),
-    googleSetup: (idOrJson: string, secret: string) => ipcRenderer.invoke('accounts:googleSetup', idOrJson, secret)
+    googleSetup: (idOrJson: string, secret: string) => ipcRenderer.invoke('accounts:googleSetup', idOrJson, secret),
+    googleImportFile: () => ipcRenderer.invoke('accounts:googleImportFile')
   },
   masterMemory: {
     get: () => ipcRenderer.invoke('mm:get'),
@@ -357,6 +358,7 @@ const api = {
     close: (): Promise<SideStateInfo> => ipcRenderer.invoke('side:close'),
     back: (): Promise<SideStateInfo> => ipcRenderer.invoke('side:back'),
     reload: (): Promise<SideStateInfo> => ipcRenderer.invoke('side:reload'),
+    openExternal: (url?: string): Promise<{ ok: boolean; url?: string; error?: string }> => ipcRenderer.invoke('side:openExternal', url),
     setWidth: (w: number): Promise<SideStateInfo> => ipcRenderer.invoke('side:setWidth', w),
     setOverlay: (on: boolean): Promise<SideStateInfo> => ipcRenderer.invoke('side:setOverlay', on),
     clearData: (): Promise<boolean> => ipcRenderer.invoke('side:clearData'),

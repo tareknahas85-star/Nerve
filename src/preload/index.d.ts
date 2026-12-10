@@ -342,6 +342,7 @@ declare global {
         close: () => Promise<SideStateInfo>
         back: () => Promise<SideStateInfo>
         reload: () => Promise<SideStateInfo>
+        openExternal: (url?: string) => Promise<{ ok: boolean; url?: string; error?: string }>
         setWidth: (w: number) => Promise<SideStateInfo>
         setOverlay: (on: boolean) => Promise<SideStateInfo>
         clearData: () => Promise<boolean>
@@ -460,8 +461,9 @@ declare global {
         setWrite: (server: string, on: boolean) => Promise<string[]>
         google: (action: 'connect' | 'test' | 'quick') => Promise<{ ok: boolean; message: string }>
         googleDisconnect: () => Promise<{ ok: boolean }>
-        googleCreds: () => Promise<{ hasCreds: boolean; clientTail: string; hasToken?: boolean }>
+        googleCreds: () => Promise<{ hasCreds: boolean; clientTail: string; hasToken?: boolean; staleDeleted?: boolean }>
         googleSetup: (idOrJson: string, secret: string) => Promise<{ ok: boolean; error?: string }>
+        googleImportFile: () => Promise<{ ok: boolean; cancelled?: boolean; clientTail?: string; error?: string }>
       }
       masterMemory: {
         get: () => Promise<MasterMemoryView>

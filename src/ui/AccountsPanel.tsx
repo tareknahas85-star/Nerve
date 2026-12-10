@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { askConfirm } from './components/confirm'
-import { Loader2, Plug, PlugZap, Plus, RefreshCw, Settings2 } from 'lucide-react'
+import { FolderOpen, Loader2, Plug, PlugZap, Plus, RefreshCw, Settings2 } from 'lucide-react'
 import { CheckButton, CheckPanel, useFullCheck } from './FullCheck'
 import { INTEREST_CATS, InterestsModal } from './InterestsModal'
 import { Chip, Modal, Toggle, cardCls, inputCls, primaryBtn, ghostBtn } from './components/ui'
@@ -63,7 +63,11 @@ function GoogleCard() {
       setWrite(a.writeServers.includes(GOOGLE))
       setHasCreds(c.hasCreds)
       setTail(c.clientTail)
-      if (!c.hasCreds) setStatus('needs-setup')
+      if (c.staleDeleted) {
+        setEditing(true)
+        setStatus('needs-setup')
+        setMsg({ ok: false, text: 'الـ Client ID الحالي محذوف في Google Cloud (401 deleted_client). استورد ملف client_secret.json جديد.' })
+      } else if (!c.hasCreds) setStatus('needs-setup')
       else if (!a.googleEmail) setStatus('disconnected')
       else if (c.hasToken) setStatus('connected')
       else await check()
@@ -85,6 +89,23 @@ function GoogleCard() {
     setTail(c.clientTail)
     setStatus('disconnected')
     setMsg({ ok: true, text: 'انحفظ الإعداد. هلأ اكتب إيميلك ودوس اتصل.' })
+  }
+
+  const importClientFile = async (): Promise<void> => {
+    setBusy('setup')
+    setMsg(null)
+    const r = await window.api.accounts.googleImportFile()
+    setBusy(null)
+    if (r.cancelled) return
+    if (!r.ok) return setMsg({ ok: false, text: r.error ?? 'فشل استيراد الملف' })
+    setCid('')
+    setSecret('')
+    setEditing(false)
+    setHasCreds(true)
+    const c = await window.api.accounts.googleCreds()
+    setTail(c.clientTail)
+    setStatus(c.hasToken ? 'connected' : 'disconnected')
+    setMsg({ ok: true, text: 'انحفظ ملف الاعتماد الجديد. جرّب «اتصل» أو «اختبار».' })
   }
 
   const saveEmail = async (): Promise<string | null> => {
@@ -176,9 +197,12 @@ function GoogleCard() {
               autoComplete="off"
             />
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button className={primaryBtn} disabled={busy !== null || !cid.trim()} onClick={saveSetup}>
               {busy === 'setup' ? <Loader2 size={14} className="animate-spin" /> : 'حفظ الإعداد'}
+            </button>
+            <button className={ghostBtn + ' border border-outline'} disabled={busy !== null} onClick={() => void importClientFile()}>
+              <FolderOpen size={14} /> استيراد client_secret.json
             </button>
             {hasCreds && (
               <button className={ghostBtn + ' border border-outline'} onClick={() => setEditing(false)}>
