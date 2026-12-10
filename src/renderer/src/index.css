@@ -200,3 +200,80 @@
   --danger: 251 113 133;
   --bubble: 18 58 76;
 }
+
+/* ثيم tana lap (TaNa Lab Visual Identity v1.0) */
+@font-face {
+  font-family: 'Readex Pro';
+  src: url('./assets/fonts/ReadexPro-Arabic.woff2') format('woff2');
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-089F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB1D-FB4F;
+}
+@font-face {
+  font-family: 'Readex Pro';
+  src: url('./assets/fonts/ReadexPro-Latin.woff2') format('woff2');
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('./assets/fonts/SpaceGrotesk-Latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./assets/fonts/JetBrainsMono-Latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root.tanalab {
+  --bg: 246 246 248;       /* #F6F6F8 */
+  --surface: 255 255 255;  /* #FFFFFF */
+  --surface2: 236 236 241;
+  --outline: 227 227 232;  /* #E3E3E8 */
+  --fg: 17 18 22;          /* #111216 */
+  --muted: 94 98 112;      /* #5E6270 */
+  --primary: 215 25 46;    /* #D7192E */
+  --tl-blue: 31 95 224;    /* #1F5FE0 */
+  --success: 22 163 74;
+  --warning: 217 119 6;
+  --danger: 215 25 46;
+  --bubble: 232 238 252;
+}
+:root.tanalab.dark {
+  --bg: 11 11 15;          /* #0B0B0F */
+  --surface: 21 21 27;     /* #15151B */
+  --surface2: 29 29 38;
+  --outline: 38 38 49;     /* #262631 */
+  --fg: 244 244 246;       /* #F4F4F6 */
+  --muted: 154 154 168;    /* #9A9AA8 */
+  --primary: 255 46 67;    /* #FF2E43 */
+  --tl-blue: 61 123 255;   /* #3D7BFF */
+  --success: 52 211 153;
+  --warning: 251 191 36;
+  --danger: 255 77 94;
+  --bubble: 28 35 58;
+}
+:root.tanalab body {
+  font-family: 'Space Grotesk', 'Readex Pro', 'Noto Sans Arabic', Tahoma, system-ui, sans-serif;
+}
+:root.tanalab code,
+:root.tanalab pre,
+:root.tanalab .font-mono {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+}
+:root.tanalab .rounded-card {
+  border-radius: 12px;
+}
+:root.tanalab a:not([class*='bg-']) {
+  color: rgb(var(--tl-blue));
+}

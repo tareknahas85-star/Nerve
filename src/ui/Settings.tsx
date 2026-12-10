@@ -1,5 +1,10 @@
 import { useState } from 'react'
-import { PageShell } from './components/ui'
+import { Moon, Sun } from 'lucide-react'
+import { cardCls, ghostBtn, PageShell } from './components/ui'
+import { PALETTES, useTheme } from './ThemeContext'
+import syriaEagle from '../renderer/src/assets/syria-eagle.svg'
+import tanalabMarkDark from '../renderer/src/assets/tanalab-mark-dark.svg'
+import tanalabMarkLight from '../renderer/src/assets/tanalab-mark-light.svg'
 import { MemoryPanel } from './MemoryPanel'
 import { MasterMemoryPanel } from './MasterMemoryPanel'
 import { LocationPanel } from './LocationPanel'
@@ -48,6 +53,7 @@ export function Settings({ variant: _variant = 'page' }: { onClose?: () => void;
       </div>
       {tab === 'general' && (
         <>
+          <ThemePanel />
           <LocationPanel />
           <SecurityPanel />
           <TransferPanel />
@@ -63,5 +69,87 @@ export function Settings({ variant: _variant = 'page' }: { onClose?: () => void;
         </>
       )}
     </PageShell>
+  )
+}
+
+function ThemePanel() {
+  const { theme, setTheme, palette, setPalette } = useTheme()
+  return (
+    <div className={cardCls + ' mb-4 space-y-3'}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-sm font-semibold">المظهر والهوية (Theme)</div>
+          <div className="text-xs text-muted">اختر بين الوضع الفاتح والداكن أو بدّل بين ثيمات نيرف و«ثيم tana lap» بنقرة.</div>
+        </div>
+        <div className="flex items-center gap-1.5 rounded-full border border-outline bg-bg p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setTheme('light')}
+            className={'flex items-center gap-1 rounded-full px-3 py-1 transition ' + (theme === 'light' ? 'bg-primary text-white' : 'text-muted hover:text-fg')}
+          >
+            <Sun size={13} /> فاتح
+          </button>
+          <button
+            type="button"
+            onClick={() => setTheme('dark')}
+            className={'flex items-center gap-1 rounded-full px-3 py-1 transition ' + (theme === 'dark' ? 'bg-primary text-white' : 'text-muted hover:text-fg')}
+          >
+            <Moon size={13} /> داكن
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {PALETTES.map((p) => {
+          const active = palette === p.id
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setPalette(p.id)}
+              className={
+                'flex items-center gap-2.5 rounded-xl border px-3 py-2 text-start text-xs transition ' +
+                (active ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-outline bg-surface2/50 hover:bg-surface2')
+              }
+            >
+              {p.id === 'tanalab' ? (
+                <img src={theme === 'dark' ? tanalabMarkDark : tanalabMarkLight} alt="" className="h-5 w-5 shrink-0 object-contain" />
+              ) : p.id === 'syrian' ? (
+                <img src={syriaEagle} alt="" className="h-5 w-5 shrink-0 object-contain" />
+              ) : (
+                <span className="h-4 w-4 shrink-0 rounded-full border border-outline" style={{ background: p.color }} />
+              )}
+              <span className="truncate">{p.label}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-outline/60 pt-2 text-xs">
+        <span className="text-muted">اختصار سريع:</span>
+        <button
+          type="button"
+          className={ghostBtn + ' flex items-center gap-1.5 border border-outline text-xs'}
+          onClick={() => {
+            setPalette('tanalab')
+            setTheme('light')
+          }}
+        >
+          <img src={tanalabMarkLight} alt="" className="h-4 w-4 object-contain" />
+          ثيم tana lap · فاتح
+        </button>
+        <button
+          type="button"
+          className={ghostBtn + ' flex items-center gap-1.5 border border-outline text-xs'}
+          onClick={() => {
+            setPalette('tanalab')
+            setTheme('dark')
+          }}
+        >
+          <img src={tanalabMarkDark} alt="" className="h-4 w-4 object-contain" />
+          ثيم tana lap · داكن
+        </button>
+      </div>
+    </div>
   )
 }
