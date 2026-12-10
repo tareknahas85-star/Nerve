@@ -9,6 +9,7 @@ import { googleNativeFetch } from './google-native'
 import { orderCustom, type Prefer, type ScanLite } from './custom-order'
 import { curateModels } from './model-curator'
 import { ensureOllama } from './ollama'
+import { noteProviderSynced } from './provider-sync'
 
 export type Tier = 'TIER_1_FREE' | 'TIER_2_CHEAP' | 'TIER_3_EXPENSIVE'
 export type CustomModel = {
@@ -65,6 +66,7 @@ export function setDirectModels(p: string, ids: string[]): void {
     return true
   })
   writeJson(DIRECT_FILE, all)
+  noteProviderSynced(p)
 }
 function directView(p: string, model: string, enabled = true): CustomModel {
   const d = DIRECT[p]
@@ -273,9 +275,12 @@ async function probe(url: string, pick: (j: any) => string[]): Promise<string[] 
 }
 
 export async function detectLocalModels(): Promise<LocalRuntime[]> {
-  let [ollama, lmstudio] = await Promise.all([
+  let [ollama, lmstudio, jan, llamacpp, vllm] = await Promise.all([
     probe('http://127.0.0.1:11434/api/tags', (j) => (j.models ?? []).map((m: { name: string }) => m.name)),
-    probe('http://127.0.0.1:1234/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id))
+    probe('http://127.0.0.1:1234/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id)),
+    probe('http://127.0.0.1:1337/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id)),
+    probe('http://127.0.0.1:8080/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id)),
+    probe('http://127.0.0.1:8000/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id))
   ])
   if (!ollama && (await ensureOllama().catch(() => false))) {
     ollama = await probe('http://127.0.0.1:11434/api/tags', (j) => (j.models ?? []).map((m: { name: string }) => m.name))
@@ -283,7 +288,35 @@ export async function detectLocalModels(): Promise<LocalRuntime[]> {
   const out: LocalRuntime[] = []
   if (ollama) out.push({ runtime: 'Ollama', baseURL: 'http://127.0.0.1:11434/v1', models: ollama })
   if (lmstudio) out.push({ runtime: 'LM Studio', baseURL: 'http://127.0.0.1:1234/v1', models: lmstudio })
+  if (jan) out.push({ runtime: 'Jan', baseURL: 'http://127.0.0.1:1337/v1', models: jan })
+  if (llamacpp) out.push({ runtime: 'llama.cpp / LocalAI', baseURL: 'http://127.0.0.1:8080/v1', models: llamacpp })
+  if (vllm) out.push({ runtime: 'vLLM Local', baseURL: 'http://127.0.0.1:8000/v1', models: vllm })
+  noteProviderSynced('local')
   return out
+}
+
+/** Scans all running local runtimes and automatically imports any uninstalled local models into Nerve. */
+export async function syncAllLocalModels(): Promise<{ runtimes: LocalRuntime[]; added: number; syncedAt: number }> {
+  const runtimes = await detectLocalModels()
+  const existing = listCustomModels()
+  const addedList: CustomModel[] = []
+  for (const rt of runtimes) {
+    for (const model of rt.models) {
+      const dup = existing.some((x) => x.model === model && x.baseURL === rt.baseURL) || addedList.some((x) => x.model === model && x.baseURL === rt.baseURL)
+      if (dup) continue
+      addedList.push({
+        id: newId(),
+        name: `${model} (${rt.runtime})`,
+        model,
+        baseURL: rt.baseURL,
+        tier: 'TIER_1_FREE',
+        enabled: true
+      })
+    }
+  }
+  if (addedList.length) writeJson(FILE, [...existing, ...addedList])
+  const syncedAt = noteProviderSynced('local')
+  return { runtimes, added: addedList.length, syncedAt }
 }
 
 export function setCustomModelPosition(id: string, last: boolean): boolean {

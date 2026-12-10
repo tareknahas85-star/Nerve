@@ -7,7 +7,16 @@ import { lintSkill } from '../skills/lint'
 import { freeOnly, setFreeOnly } from '../core/spend'
 import { freeFirst, setFreeFirst } from '../core/free-provider'
 import { localChatModel, setLocalChatModel } from '../core/local-chat'
-import { apinexRefreshNow } from '../core/apinex'
+import { apinexRefreshNow, apinexStatus } from '../core/apinex'
+import { nvidiaRefreshNow, nvidiaStatus } from '../core/nvidia'
+import { getAllProviderSync, noteProviderSynced } from '../core/provider-sync'
+import {
+  installGitHubRepo,
+  listGitHubRepos,
+  openGitHubRepoWorkspace,
+  removeGitHubRepo,
+  updateGitHubRepo
+} from '../core/github-repos'
 import { getRoles, setRoles } from '../core/roles'
 import { getClaudeUsage, setClaudeCap } from '../core/claude-usage'
 import { getEngineSeries } from '../core/usage-log'
@@ -26,6 +35,7 @@ import {
   SUGGESTED_OLLAMA_MODELS,
   deleteModel,
   ensureOllama,
+  importGgufToOllama,
   listOllamaModels,
   ollamaState,
   pullModel
@@ -67,6 +77,7 @@ import { readState, toggleIn } from '../core/state'
 import {
   addCustomModel,
   detectLocalModels,
+  syncAllLocalModels,
   listCustomModelViews,
   listAllCustomModelViews,
   removeCustomModel,
@@ -128,6 +139,10 @@ export function registerManagementHandlers(): void {
   ipcMain.handle('freeFirst:get', () => freeFirst())
   ipcMain.handle('freeFirst:set', (_e, v: unknown) => setFreeFirst(v === 'apinex' ? 'apinex' : 'openrouter'))
   ipcMain.handle('apinex:refresh', () => apinexRefreshNow())
+  ipcMain.handle('apinex:status', () => apinexStatus())
+  ipcMain.handle('nvidia:status', () => nvidiaStatus())
+  ipcMain.handle('nvidia:refresh', () => nvidiaRefreshNow())
+  ipcMain.handle('providerSync:get', () => getAllProviderSync())
   ipcMain.handle('computer:reset', () => {
     resetComputerSession()
     return computerState()
@@ -253,6 +268,7 @@ export function registerManagementHandlers(): void {
   // ---- Custom models
   ipcMain.handle('models:list', () => listAllCustomModelViews())
   ipcMain.handle('models:detectLocal', () => detectLocalModels())
+  ipcMain.handle('models:syncLocal', () => syncAllLocalModels())
   ipcMain.handle('models:directList', (_e, p: unknown) => (p === 'openai' || p === 'anthropic' ? listDirectModelsForUi(p) : []))
   ipcMain.handle('models:toggleDirect', (_e, p: unknown, model: unknown) =>
     (p === 'openai' || p === 'anthropic') && typeof model === 'string' ? toggleDirectModel(p, model) : false
@@ -287,6 +303,29 @@ export function registerManagementHandlers(): void {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  })
+  ipcMain.handle('ollama:importGguf', async () => {
+    const opts = {
+      title: 'اختار ملف موديل محلي (.gguf)',
+      properties: ['openFile' as const],
+      filters: [{ name: 'GGUF Models', extensions: ['gguf'] }]
+    }
+    const w = BrowserWindow.getFocusedWindow()
+    const picked = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+    if (picked.canceled || !picked.filePaths[0]) return { ok: false, cancelled: true }
+    const res = await importGgufToOllama(picked.filePaths[0])
+    if (!res.ok || !res.modelName) return res
+    const have = listCustomModelViews().some((m) => m.model === res.modelName && /11434/.test(m.baseURL ?? ''))
+    if (!have) {
+      addCustomModel({
+        name: `${res.modelName} (محلي GGUF)`,
+        model: res.modelName,
+        baseURL: 'http://127.0.0.1:11434/v1',
+        tier: 'TIER_1_FREE'
+      })
+    }
+    noteProviderSynced('local')
+    return { ok: true, modelName: res.modelName }
   })
   ipcMain.handle('models:fetchRemote', (_e, id: unknown, all: unknown) =>
     typeof id === 'string' ? fetchRemoteModels(id, all === true) : { ok: false, error: 'bad id' }
@@ -330,6 +369,7 @@ export function registerManagementHandlers(): void {
         .filter((id) => /^gemini/i.test(id) && !/embed|aqa|imagen|tts|veo|live|image|audio|robotics|computer-use/i.test(id))
         .sort()
         .map((id) => ({ id, added: have.has(id) }))
+      noteProviderSynced('gemini')
       return { ok: true, models }
     } catch (e) {
       return { ok: false, error: msg(e), models: [] }
@@ -435,7 +475,9 @@ export function registerManagementHandlers(): void {
   ipcMain.handle('gauth:list', async () => {
     try {
       const have = new Set(listCustomModelViews().filter((m) => m.auth === 'google').map((m) => m.model))
-      return { ok: true, models: (await googleListModels()).map((id) => ({ id, added: have.has(id) })) }
+      const models = (await googleListModels()).map((id) => ({ id, added: have.has(id) }))
+      noteProviderSynced('gemini')
+      return { ok: true, models }
     } catch (e) {
       return { ok: false, error: msg(e), models: [] }
     }
@@ -632,6 +674,35 @@ export function registerManagementHandlers(): void {
     const r = await importPlugins(Array.isArray(ids) ? ids.map(String) : [])
     resetMcp()
     return r
+  })
+  ipcMain.handle('repos:list', () => listGitHubRepos())
+  ipcMain.handle('repos:install', async (_e, url: unknown) => {
+    const r = await installGitHubRepo(String(url ?? ''))
+    if (r.ok) resetMcp()
+    return r
+  })
+  ipcMain.handle('repos:update', async (_e, id: unknown) => {
+    const r = await updateGitHubRepo(String(id ?? ''))
+    if (r.ok) resetMcp()
+    return r
+  })
+  ipcMain.handle('repos:remove', async (_e, id: unknown) => {
+    const r = await removeGitHubRepo(String(id ?? ''))
+    if (r.ok) resetMcp()
+    return r
+  })
+  ipcMain.handle('repos:openWorkspace', (_e, id: unknown) => {
+    try {
+      return openGitHubRepoWorkspace(String(id ?? ''))
+    } catch (e) {
+      return { ok: false, error: msg(e) }
+    }
+  })
+  ipcMain.handle('repos:openFolder', async (_e, id: unknown) => {
+    const repo = listGitHubRepos().find((r) => r.id === id)
+    if (!repo || !fss.existsSync(repo.dir)) return false
+    const err = await shell.openPath(repo.dir)
+    return !err
   })
   ipcMain.handle('mcp:parse', (_e, text: unknown) => parseAny(String(text ?? '')))
   ipcMain.handle('mcp:import', (_e, servers: unknown) => importServers(Array.isArray(servers) ? (servers as never[]) : []))

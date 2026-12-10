@@ -181,6 +181,14 @@ declare global {
       }
       apinex: {
         refresh: () => Promise<string[]>
+        status: () => Promise<{ ids: string[]; syncedAt: number }>
+      }
+      nvidia: {
+        status: () => Promise<{ ids: string[]; syncedAt: number }>
+        refresh: () => Promise<{ ok: boolean; error?: string; ids: string[] }>
+      }
+      providerSync: {
+        get: () => Promise<Record<string, number>>
       }
       computer: {
         get: () => Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean; alwaysAllow?: string[] }>
@@ -223,6 +231,30 @@ declare global {
         parse: (text: string) => Promise<MCPServerInfo[]>
         import: (servers: MCPServerInfo[]) => Promise<{ added: string[]; skipped: string[] }>
       }
+      repos: {
+        list: () => Promise<{
+          id: string
+          url: string
+          owner: string
+          name: string
+          description: string
+          dir: string
+          kind: 'mcp' | 'plugin' | 'cli' | 'app'
+          installedAt: number
+          updatedAt: number
+          commit?: string
+          mcpServers: string[]
+          skills: string[]
+          cliCommand?: string
+          projectId?: string
+          setupNote?: string
+        }[]>
+        install: (url: string) => Promise<{ ok: boolean; repo?: unknown; error?: string; summary?: string }>
+        update: (id: string) => Promise<{ ok: boolean; repo?: unknown; error?: string; summary?: string }>
+        remove: (id: string) => Promise<{ ok: boolean; error?: string }>
+        openWorkspace: (id: string) => Promise<{ ok: boolean; project?: { id: string; name: string; path: string }; error?: string }>
+        openFolder: (id: string) => Promise<boolean>
+      }
       schedules: {
         list: () => Promise<{ tasks: ScheduleInfo[]; running: string[] }>
         add: (t: Partial<ScheduleInfo>) => Promise<{ ok: boolean; task?: ScheduleInfo; error?: string }>
@@ -239,6 +271,7 @@ declare global {
       models: {
         list: () => Promise<CustomModelInfo[]>
         detectLocal: () => Promise<{ runtime: string; baseURL: string; models: string[] }[]>
+        syncLocal: () => Promise<{ runtimes: { runtime: string; baseURL: string; models: string[] }[]; added: number; syncedAt: number }>
         directList: (p: 'openai' | 'anthropic') => Promise<{ id: string; model: string; label: string; tier: Tier; enabled: boolean }[]>
         toggleDirect: (p: 'openai' | 'anthropic', model: string) => Promise<boolean>
         fetchRemote: (id: string, all?: boolean) => Promise<{ ok: boolean; models?: { id: string; recommended: boolean; added: boolean; free: boolean }[]; error?: string }>
@@ -250,6 +283,7 @@ declare global {
     openDownload: () => Promise<void>
     pull: (name: string) => Promise<{ ok: boolean; error?: string }>
     delete: (name: string) => Promise<{ ok: boolean; error?: string }>
+    importGguf: () => Promise<{ ok: boolean; cancelled?: boolean; modelName?: string; error?: string }>
     onProgress: (cb: (p: { model: string; status: string; percent: number; total?: number; completed?: number }) => void) => () => void
   }
         setPosition: (id: string, last: boolean) => Promise<boolean>
@@ -278,7 +312,8 @@ declare global {
         add: (name: string, baseURL: string, apiKey: string) => Promise<{ ok: boolean; message: string; count?: number }>
       }
       hf: {
-        free: (force?: boolean) => Promise<{ ok: boolean; error?: string; pricingKnown: boolean; total: number; models: { id: string; image: boolean; tools: boolean; providers: string[] }[] }>
+        status: () => Promise<{ syncedAt: number; pricingKnown: boolean; total: number; models: { id: string; image: boolean; tools: boolean; providers: string[] }[]; visionChosen: string }>
+        free: (force?: boolean) => Promise<{ ok: boolean; error?: string; pricingKnown: boolean; total: number; models: { id: string; image: boolean; tools: boolean; providers: string[] }[]; syncedAt?: number }>
         models: () => Promise<{ ok: boolean; error?: string; total: number; models: { id: string; providers: string[]; recommended: boolean }[] }>
         getModel: () => Promise<string>
         setModel: (id: string) => Promise<boolean>

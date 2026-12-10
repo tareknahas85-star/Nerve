@@ -67,7 +67,15 @@ const api = {
     set: (v: 'openrouter' | 'apinex'): Promise<'openrouter' | 'apinex'> => ipcRenderer.invoke('freeFirst:set', v)
   },
   apinex: {
-    refresh: (): Promise<string[]> => ipcRenderer.invoke('apinex:refresh')
+    refresh: (): Promise<string[]> => ipcRenderer.invoke('apinex:refresh'),
+    status: (): Promise<{ ids: string[]; syncedAt: number }> => ipcRenderer.invoke('apinex:status')
+  },
+  nvidia: {
+    status: (): Promise<{ ids: string[]; syncedAt: number }> => ipcRenderer.invoke('nvidia:status'),
+    refresh: (): Promise<{ ok: boolean; error?: string; ids: string[] }> => ipcRenderer.invoke('nvidia:refresh')
+  },
+  providerSync: {
+    get: (): Promise<Record<string, number>> => ipcRenderer.invoke('providerSync:get')
   },
   computer: {
     get: (): Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; alwaysAllow?: string[] }> => ipcRenderer.invoke('computer:get'),
@@ -145,6 +153,14 @@ const api = {
     parse: (text: string) => ipcRenderer.invoke('mcp:parse', text),
     import: (servers: unknown) => ipcRenderer.invoke('mcp:import', servers)
   },
+  repos: {
+    list: () => ipcRenderer.invoke('repos:list'),
+    install: (url: string) => ipcRenderer.invoke('repos:install', url),
+    update: (id: string) => ipcRenderer.invoke('repos:update', id),
+    remove: (id: string) => ipcRenderer.invoke('repos:remove', id),
+    openWorkspace: (id: string) => ipcRenderer.invoke('repos:openWorkspace', id),
+    openFolder: (id: string) => ipcRenderer.invoke('repos:openFolder', id)
+  },
   tools: {
     list: () => ipcRenderer.invoke('tools:list'),
     toggle: (name: string) => ipcRenderer.invoke('tools:toggle', name),
@@ -154,6 +170,7 @@ const api = {
   models: {
     list: () => ipcRenderer.invoke('models:list'),
     detectLocal: () => ipcRenderer.invoke('models:detectLocal'),
+    syncLocal: () => ipcRenderer.invoke('models:syncLocal'),
     directList: (p: 'openai' | 'anthropic') => ipcRenderer.invoke('models:directList', p),
     toggleDirect: (p: 'openai' | 'anthropic', model: string): Promise<boolean> => ipcRenderer.invoke('models:toggleDirect', p, model),
     setPosition: (id: string, last: boolean) => ipcRenderer.invoke('models:setPosition', id, last),
@@ -171,6 +188,7 @@ const api = {
       openDownload: () => ipcRenderer.invoke('ollama:openDownload'),
       pull: (name: string) => ipcRenderer.invoke('ollama:pull', name),
       delete: (name: string) => ipcRenderer.invoke('ollama:delete', name),
+      importGguf: () => ipcRenderer.invoke('ollama:importGguf'),
       setChatModel: (name: string | null): Promise<string | null> => ipcRenderer.invoke('ollama:setChatModel', name),
       onProgress: (cb: (p: { model: string; status: string; percent: number; total?: number; completed?: number }) => void) => {
         const handler = (_e: unknown, p: { model: string; status: string; percent: number; total?: number; completed?: number }): void => cb(p)
@@ -188,6 +206,7 @@ const api = {
     add: (name: string, baseURL: string, apiKey: string) => ipcRenderer.invoke('platforms:add', name, baseURL, apiKey)
   },
   hf: {
+    status: () => ipcRenderer.invoke('hf:status'),
     free: (force?: boolean) => ipcRenderer.invoke('hf:free', force === true),
     models: (): Promise<{ ok: boolean; error?: string; total: number; models: { id: string; providers: string[]; recommended: boolean }[] }> => ipcRenderer.invoke('hf:models'),
     getModel: (): Promise<string> => ipcRenderer.invoke('hf:getModel'),

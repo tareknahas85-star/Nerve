@@ -150,6 +150,21 @@ function customExecutorFirst(models: string[], toolset?: Toolset | null): string
   return [ex, ...models.filter((m) => m !== ex)]
 }
 
+const EXPLICIT_PC_TASK_RE =
+  /\b(powershell|cmd|bash|terminal|exe|install|compile|screenshot|notepad|calc)\b|افتح\s+(برنامج|تطبيق|مجلد|ملف)|شغّل\s+(برنامج|تطبيق|أمر)|لقطة شاشة|سطح المكتب|تحكم بالجهاز|ثبّت|ثبت/i
+
+/**
+ * Heavy PC/build agent ordering (putting subscription CLI engines first ahead of free chat gateways)
+ * should only apply to coding, file/build, complex, or explicit PC-control tasks — NOT everyday web search or simple chat.
+ */
+export function shouldUsePcAgentOrder(analysis: Analysis, userInput: string, hasPcTools: boolean): boolean {
+  if (!hasPcTools) return false
+  if (analysis.complexity === 'complex') return true
+  if (analysis.type === 'code' || analysis.type === 'file_task') return true
+  if (analysis.need_skill === 'delegate-coding' || analysis.need_skill === 'delegate-file') return true
+  return EXPLICIT_PC_TASK_RE.test(userInput)
+}
+
 export async function executeWithFallback(
   models: string[],
   userInput: string,
@@ -168,7 +183,8 @@ export async function executeWithFallback(
     const locked = lockToHandPick(list, { executor: getRoles().executor, modeKind: md0?.kind, modeId: md0?.kind === 'model' ? md0.id : undefined, maestroOn: runMasterOn() })
     if (locked) list = locked
   }
-  const autoPc = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
+  const hasPcTools = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
+  const autoPc = shouldUsePcAgentOrder(analysis, userInput, hasPcTools)
   if (autoPc) {
     // قائمة سماح: الموديلات القوية المدفوعة + محركات CLI + الموديل المختار يدوياً كمنفّذ + المخصصة غير الخفيفة (flash/lite/mini/free).
     const roleEx = getRoles().executor

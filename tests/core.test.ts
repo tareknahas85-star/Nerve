@@ -1896,3 +1896,116 @@ test('Nerve v1.2.4: web/weather city extraction skips بالنت, blocks trivial
   assert.equal(parsed?.type, 'research')
   assert.equal(parsed?.need_tools, true)
 })
+
+test('Nerve v1.2.5: GitHub repo parser & installer wiring, unified curation, sync store, and autoPc refinement', async () => {
+  const prevData = process.env.TRL_TEST_DATA
+  const dataDir = tmp()
+  process.env.TRL_TEST_DATA = dataDir
+  try {
+    const {
+      parseGitHubRepoUrl,
+      wireGitHubRepoFromDir,
+      listGitHubRepos,
+      removeGitHubRepo
+    } = await import('../src/core/github-repos')
+    const { loadMCPConfig } = await import('../src/mcp/client')
+    const { listSkills } = await import('../src/skills/loader')
+    const { getAllProviderSync, getProviderSyncedAt, noteProviderSynced } = await import('../src/core/provider-sync')
+    const { curateModels } = await import('../src/core/model-curator')
+    const { shouldUsePcAgentOrder } = await import('../src/core/fallback')
+
+    // 1. GitHub URL validation & rejection of flags / bad hosts
+    assert.deepEqual(parseGitHubRepoUrl('https://github.com/morluto/rea'), {
+      id: 'morluto/rea',
+      owner: 'morluto',
+      name: 'rea',
+      cloneUrl: 'https://github.com/morluto/rea.git',
+      webUrl: 'https://github.com/morluto/rea'
+    })
+    assert.equal(parseGitHubRepoUrl('morluto/rea.git')?.id, 'morluto/rea')
+    assert.equal(parseGitHubRepoUrl('https://github.com/morluto/rea/tree/main')?.id, 'morluto/rea')
+    assert.equal(parseGitHubRepoUrl('-u/evil'), null)
+    assert.equal(parseGitHubRepoUrl('https://evil.example.com/owner/repo'), null)
+    assert.equal(parseGitHubRepoUrl('../escape'), null)
+
+    // 2. Wire MCP + Skills repo fixture (morluto/rea style) inside reposRoot()
+    const repoDir = path.join(dataDir, 'repos', 'morluto--rea')
+    fs.mkdirSync(path.join(repoDir, 'skills', 'reverse-app'), { recursive: true })
+    fs.writeFileSync(
+      path.join(repoDir, 'mcp.json'),
+      JSON.stringify({ mcpServers: { rea: { command: 'npx', args: ['-y', 'rea-agents@7.0.0', 'mcp'] } } }),
+      'utf8'
+    )
+    fs.writeFileSync(
+      path.join(repoDir, 'skills', 'reverse-app', 'SKILL.md'),
+      '---\nname: reverse-app\ndescription: Reverse engineer binaries\n---\n# REA',
+      'utf8'
+    )
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify({ name: 'rea-agents', description: 'Reverse engineer anything' }),
+      'utf8'
+    )
+    const parsedRea = parseGitHubRepoUrl('https://github.com/morluto/rea')!
+    const wired = await wireGitHubRepoFromDir(parsedRea, repoDir)
+    assert.equal(wired.ok, true)
+    assert.equal(wired.repo.kind, 'mcp')
+    assert.deepEqual(wired.repo.mcpServers, ['rea'])
+    assert.deepEqual(wired.repo.skills, ['reverse-app'])
+    assert.equal((await loadMCPConfig()).servers.some((s) => s.name === 'rea'), true)
+    assert.equal((await listSkills()).includes('reverse-app'), true)
+    assert.equal(listGitHubRepos().length, 1)
+
+    // Clean removal removes repo folder, MCP entry, and skill
+    const removed = await removeGitHubRepo('morluto/rea')
+    assert.equal(removed.ok, true)
+    assert.equal(listGitHubRepos().length, 0)
+    assert.equal((await loadMCPConfig()).servers.some((s) => s.name === 'rea'), false)
+    assert.equal((await listSkills()).includes('reverse-app'), false)
+
+    // 3. Provider sync timestamp persistence
+    assert.equal(getProviderSyncedAt('nvidia'), 0)
+    noteProviderSynced('nvidia', 1700000000000)
+    assert.equal(getAllProviderSync().nvidia, 1700000000000)
+
+    // 4. Unified model curation across APInex / NVIDIA / Ollama
+    const curated = curateModels([
+      { id: 'free/deepseek-v4-pro-0813', free: true },
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', free: true },
+      { id: 'free/glm-5.3-flash', free: true },
+      { id: 'qwen3-vl:8b', vision: true, free: true },
+      { id: 'qwen3:4b', free: true }
+    ])
+    assert.ok(curated.recommended.length >= 3)
+    assert.equal(curated.recommended.length + curated.others.length, 5)
+
+    // 5. shouldUsePcAgentOrder keeps simple web/chat on free gateways while preserving coding/build CLI priority
+    assert.equal(
+      shouldUsePcAgentOrder(
+        { complexity: 'simple', type: 'research', need_skill: 'none', need_tools: true, reason: 'weather' },
+        'شوف بالنت و عطيني توقعات الطقس ب دمشق اليوم',
+        true
+      ),
+      false
+    )
+    assert.equal(
+      shouldUsePcAgentOrder(
+        { complexity: 'complex', type: 'code', need_skill: 'delegate-coding', need_tools: true, reason: 'build app' },
+        'ابنيلي تطبيق ويب كامل',
+        true
+      ),
+      true
+    )
+    assert.equal(
+      shouldUsePcAgentOrder(
+        { complexity: 'simple', type: 'chat', need_skill: 'none', need_tools: true, reason: 'pc' },
+        'خذ لقطة شاشة للشاشة',
+        true
+      ),
+      true
+    )
+  } finally {
+    if (prevData === undefined) delete process.env.TRL_TEST_DATA
+    else process.env.TRL_TEST_DATA = prevData
+  }
+})
