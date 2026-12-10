@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState, type ReactElement, type ReactNode } f
 import { UsageChart } from './UsageChart'
 import { UsagePanel } from './UsagePanel'
 import { askConfirm } from './components/confirm'
-import { Loader2, Plug, Plus, Trash2 } from 'lucide-react'
+import { FolderPlus, Loader2, Plug, Plus, Trash2, Zap } from 'lucide-react'
 import type { CustomModelInfo, Tier } from '../preload/index.d'
 import { KeyField, type KeyName } from './KeyField'
-import { estimateStrength } from '../core/model-rank'
 import { CapIcons, guessCaps, type Caps } from './Caps'
+import { ProviderModelsCard, formatSyncTime } from './ProviderModelsCard'
 import { guessKind } from '../core/media-custom'
 import { nameColor } from './brandColor'
 import { HostField } from './HostField'
@@ -44,53 +44,38 @@ type DirectUiModel = { id: string; model: string; label: string; tier: Tier; ena
 function DirectModelList({
   providerName,
   list,
+  syncedAt,
+  syncBusy,
+  syncMsg,
+  onSync,
   onToggle
 }: {
   providerName: string
   list: DirectUiModel[]
+  syncedAt: number
+  syncBusy?: boolean
+  syncMsg?: string
+  onSync: () => Promise<void>
   onToggle: (model: string) => Promise<void>
 }): ReactElement {
-  const [showAll, setShowAll] = useState(false)
-  const [q, setQ] = useState('')
-  if (list.length === 0) {
-    return <Empty text={`اضغط «جرّب المفتاح» بعد حفظ مفتاح ${providerName} لسحب النماذج المقترحة تلقائياً.`} />
-  }
-  const { recommended, others } = curateModels(list.map((m) => ({ ...m, id: m.model })))
-  const filteredOthers = q.trim()
-    ? others.filter((m) => (m.model + ' ' + m.label).toLowerCase().includes(q.trim().toLowerCase()))
-    : others
-  const row = (m: DirectUiModel & { badge?: string }): ReactNode => (
-    <div key={m.model} className={cardCls + ' flex items-center justify-between gap-2 py-2.5'}>
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <span dir="ltr" className="truncate text-sm font-medium">{m.model}</span>
-          {m.badge && <Chip cls="bg-primary/15 text-primary">{m.badge}</Chip>}
-          <Chip cls={TIER_LABEL[m.tier]?.cls ?? ''}>{TIER_LABEL[m.tier]?.label ?? m.tier}</Chip>
-        </div>
-      </div>
-      <Toggle checked={m.enabled} label={`تفعيل ${m.model}`} onChange={() => void onToggle(m.model)} />
-    </div>
-  )
   return (
-    <div className="mt-4 space-y-3">
-      <div>
-        <h3 className="mb-2 text-sm font-semibold">⭐ النماذج المقترحة إلك ({recommended.length})</h3>
-        <div className="space-y-1.5">{recommended.map((m) => row(m))}</div>
-      </div>
-      {others.length > 0 && (
-        <div>
-          <button type="button" className={ghostBtn + ' border border-outline'} onClick={() => setShowAll((v) => !v)}>
-            {showAll ? 'إخفاء باقي النماذج' : `➕ عرض وإضافة باقي النماذج المتوفرة (${others.length})`}
-          </button>
-          {showAll && (
-            <div className="mt-2 space-y-2">
-              <input className={inputCls} dir="ltr" placeholder="ابحث باسم النموذج…" value={q} onChange={(e) => setQ(e.target.value)} />
-              <div className="max-h-72 space-y-1.5 overflow-y-auto">{filteredOthers.map((m) => row(m))}</div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+    <ProviderModelsCard
+      title={`الموديلات المتاحة من ${providerName}`}
+      syncLabel="اسحب الموديلات"
+      countUnit="موديل"
+      items={list.map((m) => ({
+        id: m.model,
+        displayId: m.model,
+        enabled: m.enabled,
+        extraBadge: TIER_LABEL[m.tier]?.label
+      }))}
+      syncedAt={syncedAt}
+      busy={syncBusy}
+      onSync={onSync}
+      msg={syncMsg}
+      emptyText={`اضغط «اسحب الموديلات» بعد حفظ مفتاح ${providerName} لتحميل القائمة والمقترحات.`}
+      onToggleModel={onToggle}
+    />
   )
 }
 
@@ -140,74 +125,147 @@ function CuratedChecklist<T extends { id: string; added: boolean; free?: boolean
     </div>
   )
 }
-// APInex: which free source goes first in the normal chat, and a manual refresh of its free list.
-function ApinexPanel() {
+// APInex: unified model list card + priority radio selector + persisted last sync time.
+function ApinexPanel(): ReactElement {
   const [first, setFirst] = useState<'openrouter' | 'apinex'>('openrouter')
   const [ids, setIds] = useState<string[]>([])
+  const [syncedAt, setSyncedAt] = useState(0)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    void window.api.freeFirst.get().then(setFirst)
+  const [msg, setMsg] = useState('')
+
+  const loadStatus = useCallback(async () => {
+    const [f, st] = await Promise.all([window.api.freeFirst.get(), window.api.apinex.status()])
+    setFirst(f)
+    setIds(st.ids)
+    setSyncedAt(st.syncedAt || 0)
   }, [])
+
+  useEffect(() => {
+    void loadStatus()
+  }, [loadStatus])
+
   const choose = (v: 'openrouter' | 'apinex'): void => {
     setFirst(v)
     void window.api.freeFirst.set(v)
   }
+
   const refresh = async (): Promise<void> => {
     setBusy(true)
+    setMsg('')
     try {
-      setIds(await window.api.apinex.refresh())
+      const nextIds = await window.api.apinex.refresh()
+      setIds(nextIds)
+      const st = await window.api.apinex.status()
+      setSyncedAt(st.syncedAt || Date.now())
+      setMsg(`✅ تم تحديث قائمة APInex (${nextIds.length} موديل مجاني)`)
     } finally {
       setBusy(false)
     }
   }
-  useEffect(() => {
-    void refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+
   return (
-    <div className={`mt-3 ${cardCls}`}>
-      <h3 className="mb-2 text-sm font-semibold">أيّ مزوّد يبدأ في المحادثة العادية؟</h3>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="radio" name="freeFirst" checked={first === 'openrouter'} onChange={() => choose('openrouter')} />
-        OpenRouter أولاً (الافتراضي)
-      </label>
-      <label className="mt-1 flex items-center gap-2 text-sm">
-        <input type="radio" name="freeFirst" checked={first === 'apinex'} onChange={() => choose('apinex')} />
-        apinex أولاً
-      </label>
-      <div className="mt-3 flex items-center gap-2">
-        <button className={ghostBtn} onClick={() => void refresh()} disabled={busy}>
-          {busy ? 'جاري التحديث…' : 'تحديث قائمة apinex الآن'}
-        </button>
-        {ids.length > 0 && <span className="text-xs text-muted">{ids.length} موديل مجاني</span>}
-      </div>
-      {ids.length > 0 && (
-        <ul className="mt-2 max-h-72 list-disc overflow-auto pr-5 text-xs text-muted" dir="ltr">
-          {ids.slice().sort((a, b) => estimateStrength(b) - estimateStrength(a)).map((id) => (
-            <li key={id}>{id.replace('apinex:', '')} <span className="text-[10px]">· {Math.round(estimateStrength(id))}</span></li>
-          ))}
-        </ul>
-      )}
-      <p className="mt-2 text-xs text-muted">القائمة بتتحدث تلقائياً كل كم ساعة. الموديلات اللي عليها اشتراك مستبعدة.</p>
-    </div>
+    <ProviderModelsCard
+      title="الموديلات المجانية من APInex"
+      syncLabel="اسحب الموديلات"
+      countUnit="موديل مجاني"
+      items={ids.map((id) => ({
+        id: id.replace(/^apinex:/, ''),
+        free: true,
+        tools: true
+      }))}
+      syncedAt={syncedAt}
+      busy={busy}
+      onSync={refresh}
+      msg={msg}
+      footerNote="القائمة بتتحدث تلقائياً كل 6 ساعات. الموديلات اللي عليها اشتراك مستبعدة."
+      headerExtra={
+        <div className="border-b border-outline/60 pb-3">
+          <h4 className="mb-2 text-xs font-semibold text-muted">أيّ مزوّد يبدأ في المحادثة العادية؟</h4>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2">
+              <input type="radio" name="freeFirst" checked={first === 'openrouter'} onChange={() => choose('openrouter')} />
+              OpenRouter أولاً (الافتراضي)
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="freeFirst" checked={first === 'apinex'} onChange={() => choose('apinex')} />
+              APInex أولاً
+            </label>
+          </div>
+        </div>
+      }
+    />
   )
 }
 
-// OpenRouter: تسجيل دخول بنقرة + عرض النماذج المجانية المقترحة مع إمكانية التوسيع.
-function OpenRouterSimplePanel({ onOAuthDone }: { onOAuthDone: () => void }) {
-  const [models, setModels] = useState<{ id: string; name: string; pricePerM: number }[]>([])
+// NVIDIA NIM: unified card matching OpenRouter style + persisted last sync timestamp.
+function NvidiaPanel({ refreshKey }: { refreshKey: number }): ReactElement {
+  const [ids, setIds] = useState<string[]>([])
+  const [syncedAt, setSyncedAt] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const loadStatus = useCallback(async () => {
+    const st = await window.api.nvidia.status()
+    setIds(st.ids)
+    setSyncedAt(st.syncedAt || 0)
+  }, [])
+
+  useEffect(() => {
+    void loadStatus()
+  }, [loadStatus, refreshKey])
+
+  const pull = async (): Promise<void> => {
+    setBusy(true)
+    setMsg('')
+    try {
+      const r = await window.api.nvidia.refresh()
+      setIds(r.ids)
+      const st = await window.api.nvidia.status()
+      setSyncedAt(st.syncedAt || 0)
+      setMsg(r.ok ? `✅ تم سحب ${r.ids.length} موديل من NVIDIA` : '❌ ' + (r.error ?? 'فشل السحب'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <ProviderModelsCard
+      title="الموديلات المجانية من NVIDIA"
+      syncLabel="اسحب الموديلات"
+      countUnit="موديل مجاني"
+      items={ids.map((id) => ({
+        id: id.replace(/^nvidia:/, ''),
+        free: true,
+        tools: true
+      }))}
+      syncedAt={syncedAt}
+      busy={busy}
+      onSync={pull}
+      msg={msg}
+      emptyText="أضف مفتاح build.nvidia.com فوق واضغط «اسحب الموديلات»."
+      footerNote="مجاني بمفتاحك (حد سرعة ~40 طلب/دقيقة). بيدعم الأدوات وبيدخل تلقائياً بسلسلة التوجيه."
+    />
+  )
+}
+
+// OpenRouter: تسجيل دخول بنقرة + عرض النماذج المجانية المقترحة مع آخر وقت مزامنة.
+function OpenRouterSimplePanel({ onOAuthDone }: { onOAuthDone: () => void }): ReactElement {
+  const [models, setModels] = useState<{ id: string; name: string; pricePerM: number; vision?: boolean; tools?: boolean }[]>([])
+  const [syncedAt, setSyncedAt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [oauthBusy, setOauthBusy] = useState(false)
-  const [showAll, setShowAll] = useState(false)
   const [msg, setMsg] = useState('')
-  const load = async (): Promise<void> => {
+
+  const load = useCallback(async () => {
     const c = await window.api.catalog.list()
+    setSyncedAt(c.fetchedAt || 0)
     setModels((c.models as typeof models).filter((m) => m.pricePerM === 0))
-  }
+  }, [])
+
   useEffect(() => {
     void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [load])
+
   const pull = async (): Promise<void> => {
     setBusy(true)
     try {
@@ -218,6 +276,7 @@ function OpenRouterSimplePanel({ onOAuthDone }: { onOAuthDone: () => void }) {
       setBusy(false)
     }
   }
+
   const oauth = async (): Promise<void> => {
     setOauthBusy(true)
     setMsg('')
@@ -232,55 +291,35 @@ function OpenRouterSimplePanel({ onOAuthDone }: { onOAuthDone: () => void }) {
       setOauthBusy(false)
     }
   }
-  const sorted = models.slice().sort((a, b) => estimateStrength(b.id) - estimateStrength(a.id))
-  const { recommended, others } = curateModels(sorted.map((m) => ({ ...m, free: true })))
+
   return (
-    <div className={`mt-3 space-y-3 ${cardCls}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
-        <div>
-          <div className="text-sm font-semibold">🚀 ربط سريع بحساب Google / GitHub</div>
-          <div className="text-xs text-muted">سجّل دخول عبر OpenRouter بضغطة واحدة بدون ما تنسخ أي مفتاح بإيدك.</div>
-        </div>
-        <button type="button" className={primaryBtn} onClick={() => void oauth()} disabled={oauthBusy}>
-          {oauthBusy ? 'بانتظار المتصفح…' : 'سجّل دخول بضغطة'}
-        </button>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold">الموديلات المجانية من OpenRouter</h3>
-        <button className={ghostBtn} onClick={() => void pull()} disabled={busy}>
-          {busy ? 'جاري السحب…' : 'اسحب الموديلات'}
-        </button>
-        {models.length > 0 && <span className="text-xs text-muted">{models.length} موديل مجاني</span>}
-      </div>
-      {msg && <p className="text-xs">{msg}</p>}
-      {recommended.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-xs font-semibold text-primary">⭐ المقترح إلك:</div>
-          <ul className="space-y-1 text-xs" dir="ltr">
-            {recommended.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface2/60 px-2.5 py-1.5">
-                <span className="truncate font-mono">{m.id}</span>
-                <Chip cls="bg-primary/15 text-primary">{m.badge}</Chip>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {others.length > 0 && (
-        <div>
-          <button type="button" className={ghostBtn + ' border border-outline'} onClick={() => setShowAll((v) => !v)}>
-            {showAll ? 'إخفاء الباقي' : `➕ عرض باقي المجاني المتوفر (${others.length})`}
+    <ProviderModelsCard
+      title="الموديلات المجانية من OpenRouter"
+      syncLabel="اسحب الموديلات"
+      countUnit="موديل مجاني"
+      items={models.map((m) => ({
+        id: m.id,
+        label: m.name,
+        free: true,
+        vision: m.vision,
+        tools: m.tools
+      }))}
+      syncedAt={syncedAt}
+      busy={busy}
+      onSync={pull}
+      msg={msg}
+      headerExtra={
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+          <div>
+            <div className="text-sm font-semibold">🚀 ربط سريع بحساب Google / GitHub</div>
+            <div className="text-xs text-muted">سجّل دخول عبر OpenRouter بضغطة واحدة بدون ما تنسخ أي مفتاح بإيدك.</div>
+          </div>
+          <button type="button" className={primaryBtn} onClick={() => void oauth()} disabled={oauthBusy}>
+            {oauthBusy ? 'بانتظار المتصفح…' : 'سجّل دخول بضغطة'}
           </button>
-          {showAll && (
-            <ul className="mt-2 max-h-60 list-disc overflow-auto pr-5 text-xs text-muted" dir="ltr">
-              {others.map((m) => (
-                <li key={m.id}>{m.id} <span className="text-[10px]">· {Math.round(estimateStrength(m.id))}</span></li>
-              ))}
-            </ul>
-          )}
         </div>
-      )}
-    </div>
+      }
+    />
   )
 }
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai/'
@@ -346,10 +385,20 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [models, setModels] = useState<CustomModelInfo[]>([])
   const [openaiList, setOpenaiList] = useState<DirectUiModel[]>([])
   const [anthropicList, setAnthropicList] = useState<DirectUiModel[]>([])
+  const [syncTimes, setSyncTimes] = useState<Record<string, number>>({})
+  const [directBusy, setDirectBusy] = useState<'openai' | 'anthropic' | null>(null)
+  const [directMsg, setDirectMsg] = useState<Record<string, string>>({})
+  const [nvidiaRev, setNvidiaRev] = useState(0)
+  const [hfRev, setHfRev] = useState(0)
+  const [localMsg, setLocalMsg] = useState('')
+  const loadSyncTimes = useCallback(() => {
+    void window.api.providerSync.get().then(setSyncTimes)
+  }, [])
   const loadDirect = useCallback(() => {
     void window.api.models.directList('openai').then(setOpenaiList)
     void window.api.models.directList('anthropic').then(setAnthropicList)
-  }, [])
+    loadSyncTimes()
+  }, [loadSyncTimes])
   useEffect(() => {
     loadDirect()
   }, [loadDirect])
@@ -364,14 +413,55 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({})
   const [local, setLocal] = useState<{ runtime: string; baseURL: string; models: string[] }[] | null>(null)
   const [scanning, setScanning] = useState(false)
-  const scan = async (): Promise<void> => {
+  const scan = useCallback(async (): Promise<void> => {
     setScanning(true)
-    setLocal(await window.api.models.detectLocal())
-    setScanning(false)
+    try {
+      setLocal(await window.api.models.detectLocal())
+      loadSyncTimes()
+    } finally {
+      setScanning(false)
+    }
+  }, [loadSyncTimes])
+  const syncLocalAll = async (): Promise<void> => {
+    setScanning(true)
+    setLocalMsg('')
+    try {
+      const r = await window.api.models.syncLocal()
+      setLocal(r.runtimes)
+      loadSyncTimes()
+      await window.api.models.list().then(setModels)
+      setLocalMsg(
+        r.added > 0
+          ? `✅ تمت إضافة وتفعيل ${r.added} موديل محلي داخل نيرف.`
+          : r.runtimes.length
+            ? '✓ كل الموديلات المحمّلة على جهازك مضافة مسبقاً.'
+            : '⚠️ ما لقيت سيرفر محلي شغّال (Ollama / LM Studio / llama.cpp / Jan).'
+      )
+    } finally {
+      setScanning(false)
+    }
+  }
+  const importGgufFile = async (): Promise<void> => {
+    setScanning(true)
+    setLocalMsg('')
+    try {
+      const r = await window.api.models.ollama.importGguf()
+      if (r.cancelled) return
+      if (!r.ok) {
+        setLocalMsg('❌ ' + (r.error ?? 'فشل إضافة ملف GGUF'))
+      } else {
+        setLocalMsg(`✅ تم استيراد الموديل ${r.modelName} وتفعيله في نيرف!`)
+        await scan()
+        await window.api.models.list().then(setModels)
+      }
+    } finally {
+      setScanning(false)
+    }
   }
   const addLocal = async (baseURL: string, model: string, runtime: string): Promise<void> => {
     const r = await window.api.models.add({ name: `${model} (${runtime})`, model, baseURL, tier: 'TIER_1_FREE' })
     if (!r.ok) setError(r.error ?? 'خطأ')
+    else setLocalMsg(`✅ تمت إضافة ${model} لقائمة نيرف`)
     load()
   }
   const [remote, setRemote] = useState<{ src: CustomModelInfo; list: { id: string; recommended: boolean; added: boolean; free: boolean }[]; sel: Set<string>; all: boolean } | null>(null)
@@ -381,6 +471,7 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const fetchGem = async (): Promise<void> => {
     setGemMsg('عم أجلب…')
     const r = await window.api.gemini.list()
+    loadSyncTimes()
     if (!r.ok) return setGemMsg('✗ ' + (r.error ?? 'فشل'))
     setGemMsg('')
     const rec = curateModels(r.models).recommended.filter((x) => !x.added).map((x) => x.id)
@@ -597,7 +688,17 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
               <p className="mb-3 text-xs text-muted">
                 مجاني بمفتاحك من build.nvidia.com (حد سرعة حوالي 40 طلب بالدقيقة ورصيد محدود). بيدخل بآخر المجاني، وبتقدر تختار موديلاتو من قائمة «الموديل».
               </p>
-              <KeyField name="NVIDIA_API_KEY" onChange={setKeyHas('NVIDIA_API_KEY')} verifyLabel="جرّب المفتاح + اسحب الموديلات" verify={() => window.api.platforms.pull('nvidia')} />
+              <KeyField
+                name="NVIDIA_API_KEY"
+                onChange={setKeyHas('NVIDIA_API_KEY')}
+                verifyLabel="جرّب المفتاح + اسحب الموديلات"
+                verify={async () => {
+                  const r = await window.api.platforms.pull('nvidia')
+                  setNvidiaRev((n) => n + 1)
+                  return r
+                }}
+              />
+              <NvidiaPanel refreshKey={nvidiaRev} />
             </>
           )}
           {prov === 'huggingface' && (
@@ -622,10 +723,11 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 verifyLabel="جرّب المفتاح + اسحب الموديلات"
                 verify={async () => {
                   const r = await window.api.hf.free(true)
+                  setHfRev((n) => n + 1)
                   return { ok: r.ok, message: r.ok ? 'المفتاح شغّال ✓ — ' + r.models.length + ' موديل مجاني' : (r.error ?? 'فشل التحقق') }
                 }}
               />
-              <HfPanel />
+              <HfPanel refreshKey={hfRev} />
             </>
           )}
           {prov === 'openrouter' && (
@@ -652,13 +754,24 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
               {head('Gemini (الحساب الأساسي + المفتاح)')}
               {subBanner('gemini', 'Google Gemini')}
               <h3 className="mb-2 text-sm font-semibold">٢. المفتاح الإضافي (Gemini API Key)</h3>
-              <KeyField name="GEMINI_API_KEY" onChange={setKeyHas('GEMINI_API_KEY')} verify={() => window.api.providers.check('gemini')} />
+              <KeyField
+                name="GEMINI_API_KEY"
+                onChange={setKeyHas('GEMINI_API_KEY')}
+                verify={async () => {
+                  const r = await window.api.providers.check('gemini')
+                  loadSyncTimes()
+                  return r
+                }}
+              />
               <HostField id="gemini" />
-              <GoogleAccountPanel onChanged={load} />
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-muted">الموديلات</h3>
+              <GoogleAccountPanel onChanged={() => { load(); loadSyncTimes() }} />
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold text-muted">موديلات Gemini المضافة</h3>
+                  <span className="text-[11px] text-muted">· آخر مزامنة: {formatSyncTime(syncTimes.gemini)}</span>
+                </div>
                 <div className="flex items-center gap-2">
-                  <button className={ghostBtn + ' border border-outline'} onClick={fetchGem}>جلب</button>
+                  <button className={ghostBtn + ' border border-outline'} onClick={fetchGem}>اسحب الموديلات</button>
                   <button className={ghostBtn + ' border border-outline'} onClick={() => openAdd(GEMINI_BASE)}>+ جديد</button>
                 </div>
               </div>
@@ -686,6 +799,19 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
               <DirectModelList
                 providerName="OpenAI"
                 list={openaiList}
+                syncedAt={syncTimes.openai ?? 0}
+                syncBusy={directBusy === 'openai'}
+                syncMsg={directMsg.openai}
+                onSync={async () => {
+                  setDirectBusy('openai')
+                  try {
+                    const r = await window.api.providers.check('openai')
+                    setDirectMsg((p) => ({ ...p, openai: (r.ok ? '✅ ' : '❌ ') + r.message }))
+                    loadDirect()
+                  } finally {
+                    setDirectBusy(null)
+                  }
+                }}
                 onToggle={async (model) => {
                   await window.api.models.toggleDirect('openai', model)
                   loadDirect()
@@ -713,6 +839,19 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
               <DirectModelList
                 providerName="Anthropic"
                 list={anthropicList}
+                syncedAt={syncTimes.anthropic ?? 0}
+                syncBusy={directBusy === 'anthropic'}
+                syncMsg={directMsg.anthropic}
+                onSync={async () => {
+                  setDirectBusy('anthropic')
+                  try {
+                    const r = await window.api.providers.check('anthropic')
+                    setDirectMsg((p) => ({ ...p, anthropic: (r.ok ? '✅ ' : '❌ ') + r.message }))
+                    loadDirect()
+                  } finally {
+                    setDirectBusy(null)
+                  }
+                }}
                 onToggle={async (model) => {
                   await window.api.models.toggleDirect('anthropic', model)
                   loadDirect()
@@ -726,45 +865,65 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
               <ClaudeAccountsPanel onChanged={loadEngStatus} />
             </>
           )}
-          {prov === 'local' && (
-            <>
-              {head('محلي (Ollama / LM Studio)')}
-              <OllamaPanel onChanged={scan} />
-      <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-muted">موديلات محلية (Ollama / LM Studio)</h3>
-        <button className={ghostBtn} onClick={scan} disabled={scanning}>{scanning ? 'عم أفحص…' : 'فحص الموديلات المحلية'}</button>
-      </div>
-      {local !== null && (
-        <div className="mb-6 space-y-2">
-          {local.length === 0 ? (
-            <Empty text="ما لقيت سيرفر محلي شغّال. ثبّت Ollama (أو LM Studio) وشغّله، وحمّل qwen3:4b (للماستر المحلي) أو qwen3:1.7b (للدردشة الخفيفة)، وبعدين دوس فحص." />
-          ) : (
-            local.map((rt) => (
-              <div key={rt.runtime} className={cardCls}>
-                <div className="mb-2 text-sm font-semibold">{rt.runtime} <span dir="ltr" className="font-mono text-xs text-muted">{rt.baseURL}</span></div>
-                {rt.models.length === 0 ? (
-                  <p className="text-xs text-muted">شغّال بس ما فيه موديلات محمّلة.</p>
-                ) : (
-                  <ul className="space-y-1">
-                    {rt.models.map((m) => {
-                      const added = models.some((x) => x.model === m && x.baseURL === rt.baseURL)
-                      return (
-                        <li key={m} className="flex items-center justify-between gap-3">
-                          <span dir="ltr" className="truncate font-mono text-xs">{m}</span>
-                          <button className={ghostBtn} disabled={added} onClick={() => addLocal(rt.baseURL, m, rt.runtime)}>{added ? 'مضاف' : 'ضيف'}</button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      )}
-              {customList(localModels)}
-            </>
-          )}
+          {prov === 'local' && (() => {
+            const discoveredItems = (local ?? []).flatMap((rt) =>
+              rt.models.map((m) => ({
+                id: `${rt.baseURL}::${m}`,
+                displayId: m,
+                label: rt.runtime,
+                free: true,
+                extraBadge: rt.runtime,
+                added: models.some((x) => x.model === m && x.baseURL === rt.baseURL)
+              }))
+            )
+            return (
+              <>
+                {head('محلي (Ollama / LM Studio)')}
+                <ProviderModelsCard
+                  title="الموديلات المحلية المنزّلة على جهازك"
+                  syncLabel="اسحب الموديلات المحلية"
+                  countUnit="موديل محلي"
+                  items={discoveredItems}
+                  syncedAt={syncTimes.local ?? 0}
+                  busy={scanning}
+                  onSync={scan}
+                  msg={localMsg}
+                  emptyText="اضغط «اسحب الموديلات المحلية» لاكتشاف الموديلات المنزّلة بـ Ollama أو LM Studio أو llama.cpp، أو استورد ملف .gguf من جهازك."
+                  extraActions={
+                    <>
+                      <button
+                        type="button"
+                        className={primaryBtn + ' flex items-center gap-1 text-xs'}
+                        disabled={scanning}
+                        onClick={() => void syncLocalAll()}
+                      >
+                        <Zap size={12} /> ضيف الكل لنيرف
+                      </button>
+                      <button
+                        type="button"
+                        className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'}
+                        disabled={scanning}
+                        onClick={() => void importGgufFile()}
+                      >
+                        <FolderPlus size={12} /> إضافة ملف (.gguf)
+                      </button>
+                    </>
+                  }
+                  onAddModel={async (compoundId) => {
+                    const sep = compoundId.indexOf('::')
+                    const baseURL = compoundId.slice(0, sep)
+                    const m = compoundId.slice(sep + 2)
+                    const rt = (local ?? []).find((x) => x.baseURL === baseURL)?.runtime ?? 'محلي'
+                    await addLocal(baseURL, m, rt)
+                  }}
+                />
+                <div className="mt-4">
+                  <OllamaPanel onChanged={() => void scan()} />
+                </div>
+                {customList(localModels)}
+              </>
+            )
+          })()}
           {prov === 'ranking' && (
             <>
               {head('الترتيب الشامل للمنصات')}

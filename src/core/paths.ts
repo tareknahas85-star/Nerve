@@ -20,6 +20,11 @@ function copyDirIfMissing(from: string, to: string): void {
 }
 
 export function getSkillsDir(): string {
+  if (process.env.TRL_TEST_DATA) {
+    const dir = path.join(process.env.TRL_TEST_DATA, 'skills')
+    fs.mkdirSync(dir, { recursive: true })
+    return dir
+  }
   if (!app.isPackaged) return path.join(process.cwd(), 'src/skills/delegate-skills')
   const dir = path.join(app.getPath('userData'), 'skills')
   copyDirIfMissing(bundled('skills'), dir)
@@ -27,6 +32,14 @@ export function getSkillsDir(): string {
 }
 
 export function getMCPConfigPath(): string {
+  if (process.env.TRL_TEST_DATA) {
+    const file = path.join(process.env.TRL_TEST_DATA, 'mcp-config.json')
+    if (!fs.existsSync(file)) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify({ servers: [] }, null, 2))
+    }
+    return file
+  }
   if (!app.isPackaged) return path.join(process.cwd(), 'src/mcp/config.json')
   const file = path.join(app.getPath('userData'), 'mcp-config.json')
   if (!fs.existsSync(file)) {

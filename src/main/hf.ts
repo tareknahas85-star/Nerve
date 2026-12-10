@@ -32,11 +32,31 @@ export async function hfVisionModels(): Promise<{ ok: boolean; error?: string; t
 
 // 5.18.0: كل موديلات HF المجانية (مو بس يلي بتقبل صور) مع الأداة/الصورة. «مجاني» = مزوّد واحد على الأقل سعره صفر للإدخال والإخراج.
 export type HfFree = { id: string; image: boolean; tools: boolean; providers: string[] }
-let hfFreeCache: { at: number; ok: boolean; pricingKnown: boolean; total: number; models: HfFree[] } | null = null
-export const hfFreeCached = (): HfFree[] => hfFreeCache?.models ?? []
+type HfCacheFile = { at: number; ok: boolean; pricingKnown: boolean; total: number; models: HfFree[] }
+const HF_FREE_FILE = 'hf-free-models.json'
+let hfFreeCache: HfCacheFile | null = null
+const loadHfCache = (): HfCacheFile | null => {
+  if (hfFreeCache) return hfFreeCache
+  const disk = readJson<HfCacheFile | null>(HF_FREE_FILE, null)
+  if (disk && Array.isArray(disk.models)) hfFreeCache = disk
+  return hfFreeCache
+}
+export const hfFreeCached = (): HfFree[] => loadHfCache()?.models ?? []
 
-export async function hfFreeModels(force = false): Promise<{ ok: boolean; error?: string; pricingKnown: boolean; total: number; models: HfFree[] }> {
-  if (!force && hfFreeCache && Date.now() - hfFreeCache.at < 6 * 3600_000) return { ...hfFreeCache, ok: true }
+export function hfStatus(): { syncedAt: number; pricingKnown: boolean; total: number; models: HfFree[]; visionChosen: string } {
+  const c = loadHfCache()
+  return {
+    syncedAt: c?.at ?? 0,
+    pricingKnown: c?.pricingKnown ?? true,
+    total: c?.total ?? 0,
+    models: c?.models ?? [],
+    visionChosen: hfChosen()
+  }
+}
+
+export async function hfFreeModels(force = false): Promise<{ ok: boolean; error?: string; pricingKnown: boolean; total: number; models: HfFree[]; syncedAt?: number }> {
+  const cached = loadHfCache()
+  if (!force && cached && Date.now() - cached.at < 6 * 3600_000) return { ...cached, ok: true, syncedAt: cached.at }
   const key = getApiKey('HUGGINGFACE_API_KEY')
   if (!key) return { ok: false, error: 'ما في مفتاح Hugging Face', pricingKnown: false, total: 0, models: [] }
   try {
@@ -56,8 +76,10 @@ export async function hfFreeModels(force = false): Promise<{ ok: boolean; error?
         tools: (m.providers ?? []).some((p) => p.supports_tools),
         providers: (m.providers ?? []).map((p) => p.provider)
       }))
-    hfFreeCache = { at: Date.now(), ok: true, pricingKnown: priced, total: all.length, models }
-    return { ok: true, pricingKnown: priced, total: all.length, models }
+    const at = Date.now()
+    hfFreeCache = { at, ok: true, pricingKnown: priced, total: all.length, models }
+    writeJson(HF_FREE_FILE, hfFreeCache)
+    return { ok: true, pricingKnown: priced, total: all.length, models, syncedAt: at }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), pricingKnown: false, total: 0, models: [] }
   }
@@ -89,6 +111,7 @@ async function hfTestModel(model: string): Promise<{ ok: boolean; message: strin
 }
 
 export function registerHfHandlers(): void {
+  ipcMain.handle('hf:status', () => hfStatus())
   ipcMain.handle('hf:models', () => hfVisionModels())
   ipcMain.handle('hf:free', (_e, force: unknown) => hfFreeModels(force === true))
   ipcMain.handle('hf:getModel', () => hfChosen())

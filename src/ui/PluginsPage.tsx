@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { Download, Loader2, Plug, RefreshCw, Sparkles, Zap, CheckCircle2, Link2 } from 'lucide-react'
-import { Chip, Empty, Hub, cardCls, ghostBtn, primaryBtn } from './components/ui'
+import { Download, Loader2, Plug, RefreshCw, Sparkles, Zap, CheckCircle2, Link2, FolderGit2, Terminal, FolderOpen, Trash2, Play } from 'lucide-react'
+import { Chip, Empty, Hub, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
+import { askConfirm } from './components/confirm'
 import { AccountsPanel } from './AccountsPanel'
 import { SkillsPage } from './SkillsPage'
 import { MCPPage } from './MCPPage'
+import { formatSyncTime } from './ProviderModelsCard'
 
 type EngStatus = Awaited<ReturnType<typeof window.api.engineAccounts.status>>
 type DiscoveredPlugin = Awaited<ReturnType<typeof window.api.mcp.scanPlugins>>[number]
@@ -206,6 +208,13 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
               <Zap size={13} /> {busyId === '__all__' ? 'جاري التثبيت…' : `تثبيت الكل (${shown.length})`}
             </button>
           )}
+          <button
+            type="button"
+            className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'}
+            onClick={() => window.dispatchEvent(new CustomEvent('nerve:hub-tab', { detail: { key: 'nerve.plugins.tab', id: 'repos' } }))}
+          >
+            <FolderGit2 size={13} /> تثبيت من GitHub
+          </button>
         </div>
       </div>
 
@@ -297,6 +306,218 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
   )
 }
 
+type InstalledRepoInfo = Awaited<ReturnType<typeof window.api.repos.list>>[number]
+
+const REPO_KIND_META: Record<InstalledRepoInfo['kind'], { label: string; cls: string }> = {
+  mcp: { label: '🔌 MCP', cls: 'bg-primary/15 text-primary' },
+  plugin: { label: '⚡ حزمة Skills', cls: 'bg-success/15 text-success' },
+  cli: { label: '🛠️ أداة CLI', cls: 'bg-warning/15 text-warning' },
+  app: { label: '🚀 مشروع / تطبيق', cls: 'bg-surface2 text-muted' }
+}
+
+function GitHubReposTab(): ReactElement {
+  const [url, setUrl] = useState('')
+  const [repos, setRepos] = useState<InstalledRepoInfo[]>([])
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
+  const [mcpNotes, setMcpNotes] = useState<Record<string, { ok: boolean; text: string }>>({})
+
+  const load = useCallback(async () => {
+    setRepos(await window.api.repos.list())
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const install = async (targetUrl?: string): Promise<void> => {
+    const raw = (targetUrl ?? url).trim()
+    if (!raw) return
+    setBusy('install')
+    setMsg('')
+    try {
+      const r = await window.api.repos.install(raw)
+      if (!r.ok) {
+        setMsg('❌ ' + (r.error ?? 'فشل تثبيت المستودع'))
+      } else {
+        setMsg(r.summary ?? '✅ تم التثبيت والتفعيل')
+        if (!targetUrl) setUrl('')
+        await load()
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const updateRepo = async (id: string): Promise<void> => {
+    setBusy('upd:' + id)
+    setMsg('')
+    try {
+      const r = await window.api.repos.update(id)
+      setMsg(r.ok ? (r.summary ?? '✅ تم التحديث') : '❌ ' + (r.error ?? 'فشل التحديث'))
+      if (r.ok) await load()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const removeRepo = async (repo: InstalledRepoInfo): Promise<void> => {
+    if (!(await askConfirm(`بدك تحذف المستودع ${repo.id} وكل السيرفرات والسكيلز المرتبطة فيه؟`))) return
+    setBusy('del:' + repo.id)
+    setMsg('')
+    try {
+      const r = await window.api.repos.remove(repo.id)
+      setMsg(r.ok ? `🗑️ تم حذف ${repo.id} بنظافة.` : '❌ ' + (r.error ?? 'فشل الحذف'))
+      await load()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const testMcp = async (repo: InstalledRepoInfo): Promise<void> => {
+    const srv = repo.mcpServers[0]
+    if (!srv) return
+    setBusy('test:' + repo.id)
+    try {
+      const r = await window.api.mcp.test(srv)
+      setMcpNotes((p) => ({ ...p, [repo.id]: { ok: r.ok, text: r.message } }))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const openWs = async (repo: InstalledRepoInfo): Promise<void> => {
+    const r = await window.api.repos.openWorkspace(repo.id)
+    setMsg(r.ok ? `📁 تمت إضافة «${r.project?.name ?? repo.name}» وتفعيله في مساحات العمل` : '❌ ' + (r.error ?? 'فشل الفتح'))
+    if (r.ok) await load()
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className={cardCls + ' space-y-3'}>
+        <div>
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <FolderGit2 size={16} className="text-primary" />
+            <span>تثبيت وتشغيل مستودع من GitHub</span>
+          </div>
+          <p className="mt-0.5 text-xs text-muted">
+            الصق رابط أي مستودع (مثل <span dir="ltr" className="font-mono">https://github.com/morluto/rea</span> أو <span dir="ltr" className="font-mono">owner/repo</span>) — نيرف بينسخو بمجلد معزول، بيثبّت اعتماداتو وبيفعّل الـ MCP والسكيلز تلقائياً.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <input
+            dir="ltr"
+            className={inputCls + ' min-w-[240px] flex-1 font-mono text-xs'}
+            placeholder="https://github.com/morluto/rea"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && url.trim() && busy === null) void install()
+            }}
+          />
+          <button type="button" className={primaryBtn + ' flex items-center gap-1.5 text-xs'} disabled={busy !== null || !url.trim()} onClick={() => void install()}>
+            {busy === 'install' ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            {busy === 'install' ? 'جاري التثبيت…' : 'تثبيت وتفعيل'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span>مثال سريع:</span>
+          <button
+            type="button"
+            dir="ltr"
+            className={ghostBtn + ' border border-outline px-2.5 py-0.5 font-mono text-[11px]'}
+            disabled={busy !== null}
+            onClick={() => setUrl('https://github.com/morluto/rea')}
+          >
+            morluto/rea
+          </button>
+        </div>
+      </div>
+
+      {msg && <div className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">{msg}</div>}
+
+      {repos.length === 0 ? (
+        <Empty text="ما في مستودعات GitHub مثبّتة بعد. الصق رابط مستودع فوق واضغط «تثبيت وتفعيل»." />
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {repos.map((repo) => {
+            const meta = REPO_KIND_META[repo.kind]
+            const testNote = mcpNotes[repo.id]
+            return (
+              <div key={repo.id} className={cardCls + ' flex flex-col justify-between gap-3'}>
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        <FolderGit2 size={15} className="shrink-0 text-primary" />
+                        <span dir="ltr" className="truncate font-mono text-sm">
+                          {repo.id}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <Chip cls={meta.cls}>{meta.label}</Chip>
+                        {repo.commit && <Chip>#{repo.commit}</Chip>}
+                        <span className="text-[11px] text-muted">آخر مزامنة: {formatSyncTime(repo.updatedAt)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {repo.description && <p className="text-xs text-muted">{repo.description}</p>}
+
+                  <div className="space-y-1 text-xs text-muted">
+                    <div>🔌 MCP: {repo.mcpServers.length ? repo.mcpServers.join('، ') : '—'}</div>
+                    <div>⚡ السكيلز: {repo.skills.length ? repo.skills.slice(0, 5).join('، ') + (repo.skills.length > 5 ? ` (+${repo.skills.length - 5})` : '') : '—'}</div>
+                    {repo.cliCommand && (
+                      <div className="flex items-center gap-1 truncate">
+                        <Terminal size={12} className="shrink-0" />
+                        <span dir="ltr" className="truncate font-mono text-[11px]">
+                          {repo.cliCommand}
+                        </span>
+                      </div>
+                    )}
+                    {repo.setupNote && <div className="text-[11px] text-warning">⚠️ {repo.setupNote}</div>}
+                    {testNote && (
+                      <div className={'rounded-lg px-2 py-1 text-[11px] ' + (testNote.ok ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger')}>
+                        {testNote.ok ? '✅ ' : '❌ '}
+                        {testNote.text}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={busy !== null} onClick={() => void updateRepo(repo.id)}>
+                    <RefreshCw size={12} className={busy === 'upd:' + repo.id ? 'animate-spin' : ''} /> تحديث
+                  </button>
+                  {repo.mcpServers.length > 0 && (
+                    <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={busy !== null} onClick={() => void testMcp(repo)}>
+                      <Play size={12} /> فحص MCP
+                    </button>
+                  )}
+                  <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={busy !== null} onClick={() => void openWs(repo)}>
+                    <FolderOpen size={12} /> مساحة عمل
+                  </button>
+                  <button
+                    type="button"
+                    className={ghostBtn + ' border border-outline text-xs text-danger'}
+                    disabled={busy !== null}
+                    onClick={() => void removeRepo(repo)}
+                    title="حذف المستودع وإضافاته"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function PluginsPage({ onOpenModels }: { onOpenModels: () => void }): ReactElement {
   const openConnect = (): void => {
     window.dispatchEvent(new CustomEvent('nerve:hub-tab', { detail: { key: 'nerve.plugins.tab', id: 'connect' } }))
@@ -304,7 +525,7 @@ export function PluginsPage({ onOpenModels }: { onOpenModels: () => void }): Rea
   return (
     <Hub
       title="الإضافات وربط الحسابات (Plugins)"
-      subtitle="مركز موحّد لربط حساباتك بالمنصات، وتثبيت حزم Plugins والسكيلز وسيرفرات MCP"
+      subtitle="مركز موحّد لربط حساباتك بالمنصات، تثبيت مستودعات GitHub، وحزم Plugins والسكيلز وسيرفرات MCP"
       storageKey="nerve.plugins.tab"
       tabs={[
         {
@@ -317,6 +538,7 @@ export function PluginsPage({ onOpenModels }: { onOpenModels: () => void }): Rea
             </div>
           )
         },
+        { id: 'repos', label: '🐙 مستودعات GitHub', node: <GitHubReposTab /> },
         { id: 'bundles', label: '📦 حزم Plugins الجاهزة', node: <PluginBundlesTab onOpenConnect={openConnect} /> },
         { id: 'skills', label: '⚡ السكيلز (Skills)', node: <SkillsPage /> },
         { id: 'mcp', label: '🔌 سيرفرات MCP', node: <MCPPage /> }

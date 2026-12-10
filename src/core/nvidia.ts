@@ -101,5 +101,11 @@ export async function nvidiaRefreshNow(): Promise<{ ok: boolean; error?: string;
   return { ok: !err, error: err ?? undefined, ids: nvidiaFreeIds() }
 }
 
+export function nvidiaStatus(): { ids: string[]; syncedAt: number } {
+  const st = loadState()
+  const syncedAt = cache?.at || st.at || 0
+  return { ids: nvidiaFreeIds(), syncedAt }
+}
+
 export const isNvidiaModel = (model: string): boolean => model.startsWith(NVIDIA_PREFIX)
 export const nvidiaModelId = (model: string): string => model.slice(NVIDIA_PREFIX.length)

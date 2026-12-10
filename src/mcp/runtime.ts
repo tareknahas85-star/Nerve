@@ -20,6 +20,7 @@ import { addSandboxTools, needsSandbox } from '../tools/sandbox-tools'
 import { addNotebookTools, needsNotebook } from '../tools/notebook-tools'
 import { addGoogleMediaTools, needsGoogleMedia } from '../tools/google-media-tools'
 import { addWebTools } from '../computer/devtools'
+import { installGitHubRepo, listGitHubRepos, removeGitHubRepo, updateGitHubRepo } from '../core/github-repos'
 import { toolPrior } from '../core/learning'
 import { neededConnectors } from '../core/connector-hints'
 import { verifyAfter } from '../computer/extras'
@@ -360,6 +361,65 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
     })
   }
 
+  // External GitHub repository installer & manager (MCP/Skills/CLI plugins).
+  if (!opts.confidential && /github\.com\/|مستودع|ثبّ?ت.*repo|install.*repo/i.test(userInput)) {
+    defs.push({
+      type: 'function',
+      function: {
+        name: 'github_repo_install',
+        description: 'Clone and install an external GitHub repository into Nerve, auto-registering any bundled MCP servers, SKILL.md skills, and CLI commands.',
+        parameters: {
+          type: 'object',
+          properties: { url: { type: 'string', description: 'GitHub repository URL or owner/repo shorthand, e.g. https://github.com/morluto/rea' } },
+          required: ['url']
+        }
+      }
+    })
+    handlers.set('github_repo_install', async (a) => {
+      const r = await installGitHubRepo(String(a.url ?? ''))
+      if (!r.ok) return 'Error: ' + (r.error ?? 'فشل تثبيت المستودع')
+      resetMcp()
+      return JSON.stringify({ summary: r.summary, repo: r.repo })
+    })
+    defs.push({
+      type: 'function',
+      function: {
+        name: 'github_repo_list',
+        description: 'List external GitHub repositories currently installed in Nerve.',
+        parameters: { type: 'object', properties: {} }
+      }
+    })
+    handlers.set('github_repo_list', async () => JSON.stringify(listGitHubRepos()))
+    defs.push({
+      type: 'function',
+      function: {
+        name: 'github_repo_update',
+        description: 'Pull latest updates for an already-installed GitHub repository (id = owner/repo) and refresh its MCP/Skills.',
+        parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+      }
+    })
+    handlers.set('github_repo_update', async (a) => {
+      const r = await updateGitHubRepo(String(a.id ?? ''))
+      if (!r.ok) return 'Error: ' + (r.error ?? 'فشل تحديث المستودع')
+      resetMcp()
+      return JSON.stringify({ summary: r.summary, repo: r.repo })
+    })
+    defs.push({
+      type: 'function',
+      function: {
+        name: 'github_repo_remove',
+        description: 'Remove an installed GitHub repository (id = owner/repo) along with its MCP servers and skills.',
+        parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+      }
+    })
+    handlers.set('github_repo_remove', async (a) => {
+      const r = await removeGitHubRepo(String(a.id ?? ''))
+      if (!r.ok) return 'Error: ' + (r.error ?? 'فشل الحذف')
+      resetMcp()
+      return 'تم حذف المستودع وإضافاته بنجاح'
+    })
+  }
+
   // Skills: the model can list and load any enabled skill, like Claude does.
   try {
     const names = await listSkills()
@@ -499,7 +559,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   // 5.21.55: build/project mode sent ~60 tool definitions (about 11K tokens) with EVERY round, so a 100-round build burned >1M tokens on definitions alone.
   // Offer a small core; find_tool unlocks the rest (built-in and MCP) on demand.
   if (opts.lean) {
-    const CORE = new Set(['pc_run', 'pc_read_file', 'pc_write_file', 'pc_list_dir', 'pc_job_start', 'pc_job_status', 'pc_job_log', 'pc_job_stop', 'readFile', 'listFiles', 'web_search', 'web_fetch', 'weather_forecast', 'file_search', 'pc_lessons', 'find_tool'])
+    const CORE = new Set(['pc_run', 'pc_read_file', 'pc_write_file', 'pc_list_dir', 'pc_job_start', 'pc_job_status', 'pc_job_log', 'pc_job_stop', 'readFile', 'listFiles', 'web_search', 'web_fetch', 'weather_forecast', 'file_search', 'pc_lessons', 'github_repo_install', 'github_repo_list', 'find_tool'])
     const held = new Map<string, OpenAI.Chat.ChatCompletionTool>()
     for (let i = defs.length - 1; i >= 0; i--) {
       const fn = (defs[i] as { function?: { name?: string; description?: string } }).function

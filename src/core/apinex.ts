@@ -1,5 +1,6 @@
 import OpenAI from 'openai'
 import { getApiKey } from '../store/secure-store'
+import { readJson, writeJson } from './json-store'
 
 // APInex: a third-party OpenAI-compatible gateway. Its no-subscription free models are a second free source,
 // used when OpenRouter is slow, out of quota, or chosen second. Model ids carry the prefix so the router can
@@ -40,6 +41,9 @@ type CatalogEntry = {
 
 let cache: { at: number; ids: string[] } | null = null
 let refreshing: Promise<void> | null = null
+const STATE = 'apinex-models.json'
+type ApinexState = { at: number; ids: string[] }
+const loadState = (): ApinexState => readJson<ApinexState>(STATE, { at: 0, ids: [] })
 
 export const apinexKey = (): string => getApiKey('APINEX_API_KEY').trim()
 export const hasApinexKey = (): boolean => apinexKey().length > 0
@@ -71,7 +75,11 @@ async function refreshCatalog(): Promise<void> {
           m.health !== 'down'
       )
       .map((m) => APINEX_PREFIX + (m.id as string))
-    if (ids.length) cache = { at: Date.now(), ids }
+    if (ids.length) {
+      const at = Date.now()
+      cache = { at, ids }
+      writeJson(STATE, { at, ids })
+    }
   } catch (e) {
     // Keep the previous list (or the fallback) and try again on the next call.
     console.warn('[apinex] catalog refresh failed:', (e as Error).message)
@@ -80,6 +88,10 @@ async function refreshCatalog(): Promise<void> {
 
 // Synchronous view for the router. Refreshes in the background once a day; never blocks a chat request.
 export function apinexFreeIds(): string[] {
+  if (!cache) {
+    const st = loadState()
+    if (st.ids.length) cache = st
+  }
   const stale = !cache || Date.now() - cache.at > DAY_MS
   if (stale && !refreshing) {
     refreshing = refreshCatalog().finally(() => {
@@ -87,6 +99,13 @@ export function apinexFreeIds(): string[] {
     })
   }
   return cache?.ids ?? FALLBACK_FREE.map((m) => APINEX_PREFIX + m)
+}
+
+export function apinexStatus(): { ids: string[]; syncedAt: number } {
+  const st = loadState()
+  const syncedAt = cache?.at || st.at || 0
+  const ids = apinexFreeIds()
+  return { ids, syncedAt }
 }
 
 // For the UI and the daily report: forces a fresh pull and returns the list.

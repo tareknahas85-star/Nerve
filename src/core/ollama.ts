@@ -1,6 +1,10 @@
-import { spawn, type ChildProcess } from 'child_process'
+import { execFile, spawn, type ChildProcess } from 'child_process'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
+import { promisify } from 'util'
+
+const execFileAsync = promisify(execFile)
 
 const BASE = 'http://127.0.0.1:11434'
 export const OLLAMA_BASE = BASE
@@ -148,4 +152,43 @@ export async function deleteModel(name: string): Promise<void> {
     body: JSON.stringify({ model: name })
   })
   if (!r.ok) throw new Error('فشل حذف الموديل (' + r.status + ')')
+}
+
+/** Imports a local .gguf model file into Ollama using a temporary Modelfile (`FROM ...`). */
+export async function importGgufToOllama(ggufPath: string, customName?: string): Promise<{ ok: boolean; modelName?: string; error?: string }> {
+  const abs = path.resolve(String(ggufPath ?? '').trim())
+  if (!abs || !fs.existsSync(abs) || !/\.gguf$/i.test(abs)) {
+    return { ok: false, error: 'الملف غير موجود أو ليس بصيغة .gguf' }
+  }
+  const exe = findOllama()
+  if (!exe) {
+    return {
+      ok: false,
+      error: 'لتشغيل ملف .gguf مباشرة، ثبّت Ollama أولاً أو افتح الملف ببرنامج LM Studio ثم اضغط «اسحب الموديلات المحلية»'
+    }
+  }
+  const up = await ensureOllama().catch(() => false)
+  if (!up) {
+    return { ok: false, error: 'تعذّر تشغيل خادم Ollama لإضافة الموديل' }
+  }
+  const rawBase = (customName?.trim() || path.basename(abs, path.extname(abs)))
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+  const modelName = `${rawBase || 'local-gguf'}:latest`
+  const mfPath = path.join(os.tmpdir(), `nerve-modelfile-${Date.now()}.txt`)
+  try {
+    fs.writeFileSync(mfPath, `FROM "${abs.replace(/\\/g, '/')}"\n`, 'utf8')
+    await execFileAsync(exe, ['create', modelName, '-f', mfPath], { windowsHide: true, timeout: 300000 })
+    return { ok: true, modelName }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  } finally {
+    try {
+      if (fs.existsSync(mfPath)) fs.unlinkSync(mfPath)
+    } catch {
+      /* cleanup best effort */
+    }
+  }
 }
