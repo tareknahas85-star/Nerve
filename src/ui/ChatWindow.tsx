@@ -13,6 +13,8 @@ import { encodeMediaMsg, parseMediaMsg, type MediaRef } from '../core/media-msg'
 import { Markdown } from './Markdown'
 import { useTheme } from './ThemeContext'
 import eagle from '../renderer/src/assets/syria-eagle.svg'
+import tanalabMarkDark from '../renderer/src/assets/tanalab-mark-dark.svg'
+import tanalabMarkLight from '../renderer/src/assets/tanalab-mark-light.svg'
 import { CostDashboard } from './CostDashboard'
 import { Chip } from './components/ui'
 import { FileChips } from './FileChips'
@@ -123,9 +125,24 @@ function BrandAvatar({ brand }: { brand: Brand }): ReactElement {
 }
 
 function Avatar({ model }: { model?: string; pin?: boolean } = {}): ReactElement {
-  const { palette } = useTheme()
+  const { palette, theme } = useTheme()
   const brand = brandOf(model)
   if (brand) return <BrandAvatar brand={brand} />
+  if (palette === 'tanalab')
+    return (
+      <div
+        dir="ltr"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-outline"
+        style={{ background: theme === 'dark' ? '#15151B' : '#FFFFFF' }}
+      >
+        <img
+          src={theme === 'dark' ? tanalabMarkDark : tanalabMarkLight}
+          alt="tana lap"
+          className="h-[22px] w-[22px] object-contain"
+          draggable={false}
+        />
+      </div>
+    )
   if (palette === 'syrian')
     return (
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: '#054239' }}>

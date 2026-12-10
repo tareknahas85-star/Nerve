@@ -2,16 +2,17 @@ import { createContext, useContext, useEffect, useLayoutEffect, useState, type R
 
 export type Theme = 'light' | 'dark'
 
-export type Palette = 'nerve' | 'obsidian' | 'syrian' | 'amber'
+export type Palette = 'nerve' | 'tanalab' | 'obsidian' | 'syrian' | 'amber'
 
 export const PALETTES: { id: Palette; label: string; color: string }[] = [
   { id: 'nerve', label: 'السيان العصبي (Nerve)', color: '#00c8ff' },
+  { id: 'tanalab', label: 'ثيم tana lap', color: '#FF2E43' },
   { id: 'obsidian', label: 'أوبسيديان بنفسجي', color: '#6366f1' },
   { id: 'syrian', label: 'الهوية السورية', color: '#054239' },
   { id: 'amber', label: 'عنبر دافئ', color: '#d97706' }
 ]
 
-type ThemeContextValue = { theme: Theme; toggleTheme: () => void; palette: Palette; setPalette: (p: Palette) => void; togglePalette: () => void }
+type ThemeContextValue = { theme: Theme; setTheme: (t: Theme) => void; toggleTheme: () => void; palette: Palette; setPalette: (p: Palette) => void; togglePalette: () => void }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 const STORAGE_KEY = 'theme'
@@ -20,7 +21,7 @@ const PALETTE_KEY = 'palette'
 function getInitialPalette(): Palette {
   try {
     const saved = localStorage.getItem(PALETTE_KEY)
-    if (saved === 'obsidian' || saved === 'syrian' || saved === 'amber') return saved
+    if (saved === 'tanalab' || saved === 'obsidian' || saved === 'syrian' || saved === 'amber') return saved
     return 'nerve'
   } catch {
     return 'nerve'
@@ -43,7 +44,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     const cl = document.documentElement.classList
-    cl.remove('nerve', 'obsidian', 'syrian', 'amber', 'ocean')
+    cl.remove('nerve', 'tanalab', 'obsidian', 'syrian', 'amber', 'ocean')
     cl.add(palette)
     try {
       localStorage.setItem(PALETTE_KEY, palette)
@@ -74,7 +75,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       return PALETTES[(idx + 1) % PALETTES.length].id
     })
 
-  return <ThemeContext.Provider value={{ theme, toggleTheme, palette, setPalette, togglePalette }}>{children}</ThemeContext.Provider>
+  return <ThemeContext.Provider value={{ theme, setTheme, toggleTheme, palette, setPalette, togglePalette }}>{children}</ThemeContext.Provider>
 }
 
 export function useTheme(): ThemeContextValue {

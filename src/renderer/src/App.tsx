@@ -8,6 +8,8 @@ import {
 import appIcon from './assets/icon.png'
 import nerveBanner from './assets/nerve-banner.png'
 import syriaEagle from './assets/syria-eagle.svg'
+import tanalabMarkDark from './assets/tanalab-mark-dark.svg'
+import tanalabMarkLight from './assets/tanalab-mark-light.svg'
 import { ChatWindow } from '../../ui/ChatWindow'
 import { SideBrowserPanel } from '../../ui/SideBrowserPanel'
 import { DONE_KEY, Onboarding, readName } from '../../ui/Onboarding'
@@ -624,7 +626,9 @@ function Shell(): ReactElement {
             aria-label={`الثيم: ${currentPalette.label}`}
             className={'flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2 ' + (palette !== 'nerve' ? 'bg-surface2' : '')}
           >
-            {palette === 'syrian' ? (
+            {palette === 'tanalab' ? (
+              <img src={theme === 'dark' ? tanalabMarkDark : tanalabMarkLight} alt="" className="h-[20px] w-[20px] object-contain" />
+            ) : palette === 'syrian' ? (
               <img src={syriaEagle} alt="" className="h-[19px] w-[19px] object-contain" />
             ) : (
               <span className="relative flex items-center justify-center">
