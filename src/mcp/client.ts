@@ -166,12 +166,17 @@ export function resolveMcpSpawnSpec(
 export function spawnMcpChild(server: MCPServer, opts?: { nonInteractive?: boolean }): ChildProcessWithoutNullStreams {
   const spec = resolveMcpSpawnSpec(server.command, server.args ?? [])
   const cwd = fss.existsSync(server.command) ? path.dirname(server.command) : undefined
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(server.env ?? {}),
+    ...(opts?.nonInteractive ? { BROWSER: 'echo' } : {})
+  }
+  if (server.env?.NERVE_NODE_BIN_DIR) {
+    const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH'
+    env[pathKey] = server.env.NERVE_NODE_BIN_DIR + path.delimiter + (env[pathKey] ?? '')
+  }
   return spawn(spec.command, spec.args, {
-    env: {
-      ...process.env,
-      ...(server.env ?? {}),
-      ...(opts?.nonInteractive ? { BROWSER: 'echo' } : {})
-    },
+    env,
     shell: spec.shell,
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
@@ -180,7 +185,7 @@ export function spawnMcpChild(server: MCPServer, opts?: { nonInteractive?: boole
 }
 
 // Spawn the server and perform an MCP `initialize` handshake over stdio.
-export function testMCPServer(server: MCPServer, timeoutMs = 30000, opts?: { nonInteractive?: boolean }): Promise<{ ok: boolean; message: string }> {
+export function testMCPServer(server: MCPServer, timeoutMs = 60000, opts?: { nonInteractive?: boolean }): Promise<{ ok: boolean; message: string }> {
   return new Promise((resolve) => {
     let done = false
     let buf = ''
@@ -199,7 +204,7 @@ export function testMCPServer(server: MCPServer, timeoutMs = 30000, opts?: { non
       }
       resolve({ ok, message })
     }
-    const timer = setTimeout(() => finish(false, 'انتهت المهلة (30 ثانية) بدون رد من السيرفر'), timeoutMs)
+    const timer = setTimeout(() => finish(false, `انتهت المهلة (${Math.round(timeoutMs / 1000)} ثانية) بدون رد من السيرفر`), timeoutMs)
     child.on('error', (e) => finish(false, 'ما زبط تشغيل الأمر: ' + e.message))
     child.on('exit', (code) => finish(false, `السيرفر سكّر (code ${code}) ${stderr.trim().slice(0, 200)}`))
     child.stderr.on('data', (d) => (stderr += d.toString()))

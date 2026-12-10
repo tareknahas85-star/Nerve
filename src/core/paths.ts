@@ -5,11 +5,11 @@ import path from 'path'
 // Dev: read/write the project files directly. Packaged: bundled defaults live in
 // process.resourcesPath (read-only) and are copied once to userData (writable).
 function bundled(...p: string[]): string {
-  return path.join(process.resourcesPath, ...p)
+  return process.resourcesPath ? path.join(process.resourcesPath, ...p) : ''
 }
 
 function copyDirIfMissing(from: string, to: string): void {
-  if (!fs.existsSync(from)) return
+  if (!from || !fs.existsSync(from)) return
   fs.mkdirSync(to, { recursive: true })
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
     const src = path.join(from, entry.name)

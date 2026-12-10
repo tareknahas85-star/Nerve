@@ -6,6 +6,7 @@ import { addMCPServer, loadMCPConfig, removeMCPServer, saveMCPConfig, type MCPSe
 import { parseAny } from '../mcp/import'
 import { deleteSkill, isValidSkillName } from '../skills/loader'
 import { dataFile, readJson, writeJson } from './json-store'
+import { ensureCompatibleNodeRuntime, satisfiesNodeEngine } from './node-runtime'
 import { getSkillsDir } from './paths'
 import { addProject, type Project } from './workspace'
 
@@ -118,24 +119,60 @@ function copyDirClean(src: string, dst: string): void {
   }
 }
 
-async function runCmd(cmd: string, args: string[], cwd?: string, timeout = 120000): Promise<{ ok: boolean; stdout: string; stderr: string; error?: string }> {
+type CmdResult = { ok: boolean; stdout: string; stderr: string; error?: string; killed?: boolean }
+
+async function runCmd(
+  cmd: string,
+  args: string[],
+  cwd?: string,
+  timeout = 120000,
+  extraEnv?: Record<string, string>
+): Promise<CmdResult> {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_LFS_SKIP_SMUDGE: '1',
+    ...(extraEnv ?? {})
+  }
+  if (extraEnv?.NERVE_NODE_BIN_DIR) {
+    const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH'
+    env[pathKey] = extraEnv.NERVE_NODE_BIN_DIR + path.delimiter + (env[pathKey] ?? '')
+    delete env.NERVE_NODE_BIN_DIR
+  }
   try {
     const res = await execFileAsync(cmd, args, {
       cwd,
       timeout,
+      env,
       windowsHide: true,
-      maxBuffer: 4 * 1024 * 1024
+      maxBuffer: 8 * 1024 * 1024
     })
     return { ok: true, stdout: res.stdout?.trim() ?? '', stderr: res.stderr?.trim() ?? '' }
   } catch (e) {
-    const err = e as { stdout?: string; stderr?: string; message?: string }
+    const err = e as { stdout?: string; stderr?: string; message?: string; killed?: boolean }
     return {
       ok: false,
       stdout: String(err.stdout ?? '').trim(),
       stderr: String(err.stderr ?? '').trim(),
-      error: err.message ?? String(e)
+      error: err.message ?? String(e),
+      killed: Boolean(err.killed)
     }
   }
+}
+
+/** Formats command errors cleanly for the UI, stripping noisy git progress headers and surfacing timeouts. */
+export function cleanCmdError(res: Pick<CmdResult, 'stderr' | 'stdout' | 'error' | 'killed'>): string {
+  const cleanedStderr = (res.stderr ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/^Cloning into ['"].*['"]\.\.\.$/i.test(l) && !/^(?:remote:|Receiving objects:|Resolving deltas:|Updating files:|Checking out files:)/i.test(l))
+    .join('\n')
+  if (res.killed || /ETIMEDOUT|timed out/i.test(res.error ?? '')) {
+    return cleanedStderr
+      ? `انتهت مهلة التنفيذ: ${cleanedStderr.slice(0, 220)}`
+      : 'انتهت مهلة التحميل بسبب كبر حجم المستودع أو بطء الإنترنت — أعد المحاولة'
+  }
+  return cleanedStderr || res.stdout || res.error || 'خطأ غير معروف'
 }
 
 function npmBin(): string {
@@ -345,9 +382,155 @@ async function upsertMcpServers(servers: MCPServer[]): Promise<string[]> {
   return registered
 }
 
+function parseNpmSpec(pkgSpec: string): { name: string; requestedVersion?: string } {
+  if (pkgSpec.startsWith('@')) {
+    const atIdx = pkgSpec.indexOf('@', 1)
+    if (atIdx > 0) return { name: pkgSpec.slice(0, atIdx), requestedVersion: pkgSpec.slice(atIdx + 1) }
+    return { name: pkgSpec }
+  }
+  const atIdx = pkgSpec.indexOf('@')
+  if (atIdx > 0) return { name: pkgSpec.slice(0, atIdx), requestedVersion: pkgSpec.slice(atIdx + 1) }
+  return { name: pkgSpec }
+}
+
+function splitNpxArgs(args: string[]): { pkgSpec: string; subArgs: string[] } | null {
+  let i = 0
+  while (i < args.length) {
+    const a = args[i]
+    if (a === '-y' || a === '--yes' || a === '--quiet' || a === '-q' || a === '--') {
+      i++
+      continue
+    }
+    if ((a === '-p' || a === '--package') && i + 1 < args.length) {
+      i += 2
+      continue
+    }
+    if (a.startsWith('-')) {
+      i++
+      continue
+    }
+    return { pkgSpec: a, subArgs: args.slice(i + 1) }
+  }
+  return null
+}
+
+function readBinFromPackage(pkgDir: string, pkg: Record<string, unknown>, pkgName: string): string | null {
+  const bin = pkg.bin
+  if (!bin) return null
+  let rel = ''
+  if (typeof bin === 'string') rel = bin
+  else if (typeof bin === 'object') {
+    const map = bin as Record<string, unknown>
+    const short = pkgName.replace(/^@[^/]+\//, '')
+    const firstKey = Object.keys(map).find((k) => k === short) ?? Object.keys(map)[0]
+    if (firstKey && typeof map[firstKey] === 'string') rel = map[firstKey] as string
+  }
+  if (!rel) return null
+  const full = path.resolve(pkgDir, rel)
+  if (!full.startsWith(path.resolve(pkgDir) + path.sep) || !fs.existsSync(full)) return null
+  return full
+}
+
+async function materializeNpxMcpServers(
+  servers: MCPServer[],
+  dir: string,
+  rootPkg: Record<string, unknown> | null,
+  setupNotes: string[]
+): Promise<{ servers: MCPServer[]; cliCommand?: string }> {
+  if (process.env.TRL_TEST_DATA) return { servers }
+  const out: MCPServer[] = []
+  let cliCommand: string | undefined
+
+  for (const srv of servers) {
+    if (!/^(npx|npx\.cmd)$/i.test(path.basename(srv.command))) {
+      out.push(srv)
+      continue
+    }
+    const parsed = splitNpxArgs(srv.args ?? [])
+    if (!parsed) {
+      out.push(srv)
+      continue
+    }
+    const { name: pkgName, requestedVersion } = parseNpmSpec(parsed.pkgSpec)
+    const rootEngines =
+      rootPkg && rootPkg.name === pkgName && rootPkg.engines && typeof rootPkg.engines === 'object'
+        ? String((rootPkg.engines as Record<string, unknown>).node ?? '')
+        : ''
+
+    try {
+      let rt = await ensureCompatibleNodeRuntime(rootEngines || undefined)
+      const mcpPkgDir = path.join(dir, '.mcp-pkg')
+      const installedPkgDir = path.join(mcpPkgDir, 'node_modules', ...pkgName.split('/'))
+      const installedPkgJson = path.join(installedPkgDir, 'package.json')
+
+      let needInstall = !fs.existsSync(installedPkgJson)
+      if (!needInstall && requestedVersion && /^\d+\.\d+\.\d+/.test(requestedVersion)) {
+        try {
+          const cur = JSON.parse(fs.readFileSync(installedPkgJson, 'utf8')) as { version?: string }
+          if (cur.version !== requestedVersion) needInstall = true
+        } catch {
+          needInstall = true
+        }
+      }
+
+      if (needInstall) {
+        fs.mkdirSync(mcpPkgDir, { recursive: true })
+        const inst = rt.npmCliJs
+          ? await runCmd(
+              rt.nodeExe,
+              [rt.npmCliJs, 'install', '--prefix', mcpPkgDir, '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', '--loglevel=error', parsed.pkgSpec],
+              dir,
+              300000,
+              { NERVE_NODE_BIN_DIR: rt.binDir }
+            )
+          : await runCmd(
+              npmBin(),
+              ['install', '--prefix', mcpPkgDir, '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', '--loglevel=error', parsed.pkgSpec],
+              dir,
+              300000,
+              { NERVE_NODE_BIN_DIR: rt.binDir }
+            )
+        if (!inst.ok) {
+          setupNotes.push(`تعذّر تثبيت حزمة MCP (${parsed.pkgSpec}): ${cleanCmdError(inst).slice(0, 140)}`)
+          out.push(srv)
+          continue
+        }
+      }
+
+      if (fs.existsSync(installedPkgJson)) {
+        const installedPkg = JSON.parse(fs.readFileSync(installedPkgJson, 'utf8')) as Record<string, unknown>
+        const pkgEngines =
+          installedPkg.engines && typeof installedPkg.engines === 'object'
+            ? String((installedPkg.engines as Record<string, unknown>).node ?? '')
+            : ''
+        if (pkgEngines && !satisfiesNodeEngine(pkgEngines, rt.version)) {
+          rt = await ensureCompatibleNodeRuntime(pkgEngines)
+        }
+        const binPath = readBinFromPackage(installedPkgDir, installedPkg, pkgName)
+        if (binPath) {
+          cliCommand ||= `"${rt.nodeExe}" "${binPath}"`
+          out.push({
+            ...srv,
+            command: rt.nodeExe,
+            args: [binPath, ...parsed.subArgs],
+            env: { ...(srv.env ?? {}), NERVE_NODE_BIN_DIR: rt.binDir },
+            enabled: true
+          })
+          continue
+        }
+      }
+    } catch (e) {
+      setupNotes.push(`تحذير تجهيز Node/MCP: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    out.push(srv)
+  }
+
+  return { servers: out, cliCommand }
+}
+
 /**
  * Inspects an already-cloned repository folder, installs minimal runtime deps if needed,
- * registers its MCP servers and Skills into Nerve, and persists metadata.
+ * materializes npx MCP servers onto a compatible Node runtime, and wires MCP/Skills into Nerve.
  */
 export async function wireGitHubRepoFromDir(
   parsed: ParsedGitHubRepo,
@@ -374,16 +557,18 @@ export async function wireGitHubRepoFromDir(
   }
 
   const binPath = resolveBinEntry(dir, pkg)
-  if (binPath) cliCommand = `node "${binPath}"`
+  if (binPath && fs.existsSync(binPath)) cliCommand = `node "${binPath}"`
   else if (!mcpDiscovered.length && (fs.existsSync(path.join(dir, 'requirements.txt')) || fs.existsSync(path.join(dir, 'pyproject.toml')))) {
     const py = await setupPythonEnv(dir)
     if (py.cliCommand) cliCommand = py.cliCommand
     if (py.note) setupNotes.push(py.note)
   }
 
-  // Re-discover MCP after build/install in case build generated dist/ or resolved relative paths
-  const finalMcp = discoverMcpServers(dir)
-  const mcpServers = await upsertMcpServers(finalMcp)
+  // Re-discover MCP after local build/install, then materialize `npx` servers into isolated local `.mcp-pkg` with compatible Node
+  const rawMcp = discoverMcpServers(dir)
+  const materialized = await materializeNpxMcpServers(rawMcp, dir, pkg, setupNotes)
+  if (materialized.cliCommand) cliCommand = materialized.cliCommand
+  const mcpServers = await upsertMcpServers(materialized.servers)
 
   // Install native skills from repository
   const skillsRoot = getSkillsDir()
@@ -445,6 +630,49 @@ export async function wireGitHubRepoFromDir(
   return { ok: true, repo, summary }
 }
 
+async function cloneRepoSmart(cloneUrl: string, dir: string): Promise<CmdResult> {
+  // 1. Blobless sparse shallow clone fetches only root manifests (~1-3 MB instead of 300 MB) in a few seconds.
+  let clone = await runCmd(
+    'git',
+    [
+      '-c', 'core.longpaths=true',
+      '-c', 'filter.lfs.smudge=',
+      '-c', 'filter.lfs.required=false',
+      'clone', '--depth', '1', '--single-branch', '--filter=blob:none', '--sparse', cloneUrl, dir
+    ],
+    undefined,
+    300000
+  )
+  if (!clone.ok) {
+    // Fallback for hosts that reject partial clone filters
+    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+    clone = await runCmd(
+      'git',
+      ['-c', 'core.longpaths=true', '-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.required=false', 'clone', '--depth', '1', '--single-branch', cloneUrl, dir],
+      undefined,
+      600000
+    )
+    return clone
+  }
+
+  // 2. Pull only plugin/skills folders if present; keep sparse checkout for registry-backed npx/uvx MCP repos (like morluto/rea).
+  const tree = await runCmd('git', ['-C', dir, 'ls-tree', '-d', '--name-only', 'HEAD'], undefined, 20000)
+  const topDirs = new Set((tree.stdout || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean))
+  const skillRoots = ['skills', '.agents', '.claude-plugin', '.codex-plugin', '.cursor-plugin', '.claude'].filter((d) => topDirs.has(d))
+  if (skillRoots.length) {
+    await runCmd('git', ['-C', dir, '-c', 'core.longpaths=true', 'sparse-checkout', 'set', ...skillRoots], undefined, 120000)
+  }
+
+  const mcps = discoverMcpServers(dir)
+  const hasRegistryMcp = mcps.some((s) => /^(npx|npx\.cmd|uvx|bunx)$/i.test(path.basename(s.command)))
+  if (!hasRegistryMcp) {
+    // Full source checkout for CLI / Python / web app repositories without registry MCP.
+    const full = await runCmd('git', ['-C', dir, '-c', 'core.longpaths=true', 'sparse-checkout', 'disable'], undefined, 600000)
+    if (!full.ok) return full
+  }
+  return clone
+}
+
 /** Clones (or pulls) a GitHub repository into Nerve's isolated repos directory and wires MCP/Skills/CLI. */
 export async function installGitHubRepo(rawUrl: string): Promise<{ ok: boolean; repo?: InstalledRepo; error?: string; summary?: string }> {
   const parsed = parseGitHubRepoUrl(rawUrl)
@@ -458,15 +686,16 @@ export async function installGitHubRepo(rawUrl: string): Promise<{ ok: boolean; 
   const prev = listGitHubRepos().find((r) => r.id === parsed.id)
 
   if (fs.existsSync(path.join(dir, '.git'))) {
-    const pull = await runCmd('git', ['-C', dir, 'pull', '--ff-only'], undefined, 90000)
+    const pull = await runCmd('git', ['-C', dir, '-c', 'core.longpaths=true', 'pull', '--ff-only'], undefined, 300000)
     if (!pull.ok) {
-      return { ok: false, error: `تعذّر تحديث المستودع: ${pull.stderr || pull.error || 'خطأ git'}` }
+      return { ok: false, error: `تعذّر تحديث المستودع: ${cleanCmdError(pull)}` }
     }
   } else {
     if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
-    const clone = await runCmd('git', ['clone', '--depth', '1', parsed.cloneUrl, dir], undefined, 120000)
+    const clone = await cloneRepoSmart(parsed.cloneUrl, dir)
     if (!clone.ok) {
-      return { ok: false, error: `تعذّر استنساخ المستودع: ${clone.stderr || clone.error || 'تأكد من وجود git والإنترنت'}` }
+      if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+      return { ok: false, error: `تعذّر استنساخ المستودع: ${cleanCmdError(clone)}` }
     }
   }
 
