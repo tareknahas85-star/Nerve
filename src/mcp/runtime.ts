@@ -2,7 +2,37 @@ import { setComputerBase } from '../computer/pathbase'
 import { addBrowserOnlyTools, addComputerTools, computerEnabled } from '../computer/control'
 import { currentSignal } from '../core/progress'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
+import fs from 'fs'
+import os from 'os'
 import path from 'path'
+
+export function hasSavedWorkspaceCred(email?: string): boolean {
+  const clean = email?.trim()
+  if (!clean) return false
+  const dir = path.join(os.homedir(), '.google_workspace_mcp', 'credentials')
+  for (const name of [clean, clean.toLowerCase()]) {
+    try {
+      if (fs.existsSync(path.join(dir, `${name}.json`))) return true
+    } catch {
+      /* ignore fs errors */
+    }
+  }
+  return false
+}
+
+export function stripManagedMcpParams<T extends { properties?: Record<string, unknown>; required?: string[] } | undefined>(
+  server: string,
+  googleEmail: string | undefined,
+  schema: T
+): T {
+  if (server !== 'google-workspace' || !googleEmail || !schema?.properties?.user_google_email) return schema
+  const next = JSON.parse(JSON.stringify(schema))
+  delete next.properties.user_google_email
+  if (Array.isArray(next.required)) {
+    next.required = next.required.filter((r: string) => r !== 'user_google_email')
+  }
+  return next
+}
 import type OpenAI from 'openai'
 import { listSkills, loadSkill } from '../skills/loader'
 import { hasMcpRemoteToken, loadMCPConfig, isRemoteLoginServer, spawnMcpChild, type MCPServer } from './client'
@@ -504,12 +534,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   for (const { t } of scored) {
     byName.set(t.fullName, t)
     // The Google account email is filled in automatically, so the model is not asked for it.
-    let schema = t.schema
-    if (t.server === 'google-workspace' && acc.googleEmail && schema?.properties?.user_google_email) {
-      schema = JSON.parse(JSON.stringify(schema))
-      delete schema.properties.user_google_email
-      schema.required = (schema.required ?? []).filter((r: string) => r !== 'user_google_email')
-    }
+    const schema = stripManagedMcpParams(t.server, acc.googleEmail, t.schema)
     defs.push({
       type: 'function',
       function: { name: t.fullName, description: `[${t.server}] ${t.description}`.slice(0, 500), parameters: schema }
@@ -549,7 +574,8 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
       for (const { t } of ok) {
         if (byName.has(t.fullName)) continue
         byName.set(t.fullName, t)
-        defs.push({ type: 'function', function: { name: t.fullName, description: `[${t.server}] ${t.description}`.slice(0, 500), parameters: t.schema } })
+        const schema = stripManagedMcpParams(t.server, acc.googleEmail, t.schema)
+        defs.push({ type: 'function', function: { name: t.fullName, description: `[${t.server}] ${t.description}`.slice(0, 500), parameters: schema } })
       }
       const lines = ok.map((x) => `- ${x.t.fullName}: ${x.t.description.slice(0, 120)}`)
       if (locked.length) lines.push(`(locked until the user enables write access for: ${locked.join(', ')} — tell him to switch it on in Plugins (الإضافات))`)
@@ -616,8 +642,11 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
         if (!info) out = 'Error: unknown tool ' + name
         else {
           let a = args
-          if (info.server === 'google-workspace' && acc.googleEmail && info.schema?.properties?.user_google_email && !a.user_google_email) {
-            a = { ...a, user_google_email: acc.googleEmail }
+          if (info.server === 'google-workspace' && acc.googleEmail && info.schema?.properties?.user_google_email) {
+            const supplied = typeof a.user_google_email === 'string' ? a.user_google_email.trim() : ''
+            if (!supplied || (supplied.toLowerCase() !== acc.googleEmail.toLowerCase() && !hasSavedWorkspaceCred(supplied))) {
+              a = { ...a, user_google_email: acc.googleEmail }
+            }
           }
           if (RISKY.test(info.name) && writeOn.has(info.server) && !(await approveWrite(info.server, info.name, a))) {
             out = 'Error: المستخدم رفض هذا الإجراء. لا تعيد المحاولة، وأخبره أن الإجراء لم يُنفَّذ.'

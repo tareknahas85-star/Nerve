@@ -2,7 +2,7 @@
 // This component draws the toolbar (address bar + actions) and the drag handle, and reports width changes.
 // 5.21.9: menu (open file, save page, zoom, font, reader mode, bookmark, import from Chrome/Edge/Brave) + address suggestions.
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react'
-import { ArrowRight, BookOpen, Download, FolderOpen, Minus, MoreVertical, Plus, RotateCw, Save, Star, Trash2, X } from 'lucide-react'
+import { ArrowRight, BookOpen, Download, ExternalLink, FolderOpen, Minus, MoreVertical, Plus, RotateCw, Save, Star, Trash2, X } from 'lucide-react'
 import { askConfirm } from './components/confirm'
 import { clampSideWidth } from '../core/side-url'
 import { serviceForUrl } from '../core/side-partition'
@@ -243,6 +243,20 @@ export function SideBrowserPanel({ width, onWidthChange, onClose }: Props): Reac
             {error && <span role="alert" className="max-w-[140px] shrink truncate text-xs text-danger">{error}</span>}
           </form>
 
+          <button
+            onClick={() => {
+              const target = page.url || address.trim() || undefined
+              void window.api.side.openExternal(target).then((r) => {
+                setNote(r.ok ? 'انفتح الرابط بمتصفح النظام (Chrome).' : (r.error ?? 'تعذّر فتح المتصفح'))
+              })
+            }}
+            disabled={!page.url && !address.trim()}
+            aria-label="افتح بالمتصفح الخارجي (Chrome)"
+            title="افتح بـ Chrome / متصفح النظام"
+            className={btnCls}
+          >
+            <ExternalLink size={15} />
+          </button>
           <button onClick={() => void openMenu()} aria-label="خيارات المتصفح" title="خيارات" aria-expanded={menu !== null} className={btnCls}>
             <MoreVertical size={16} />
           </button>
@@ -255,6 +269,20 @@ export function SideBrowserPanel({ width, onWidthChange, onClose }: Props): Reac
         </div>
 
         <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-outline bg-surface2/50 px-2 text-[11px]" dir="ltr">
+          {/(?:^|\/\/)accounts\.google\.com\//i.test(page.url ?? '') && (
+            <button
+              type="button"
+              dir="rtl"
+              onClick={() => {
+                void window.api.side.openExternal(page.url ?? undefined).then((r) => {
+                  setNote(r.ok ? 'انفتحت صفحة غوغل بمتصفح النظام (Chrome).' : (r.error ?? 'تعذّر فتح المتصفح'))
+                })
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+            >
+              ⚠️ غوغل يمنع الدخول هنا — افتح بـ Chrome <ExternalLink size={11} />
+            </button>
+          )}
           {WEB_DOCK.map((d) => {
             const active = (page.url ?? '').includes(new URL(d.url).hostname.replace(/^www\./, ''))
             return (

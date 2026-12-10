@@ -1,6 +1,7 @@
 // F28: IPC handlers for the side browser. Every handler runs behind the F11 sender guard (set up in index.ts),
 // so only the app's own renderer can call them. Arguments are type-checked here (F12).
-import { ipcMain, type BrowserWindow } from 'electron'
+import { ipcMain, shell, type BrowserWindow } from 'electron'
+import { checkSideUrl } from '../core/side-url'
 import { initSideExtras, openLocalFile, savePage, setZoom, setFont, toggleReader, viewInfo, listImportSources, importFrom, librarySuggest, libraryStats, libraryClear, toggleBookmark } from './side-extras'
 import { openSide, navigateSide, closeSide, setSideWidth, setSideOverlay, clearSideData, clearSideService, backSide, reloadSide, sideState } from './side-browser'
 
@@ -24,6 +25,17 @@ export function registerSideIpc(getWin: () => BrowserWindow | null): void {
 
   ipcMain.handle('side:back', () => backSide())
   ipcMain.handle('side:reload', () => reloadSide())
+  ipcMain.handle('side:openExternal', async (_e, url?: unknown) => {
+    const raw = typeof url === 'string' && url.trim() ? url.trim() : (sideState().url ?? '')
+    const checked = checkSideUrl(raw)
+    if (!checked.ok) return { ok: false, error: checked.reason }
+    try {
+      await shell.openExternal(checked.url)
+      return { ok: true, url: checked.url }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
   ipcMain.handle('side:close', () => closeSide())
 
   ipcMain.handle('side:setWidth', (_e, w: unknown) => {
