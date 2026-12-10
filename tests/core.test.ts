@@ -2009,3 +2009,25 @@ test('Nerve v1.2.5: GitHub repo parser & installer wiring, unified curation, syn
     else process.env.TRL_TEST_DATA = prevData
   }
 })
+
+test('Nerve v1.2.6: satisfiesNodeEngine comparator checks and cleanCmdError git diagnostics', async () => {
+  const { satisfiesNodeEngine } = await import('../src/core/node-runtime')
+  const { cleanCmdError } = await import('../src/core/github-repos')
+
+  const reaRange = '^22.23.4 || ^24.22.1 || >=26.12.1'
+  assert.equal(satisfiesNodeEngine(reaRange, '24.19.0'), false)
+  assert.equal(satisfiesNodeEngine(reaRange, '22.22.1'), false)
+  assert.equal(satisfiesNodeEngine(reaRange, '22.23.4'), true)
+  assert.equal(satisfiesNodeEngine(reaRange, '24.22.1'), true)
+  assert.equal(satisfiesNodeEngine(reaRange, '26.15.0'), true)
+  assert.equal(satisfiesNodeEngine(undefined, '18.0.0'), true)
+
+  assert.match(
+    cleanCmdError({ stderr: "Cloning into 'C:\\foo\\bar'...", stdout: '', error: 'Command failed', killed: true }),
+    /انتهت مهلة التحميل/
+  )
+  assert.equal(
+    cleanCmdError({ stderr: "Cloning into 'C:\\foo\\bar'...\nfatal: repository not found", stdout: '', killed: false }),
+    'fatal: repository not found'
+  )
+})
