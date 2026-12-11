@@ -1220,6 +1220,7 @@ function capabilityBlock(model: string, toolset: Toolset | null | undefined, rej
   return (
     '\n\nCAPABILITIES (authoritative, set by the app for this turn):\n' +
     head +
+    (toolset?.hints?.length ? '\nACTIVE INTEGRATIONS: ' + toolset.hints.join(' ') : '') +
     '\nHONESTY RULES: You can only change anything outside this chat (create, save or edit files, run commands, build, install, send, open apps) by calling a tool listed above. ' +
     'Never say or imply you did something unless a tool result in this conversation confirms it, and quote the real path/output from that result. ' +
     'Never invent file paths, build output, file sizes or "done" messages. ' +

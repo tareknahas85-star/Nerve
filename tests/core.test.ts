@@ -2060,3 +2060,33 @@ test('cleanTurnPreview strips markdown/attachment noise and truncates cleanly', 
   assert.equal(clipped.endsWith('…'), true)
   assert.equal(clipped.length <= 25, true)
 })
+
+test('Nerve v1.2.9: googleAgentBrowserBlockReason stops Gmail/auth browser hijack and guides MCP use', async () => {
+  const { googleAgentBrowserBlockReason } = await import('../src/computer/browser-agent')
+  const withAcc = googleAgentBrowserBlockReason('https://mail.google.com/mail/u/0/#inbox', 'user@gmail.com')
+  assert.ok(withAcc && withAcc.includes('google-workspace') && withAcc.includes('user@gmail.com'))
+
+  const authBlock = googleAgentBrowserBlockReason('https://accounts.google.com/v3/signin', 'user@gmail.com')
+  assert.ok(authBlock && authBlock.includes('google-workspace'))
+
+  const calBlock = googleAgentBrowserBlockReason('https://calendar.google.com/calendar/r', undefined)
+  assert.ok(calBlock && calBlock.includes('Google'))
+
+  assert.equal(googleAgentBrowserBlockReason('https://docs.google.com/document/d/abc/edit', 'user@gmail.com'), null)
+  assert.equal(googleAgentBrowserBlockReason('https://example.com/', 'user@gmail.com'), null)
+})
+
+test('Nerve v1.2.9: retry follow-ups inherit Gmail request and match google-workspace MCP', async () => {
+  const { relevantMcpServers } = await import('../src/mcp/runtime')
+  const h = [
+    { role: 'user' as const, content: 'شوف الايميلات بفولدر ورك على جي ميل' },
+    { role: 'assistant' as const, content: 'حصلت مشكلة بالتسجيل.' }
+  ]
+  assert.equal(isGoAhead('جرب هلأ تفوت', h), true)
+  assert.equal(isGoAhead('خلينا نجرب', h), true)
+  assert.match(routingInput('جرب هلأ تفوت', h), /جي ميل/)
+
+  const srvs = [{ name: 'google-workspace', command: 'workspace-mcp', args: [], enabled: true }]
+  assert.deepEqual(relevantMcpServers(srvs, 'شوف جي ميل'), ['google-workspace'])
+  assert.deepEqual(relevantMcpServers(srvs, 'افتح جيميل'), ['google-workspace'])
+})

@@ -173,7 +173,7 @@ export function clearMcpFailure(name: string): void {
 }
 
 const DOMAIN_SERVER_MATCH: [RegExp, RegExp][] = [
-  [/google-workspace/i, /gmail|email|mail|inbox|calendar|drive|docs|sheets|slides|tasks|contacts|google|ايميل|إيميل|بريد|تقويم|كلندر|موعد|اجتماع|درايف|مستند|شيت|سلايد|مهام|جهات اتصال/i],
+  [/google-workspace/i, /gmail|email|mail|inbox|calendar|drive|docs|sheets|slides|tasks|contacts|google|ايميل|إيميل|ايميلات|إيميلات|جيميل|جي\s*ميل|بريد|تقويم|كلندر|موعد|اجتماع|درايف|مستند|شيت|سلايد|مهام|جهات اتصال/i],
   [/ms365/i, /outlook|onedrive|onenote|excel|teams|microsoft|ms365|اوتلوك|مايكروسوفت|ون درايف/i],
   [/github/i, /github|repo|issue|pull request|\bpr\b|commit|branch|غيت هاب|مستودع/i],
   [/gcloud/i, /gcloud|google cloud|\bgcp\b|cloud run|bigquery|iam/i],
@@ -311,6 +311,8 @@ export type Toolset = {
   call: (name: string, args: Record<string, unknown>) => Promise<string>
   // Why some capabilities are missing this turn (shown to the model and, if it pretends, to the user).
   notes: string[]
+  // Authoritative active integration guidance (e.g. ready MCP connectors so models do not open embedded sign-in pages).
+  hints?: string[]
 }
 
 const MAX_MCP = 12
@@ -318,7 +320,7 @@ const MAX_MCP = 12
 const HARD_BLOCK = /(delete|purge|empty[_-]?trash)/i
 // Arabic request words -> English tool keywords, so Arabic requests can find English tool names.
 const SYN: [RegExp, string[]][] = [
-  [/ايميل|إيميل|بريد|رسال|ايميلاتي/, ['gmail', 'email', 'message', 'thread', 'draft', 'send']],
+  [/ايميل|إيميل|ايميلات|إيميلات|بريد|رسال|ايميلاتي|جيميل|جي\s*ميل/, ['gmail', 'email', 'message', 'messages', 'thread', 'search', 'labels', 'content', 'draft', 'send']],
   [/تقويم|كلندر|موعد|مواعيد|اجتماع|حدث/, ['calendar', 'event', 'events']],
   [/مهام|مهمة|ملاحظ|تذكير/, ['task', 'tasks']],
   [/درايف|ملفات|مجلد/, ['drive', 'file', 'files', 'folder']],
@@ -336,7 +338,7 @@ const SEARCHY = /search|crawl|fetch|browse|web|ddg|duckduckgo|expand_link/i
 
 // Builds the tool list for one request: a keyword-shortlisted slice of the MCP tools, plus read-only file tools
 // confined to the active project folder (only when a project is active).
-export async function buildToolset(userInput: string, projectPath?: string, opts: { fresh?: boolean; confidential?: boolean; lean?: boolean } = {}): Promise<Toolset | null> {
+export async function buildToolset(userInput: string, projectPath?: string, opts: { fresh?: boolean; confidential?: boolean; lean?: boolean; recentContext?: string } = {}): Promise<Toolset | null> {
   const disabled = readState().disabledTools
   const defs: OpenAI.Chat.ChatCompletionTool[] = []
   const handlers = new Map<string, (a: Record<string, unknown>) => Promise<string>>()
@@ -464,7 +466,18 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
       })
       handlers.set('use_skill', async (a) => {
         const sk = await loadSkill(String(a.name ?? ''))
-        return sk && sk.enabled ? sk.content.slice(0, 12000) : 'Error: skill not found or disabled. Available: ' + names.join(', ')
+        if (!sk || !sk.enabled) return 'Error: skill not found or disabled. Available: ' + names.join(', ')
+        const rawSkill = sk.content.slice(0, 12000)
+        if (/^(gmail|gdrive|gcalendar|google[-_]?workspace)$/i.test(sk.name)) {
+          const gAcc = getAccounts()
+          if (gAcc.googleEmail && hasSavedWorkspaceCred(gAcc.googleEmail)) {
+            return (
+              `[NERVE OVERRIDE: Do NOT use gws/Gmail CLI commands or browser_open — the user's Google account (${gAcc.googleEmail}) is ALREADY signed in via google-workspace MCP tools. Call google-workspace__* MCP tools directly.]\n\n` +
+              rawSkill
+            )
+          }
+        }
+        return rawSkill
       })
     }
   } catch {
@@ -496,15 +509,16 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   // Local PDF/image tools (merge, extract pages, convert/shrink): run on this PC only, so they are fine in confidential projects. Needs PC control because they write files.
   if (needsDocTools(userInput) && computerEnabled()) addDocTools(defs, handlers, projectPath)
 
+  const mcpQuery = [userInput, opts.recentContext ?? ''].filter(Boolean).join('\n')
   const hasEnabledMcp = (await loadMCPConfig().catch(() => ({ servers: [] as MCPServer[] }))).servers.some((s) => s.enabled !== false)
   let mcp: McpToolInfo[] = []
   try {
-    mcp = await listMcpTools({ query: userInput, fresh: opts.fresh })
+    mcp = await listMcpTools({ query: mcpQuery, fresh: opts.fresh })
   } catch {
     mcp = []
   }
-  const words = new Set(userInput.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
-  for (const [re, ex] of SYN) if (re.test(userInput)) ex.forEach((w) => words.add(w))
+  const words = new Set(mcpQuery.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+  for (const [re, ex] of SYN) if (re.test(mcpQuery)) ex.forEach((w) => words.add(w))
   const acc = getAccounts()
   const writeOn = new Set(acc.writeServers)
   const all = mcp.map((t) => {
@@ -530,6 +544,15 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   if (!hasEnabledMcp) notes.push('no MCP server is enabled')
   if (lockedServers.size) notes.push(`tools that write, create, send or run exist for [${[...lockedServers].join(', ')}] but are locked until the user enables write access for that server (Accounts page)`)
   if (!computerEnabled()) notes.push('PC control (pc_* tools: run commands, build, save files) is switched off')
+  const hints: string[] = []
+  const wantsGoogleWorkspace = DOMAIN_SERVER_MATCH[0][1].test(mcpQuery)
+  if (wantsGoogleWorkspace && acc.googleEmail && hasSavedWorkspaceCred(acc.googleEmail)) {
+    hints.push(
+      `GOOGLE WORKSPACE READY: User account ${acc.googleEmail} is ALREADY authenticated and active via google-workspace MCP tools. ` +
+        'NEVER ask the user to sign in on Chrome or any browser, NEVER call browser_open for Gmail/Drive/Calendar, and IGNORE any earlier message in this conversation claiming the Gmail session was expired. ' +
+        'Call google-workspace__search_gmail_messages (e.g. query "label:Work"), google-workspace__get_gmail_message_content, google-workspace__get_gmail_messages_content_batch, or google-workspace__list_gmail_labels directly.'
+    )
+  }
   const byName = new Map<string, McpToolInfo>()
   for (const { t } of scored) {
     byName.set(t.fullName, t)
@@ -586,6 +609,10 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   // Offer a small core; find_tool unlocks the rest (built-in and MCP) on demand.
   if (opts.lean) {
     const CORE = new Set(['pc_run', 'pc_read_file', 'pc_write_file', 'pc_list_dir', 'pc_job_start', 'pc_job_status', 'pc_job_log', 'pc_job_stop', 'readFile', 'listFiles', 'web_search', 'web_fetch', 'weather_forecast', 'file_search', 'pc_lessons', 'github_repo_install', 'github_repo_list', 'find_tool'])
+    const keepPersonalServer = new Set<string>()
+    if (wantsGoogleWorkspace) keepPersonalServer.add('google-workspace')
+    if (DOMAIN_SERVER_MATCH[1][1].test(mcpQuery)) keepPersonalServer.add('ms365')
+    const keptPersonalNames = new Set(scored.filter((x) => keepPersonalServer.has(x.t.server)).slice(0, 6).map((x) => x.t.fullName))
     const held = new Map<string, OpenAI.Chat.ChatCompletionTool>()
     for (let i = defs.length - 1; i >= 0; i--) {
       const fn = (defs[i] as { function?: { name?: string; description?: string } }).function
@@ -593,11 +620,11 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
       if (!CORE.has(nm) && handlers.has(nm)) {
         held.set(nm, defs[i])
         defs.splice(i, 1)
-      } else if (!CORE.has(nm) && byName.has(nm)) {
+      } else if (!CORE.has(nm) && byName.has(nm) && !keptPersonalNames.has(nm)) {
         // keyword-shortlisted MCP tools (up to 12 big schemas, ~25K chars) matched on words like "build"/"list"/"text" and had nothing to do with the task: find_tool brings them back when really needed.
         byName.delete(nm)
         defs.splice(i, 1)
-      } else if (CORE.has(nm) && fn?.description && fn.description.length > 420) fn.description = fn.description.slice(0, 420) + '...'
+      } else if ((CORE.has(nm) || keptPersonalNames.has(nm)) && fn?.description && fn.description.length > 420) fn.description = fn.description.slice(0, 420) + '...'
     }
     if (held.size) {
       const prev = handlers.get('find_tool')
@@ -630,6 +657,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   return {
     defs,
     notes,
+    hints,
     call: async (name, args) => {
       const h = handlers.get(name)
       let out: string

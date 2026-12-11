@@ -5,7 +5,8 @@ import { CLAUDE_CLI_MODELS, claudeCliPath, isCliModel } from '../core/cli-models
 import { subscriptionEnginesEnabled } from '../core/feature-flags'
 import { executeWithFallback, BUILD_REQ } from '../core/fallback'
 import { loadSkill } from './loader'
-import { buildToolset } from '../mcp/runtime'
+import { buildToolset, hasSavedWorkspaceCred } from '../mcp/runtime'
+import { getAccounts } from '../core/accounts'
 import type { Project } from '../core/workspace'
 import { currentMode, currentSignal } from '../core/progress'
 import { isTrivialChat, localSuitable, liveContext, tryLocalChat, preferGood, noteResult, WEATHER_RE, isWeatherError } from '../core/trivial'
@@ -22,7 +23,13 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
     const s = await loadSkill(analysis.skill)
     if (s && s.enabled) {
       console.log(`[Skills] Maestro picked skill: ${s.name}`)
-      systemPrompt = s.content.slice(0, 12000)
+      const rawSkill = s.content.slice(0, 12000)
+      const gAcc = getAccounts()
+      const override =
+        /^(gmail|gdrive|gcalendar|google[-_]?workspace)$/i.test(s.name) && gAcc.googleEmail && hasSavedWorkspaceCred(gAcc.googleEmail)
+          ? `[NERVE OVERRIDE: Do NOT use gws/Gmail CLI commands or browser_open — the user's Google account (${gAcc.googleEmail}) is ALREADY signed in via google-workspace MCP tools. Call google-workspace__* MCP tools directly.]\n\n`
+          : ''
+      systemPrompt = override + rawSkill
       picked = true
     }
   }
@@ -101,9 +108,15 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   // Agent mode: whenever a project is open or PC control is on, the tools (and skills) are always offered.
   // 5.21.14: «التحكم بالجهاز» شغّال ما يعني نبعت أدوات الجهاز (حوالي 11 ألف توكن) مع كل رسالة. بنبعتها بوضع المشروع أو لما الطلب فعلاً عن الجهاز.
   const PC_INTENT = /(افتح|شغّل|شغل|سكّر|اغلق|ثبّت|ثبت|نزّل|نزل|حمّل|حمل|لقطة|سكرين|سطح المكتب|على الجهاز|بالجهاز|الكمبيوتر|الكومبيوتر|ملف|مجلد|أدوات|ادوات|أداة|اداة|screenshot|desktop|tools?|open|launch|install|download|folder|file)/i
-  if (go || analysis.need_tools || looksToolish(ri) || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || PROJECT_TOOLISH.test(ri) && !!project) {
+  const recentUserCtx = history
+    .filter((h) => h.role === 'user')
+    .slice(-3)
+    .map((h) => h.content)
+    .join('\n')
+    .slice(0, 1000)
+  if (go || analysis.need_tools || looksToolish(ri) || looksToolish(recentUserCtx) || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || PROJECT_TOOLISH.test(ri) && !!project) {
     try {
-      toolset = await buildToolset(ri, project?.path, { fresh, confidential: !!project?.confidential, lean: (mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */) })
+      toolset = await buildToolset(ri, project?.path, { fresh, confidential: !!project?.confidential, recentContext: recentUserCtx, lean: (mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */) })
     } catch (err) {
       console.warn('[Tools] toolset failed:', err)
     }
