@@ -84,9 +84,15 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   if (exclude.length && !modelsToTry.length) {
     return { content: 'ما في موديل تاني بهالفئة لنجرّبه.', modelUsed: 'none', success: false, triedModels: [] as string[] }
   }
+  const recentUserCtx = history
+    .filter((h) => h.role === 'user')
+    .slice(-3)
+    .map((h) => h.content)
+    .join('\n')
+    .slice(0, 1000)
   // 5.17.3: الطلب الصغير (تحية/سؤال قصير/تاريخ/طقس) بدون أدوات: المحلي أولاً، وبعدو أول مجاني شغّال.
   // ما بينطبق على مشروع سري ولا على موديل مختار يدوياً ولا على طلبات الملفات/التنفيذ.
-  if (!go && !project && !picked1 && !buildReq && (!mode || mode.kind === 'free' || mode.kind === 'auto') && isTrivialChat(userInput)) {
+  if (!go && !project && !picked1 && !buildReq && (!mode || mode.kind === 'free' || mode.kind === 'auto') && !(history.length > 0 && looksToolish(recentUserCtx)) && isTrivialChat(userInput)) {
     const live = await liveContext(userInput)
     const weatherFailed = WEATHER_RE.test(userInput) && isWeatherError(live)
     // بدون أدوات: نشيل تعليمات "استدعِ أداة" (FRESH/LOCATION) لأنها بتضلّل الموديل، والمعلومة الحيّة جاية من البرنامج.
@@ -107,13 +113,7 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   const PROJECT_TOOLISH = /ملف|ملفات|مجلد|مشروع|افتح|اقرأ|راجع|حلل|شوف|file|folder|project|readme|open|read|review|analy[sz]e|\.[a-z0-9]{1,5}\b/i
   // Agent mode: whenever a project is open or PC control is on, the tools (and skills) are always offered.
   // 5.21.14: «التحكم بالجهاز» شغّال ما يعني نبعت أدوات الجهاز (حوالي 11 ألف توكن) مع كل رسالة. بنبعتها بوضع المشروع أو لما الطلب فعلاً عن الجهاز.
-  const PC_INTENT = /(افتح|شغّل|شغل|سكّر|اغلق|ثبّت|ثبت|نزّل|نزل|حمّل|حمل|لقطة|سكرين|سطح المكتب|على الجهاز|بالجهاز|الكمبيوتر|الكومبيوتر|ملف|مجلد|أدوات|ادوات|أداة|اداة|screenshot|desktop|tools?|open|launch|install|download|folder|file)/i
-  const recentUserCtx = history
-    .filter((h) => h.role === 'user')
-    .slice(-3)
-    .map((h) => h.content)
-    .join('\n')
-    .slice(0, 1000)
+  const PC_INTENT = /(افتح|شغّل|شغل|سكّر|اغلق|ثبّت|ثبت|نزّل|نزل|حمّل|حمل|لقطة|سكرين|سطح المكتب|على الجهاز|بالجهاز|الكمبيوتر|الكومبيوتر|ملف|مجلد|أدوات|ادوات|أداة|اداة|ويندوز|ريستارت|ريسات|إعادة تشغيل|اعادة تشغيل|تحديثات|ريجستري|عطّل|عطل|امنع|ضبط|اضبط|screenshot|desktop|tools?|open|launch|install|download|folder|file|windows|restart|reboot|registry)/i
   if (go || analysis.need_tools || looksToolish(ri) || looksToolish(recentUserCtx) || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || PROJECT_TOOLISH.test(ri) && !!project) {
     try {
       toolset = await buildToolset(ri, project?.path, { fresh, confidential: !!project?.confidential, recentContext: recentUserCtx, lean: (mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */) })

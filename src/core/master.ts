@@ -111,14 +111,15 @@ export function parseAnalysis(text: string, skillNames: string[] = []): Analysis
 const CODEISH =
   /\b(sql|select|function|code|bug|script|python|javascript|typescript|powershell|regex|query|api|docker|kubernetes|terraform|yaml|debug|refactor|compile)\b|كود|دالة|سكربت|سكريبت|استعلام|برمجة/i
 const TOOLISH =
-  /\b(cpu|ram|memory|disk|process|processes|file|files|folder|directory|search|web|url|github|git|gh|repo|commit|branch|gcloud|kubectl|terraform|database|table|tables|email|gmail|drive|calendar|canva|outlook|onedrive|onenote|design|miro|notion|linear|dropbox|slack|cloudflare|higgsfield|box|deepgram|assemblyai|browser-use|filesystem|jira|confluence|cluster|pod|pods|image|images|picture|draw|hfspace|colab|composio|huggingface|weather|news|price)\b|صورة|صور|ارسم|رسم|ولّد|كولاب|كومبوزيو|ميرو|نوشن|لينير|دروب بوكس|جيرا|كلاستر|بورد|خريطة ذهنية|كانفا|تصميم|اوتلوك|ون درايف|مايكروسوفت|ملف|ملفات|مجلد|مجلدات|ايميل|إيميل|ايميلات|إيميلات|جيميل|جي\s*ميل|بريد|تقويم|كلندر|موعد|مواعيد|اجتماع|مهام|مهمة|ملاحظ|درايف|جهات الاتصال|مستند|عرض تقديمي|ابحث|بحث|موقع|مطعم|صيدلية|معالج|رام|قرص|جدول|قاعدة بيانات|افتح|شغّل|شغل|اضغط|كبس|اكتب لي على|لقطة شاشة|سكرين|الشاشة|شاشة|نافذة|برنامج|جهازي|الكمبيوتر|أمر|ترمنال|غيت هاب|مستودع|ثبت|ثبّت|open|click|screenshot|notepad|calc/i
+  /\b(cpu|ram|memory|disk|process|processes|file|files|folder|directory|search|web|url|github|git|gh|repo|commit|branch|gcloud|kubectl|terraform|database|table|tables|email|gmail|drive|calendar|canva|outlook|onedrive|onenote|design|miro|notion|linear|dropbox|slack|cloudflare|higgsfield|box|deepgram|assemblyai|browser-use|filesystem|jira|confluence|cluster|pod|pods|image|images|picture|draw|hfspace|colab|composio|huggingface|weather|news|price|windows|restart|reboot|registry)\b|صورة|صور|ارسم|رسم|ولّد|كولاب|كومبوزيو|ميرو|نوشن|لينير|دروب بوكس|جيرا|كلاستر|بورد|خريطة ذهنية|كانفا|تصميم|اوتلوك|ون درايف|مايكروسوفت|ملف|ملفات|مجلد|مجلدات|ايميل|إيميل|ايميلات|إيميلات|جيميل|جي\s*ميل|بريد|تقويم|كلندر|موعد|مواعيد|اجتماع|مهام|مهمة|ملاحظ|درايف|جهات الاتصال|مستند|عرض تقديمي|ابحث|بحث|موقع|مطعم|صيدلية|معالج|رام|قرص|جدول|قاعدة بيانات|افتح|شغّل|شغل|اضغط|كبس|اكتب لي على|لقطة شاشة|سكرين|الشاشة|شاشة|نافذة|برنامج|جهازي|الكمبيوتر|أمر|ترمنال|غيت هاب|مستودع|ثبت|ثبّت|ويندوز|ريستارت|ريسات|إعادة تشغيل|اعادة تشغيل|تحديثات|ساعات النشاط|ريجستري|عطّل|عطل|امنع|open|click|screenshot|notepad|calc/i
 
 export function looksToolish(input: string): boolean {
   return CODEISH.test(input) || TOOLISH.test(input)
 }
 
 const SEARCH_QUICK_RE = /ابحث|بحث|دوّر|دور|بالنت|على النت|على الانترنت|على الإنترنت|طقس|الجو|حرارة|أخبار|اخبار|سعر|أسعار|اسعار|\b(search|weather|news|price|latest|current|lookup)\b/i
-const PROJECT_QUICK_RE = /مشروع|بناء|ابني|برمج|تطبيق|واجهة|برنامج|ملف|مجلد|سكربت|اختبار|\b(project|build|create app|implement|refactor|compile|debug)\b/i
+const PROJECT_QUICK_RE = /مشروع|بناء|ابني|برمج|تطبيق|واجهة|برنامج|سكربت|اختبار|\b(project|build|create app|implement|refactor|compile|debug)\b/i
+const IMAGE_ATTACH_RE = /📎[^\n]*\.(?:png|jpe?g|webp|gif|bmp)\b|^\s*حلل الملفات المرفقة/i
 const REPO_INSTALL_RE = /(?:github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|(?:مستودع|غيت هاب)\s+\S+)|(?:ثبّ?ت|ركّ?ب|استورد|install|setup).*(?:github|repo|مستودع)/i
 
 export function smartFallbackAnalysis(userInput: string): Analysis {
@@ -131,6 +132,16 @@ export function smartFallbackAnalysis(userInput: string): Analysis {
       reason: 'تصنيف فوري: تثبيت وتشغيل مستودع GitHub خارجي',
       source: 'instant',
       plan: ['استنساخ المستودع من GitHub بمجلد نيرف المعزول', 'اكتشاف وتفعيل MCP والسكيلز والاعتماديات', 'عرض ملخص التشغيل والأدوات الجاهزة']
+    }
+  }
+  if (IMAGE_ATTACH_RE.test(userInput) && !CODEISH.test(userInput) && !PROJECT_QUICK_RE.test(userInput)) {
+    return {
+      complexity: 'simple',
+      type: 'chat',
+      need_skill: 'none',
+      need_tools: true,
+      reason: 'تصنيف فوري: تحليل صورة أو ملف مرفق',
+      source: 'instant'
     }
   }
   if (CODEISH.test(userInput) || PROJECT_QUICK_RE.test(userInput)) {

@@ -251,8 +251,9 @@ export async function executeWithFallback(
     // 5.21.14: المراجعة المستقلة بس بوضع المشروع أو المجلس أو لما المستخدم يشغّل المايسترو. بالمحادثة العادية والمايسترو مطفي بيجاوب الموديل المختار وبس.
     const rmode = currentMode()?.kind
     const reviewAllowed = rmode === 'auto' || rmode === 'council' || runMasterOn()
-    if (action && r.success && reviewAllowed && (longRun || autoPc) && who) {
-      const ctx = { signal: currentSignal(), emit: emitProgress, effort: getEffort(), cwd: buildProject()?.path, reviewer: runMasterOn() ? masterReviewer() : undefined, trace: traceOf(r.toolCalls) }
+    const reviewCwd = buildProject()?.path
+    if (action && r.success && reviewAllowed && (longRun || (autoPc && (!!reviewCwd || BUILD_REQ.test(userInput)))) && who) {
+      const ctx = { signal: currentSignal(), emit: emitProgress, effort: getEffort(), cwd: reviewCwd, reviewer: runMasterOn() ? masterReviewer() : undefined, trace: traceOf(r.toolCalls) }
       const reviewT0 = Date.now()
       // 5.21.40: the reviewer only saw the last message and could not read files. Give it the earlier user messages (so it knows the reference link/requirements) and a real scan of the project files.
       const priorAsk = (history ?? []).filter((m) => m.role === 'user').slice(-5, -1).map((m) => String(m.content ?? '').slice(0, 700)).join('\n---\n')
@@ -272,6 +273,8 @@ export async function executeWithFallback(
           const fx = await repairFromReview(who, userInput, rv, ctx)
           if (!fx) break
           r.content = r.content + '\n\n[تصليح بعد المراجعة]\n' + fx.text
+          if (fx.toolTrace?.length) r.toolCalls = [...(r.toolCalls ?? []), ...fx.toolTrace]
+          if (fx.tools?.length) r.toolsUsed = [...(r.toolsUsed ?? []), ...fx.tools]
         } else {
           emitProgress('المراجع رفض النتيجة، المنفّذ بيعيد الشغل (' + round + '/' + MAX_REPAIR_ROUNDS + ')')
           const redo = await executeWithFallbackInner(list, userInput + redoNote(rv), analysis, systemPrompt, toolset, history, { ...opts, costGate })
@@ -508,7 +511,7 @@ async function executeWithFallbackInner(
         if (isAgentEngine(model) && (toolset?.defs.length || opts.requireTools)) {
           const engProg: string[] = []
           let engHandoff = ''
-          const runEngine = (m: string): Promise<{ text: string; model?: string; tools: string[]; usedPaidKey?: boolean }> => {
+          const runEngine = (m: string): Promise<{ text: string; model?: string; tools: string[]; toolTrace?: { name: string; key: string; out: string }[]; usedPaidKey?: boolean }> => {
             const p = buildCliPrompt(undefined, history, userInput)
             if (currentMode()?.kind === 'auto') setRunProject(userInput)
             const proj = buildProject()
@@ -517,7 +520,7 @@ async function executeWithFallbackInner(
             return m === CODEX_CLI || codexModelOf(m) ? runCodexAgent(p, { ...base, model: codexModelOf(m) }) : m === GEMINI_CLI ? runGeminiAgent(p, base) : runClaudeAgent(p, { ...base, model: m === model ? alias : undefined, effort: getEffort() })
           }
           // The chosen engine first, then the others in the preferred order (Google, Claude, ChatGPT) if it fails.
-          let ar: { text: string; model?: string; tools: string[]; usedPaidKey?: boolean } | null = null
+          let ar: { text: string; model?: string; tools: string[]; toolTrace?: { name: string; key: string; out: string }[]; usedPaidKey?: boolean } | null = null
           // Executor role (Settings > roles): when set, the action engine runs first; the chat model is the fallback.
           const roleExec = getRoles().executor
           // 5.21.8: إذا المستخدم اختار موديل/محرك بإيدو لهالتبويب، اختيارو بيمشي قبل دور «المنفّذ» بالإعدادات.
@@ -579,6 +582,7 @@ async function executeWithFallbackInner(
             success: true,
             triedModels,
             toolsUsed,
+            toolCalls: ar.toolTrace,
             failures,
             usage: { promptTokens: 0, completionTokens: Math.ceil(ar.text.length / 3.5), genMs: Date.now() - t0, estimated: true }
           }
