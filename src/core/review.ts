@@ -196,7 +196,10 @@ export async function independentReview(author: string, task: string, authorSumm
 export async function repairFromReview(author: string, task: string, review: ReviewOutcome, c: Ctx): Promise<AgentResult | null> {
   try {
     c.emit('إصلاح الملاحظات بعد المراجعة')
-    const prompt = 'An independent reviewer found problems in your work on this task:\n' + task.slice(0, 2000) + '\n\nREVIEW:\n' + review.text.slice(0, 5000) + '\n\nFix every real finding in the project (edit existing files, do not rewrite or shrink documents), re-run the verification (typecheck/tests/build/screenshots) and update STATE.md. Finish with an honest summary: what you fixed, what you could not, with command output as proof.'
+    const scopeNote = c.cwd
+      ? 'Fix every real finding in the project (edit existing files, do not rewrite or shrink documents), re-run the verification (typecheck/tests/build/screenshots) and update STATE.md.'
+      : 'Fix every real finding in your answer and run the needed verification commands.'
+    const prompt = 'An independent reviewer found problems in your work on this task:\n' + task.slice(0, 2000) + '\n\nREVIEW:\n' + review.text.slice(0, 5000) + '\n\n' + scopeNote + ' Finish with an honest summary: what you fixed, what you could not, with command output as proof.'
     return await runOn(author, prompt, '', c, 'منفّذ (إصلاح)')
   } catch (e) {
     if (c.signal?.aborted) throw e

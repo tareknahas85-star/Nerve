@@ -68,7 +68,7 @@ export const AUTONOMY_RULES = `
 `
 
 type Opts = { signal?: AbortSignal; model?: string; system?: string; effort?: string; onProgress?: (t: string) => void; timeoutMs?: number; cwd?: string; forceApiKey?: boolean }
-export type AgentResult = { text: string; model?: string; tools: string[]; usedPaidKey?: boolean }
+export type AgentResult = { text: string; model?: string; tools: string[]; toolTrace?: { name: string; key: string; out: string }[]; usedPaidKey?: boolean }
 
 export function quoteWinCmdArg(a: string): string {
   if (!a.length) return '""'
@@ -199,6 +199,7 @@ const perm = [...(getFullAutonomy() ? ['--dangerously-skip-permissions'] : ['--p
   let isErr = false
   let model: string | undefined
   const tools: string[] = []
+  const toolTrace: { name: string; key: string; out: string }[] = []
   try {
     const r = await runProc(exe, args, prompt, o, cleanEnv(cfg.active), (l) => {
       let j: Record<string, unknown>
@@ -217,6 +218,7 @@ const perm = [...(getFullAutonomy() ? ['--dangerously-skip-permissions'] : ['--p
           const inp = c.input ?? {}
           const rawArg = String(inp.command ?? inp.file_path ?? inp.pattern ?? inp.url ?? '')
           const detail = short(/^(?:Bash|shell)$/i.test(name) ? cleanShellCommand(rawArg) : rawArg)
+          toolTrace.push({ name, key: `${name}: ${detail}`, out: '(executed by cli)' })
           o.onProgress?.(name + ': ' + detail)
           emitTool({ id: 'claude-' + tools.length, name, state: 'ok', detail })
           tickSeededStep(tools.length)
@@ -229,7 +231,7 @@ const perm = [...(getFullAutonomy() ? ['--dangerously-skip-permissions'] : ['--p
     })
     if (isErr) throw new Error('claude: ' + short(final, 160))
     if (!final.trim()) throw new Error('claude: ' + short(r.err || 'ما رجع جواب (' + r.code + ')', 160))
-    return { text: final.trim(), model, tools }
+    return { text: final.trim(), model, tools, toolTrace }
   } finally {
     fs.rm(sysFile, { force: true }, () => undefined)
   }
@@ -295,6 +297,7 @@ async function runCodexAgentOnce(prompt: string, o: Opts): Promise<AgentResult> 
   const sandbox = getFullAutonomy() ? 'danger-full-access' : 'workspace-write'
   const args = ['exec', '--ignore-user-config', '--json', '--skip-git-repo-check', '-s', sandbox, '-C', o.cwd || os.homedir(), '-o', outFile, '-m', o.model || 'gpt-5.6-terra', '-']
   const tools: string[] = []
+  const toolTrace: { name: string; key: string; out: string }[] = []
   let lastMsg = ''
   try {
     const r = await runProc(exe, args, (o.system ? o.system + '\n' : '') + AUTONOMY_RULES + '\n\nالمهمة:\n' + prompt, o, env, (l) => {
@@ -308,6 +311,7 @@ async function runCodexAgentOnce(prompt: string, o: Opts): Promise<AgentResult> 
       if (j.type === 'item.started' && it?.type === 'command_execution') {
         tools.push('shell')
         const detail = cleanShellCommand(it.command ?? '')
+        toolTrace.push({ name: 'shell', key: `shell: ${detail}`, out: '(executed by cli)' })
         o.onProgress?.('shell: ' + short(detail))
         emitTool({ id: 'codex-' + tools.length, name: 'shell', state: 'ok', detail })
         tickSeededStep(tools.length)
@@ -323,7 +327,7 @@ async function runCodexAgentOnce(prompt: string, o: Opts): Promise<AgentResult> 
     }
     text = text || lastMsg.trim()
     if (!text) throw new Error('codex: ' + short(r.err || 'ما رجع جواب (' + r.code + ')', 160))
-    return { text, tools }
+    return { text, tools, toolTrace }
   } finally {
     fs.rm(outFile, { force: true }, () => undefined)
   }
@@ -498,6 +502,7 @@ async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult>
   const perm = getFullAutonomy() ? ['--dangerously-skip-permissions'] : ['--mode', 'accept-edits', '--sandbox']
   const args = ['--model', o.model || AGY_DEFAULT_MODEL, ...(o.cwd ? ['--add-dir', o.cwd] : []), ...perm, '--output-format', 'stream-json', '--disable-slash-commands', '-p=Read the full task from the file ' + taskFile.replace(/\\/g, '/') + ' and carry it out completely, following every rule in it. Reply with the final answer in Levantine Arabic.']
   const tools: string[] = []
+  const toolTrace: { name: string; key: string; out: string }[] = []
   let text = ''
   let errMsg = ''
   const seen = new Set<string>()
@@ -535,6 +540,7 @@ async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult>
         const rawArg = String(p.Path ?? p.TargetFile ?? p.AbsolutePath ?? p.CommandLine ?? p.Url ?? p.Query ?? '')
         const cleanArg = p.CommandLine ? cleanShellCommand(String(p.CommandLine)) : rawArg
         const detail = short(cleanArg)
+        toolTrace.push({ name, key: `${name}: ${detail}`, out: '(executed by cli)' })
         o.onProgress?.(name + ': ' + detail)
         emitTool({ id: 'agy-' + id, name, state: 'ok', detail })
         tickSeededStep(tools.length)
@@ -544,7 +550,7 @@ async function runGeminiAgentOnce(prompt: string, o: Opts): Promise<AgentResult>
         else errMsg = j.result.error ?? 'status ' + j.result.status
       }
     })
-    if (text.trim()) return { text: text.trim(), tools, usedPaidKey: !g.useSubscription }
+    if (text.trim()) return { text: text.trim(), tools, toolTrace, usedPaidKey: !g.useSubscription }
     if (errMsg) throw new Error('agy: ' + short(errMsg, 160))
     throw new Error('agy: ' + short(r.err || 'ما رجع جواب (' + r.code + ')', 160))
   } finally {

@@ -12,7 +12,7 @@ export const DEFAULT_CITY = 'Damascus'
 
 // أي إشارة لملف/مشروع/تنفيذ/كتابة كود/إنترنت = مو بسيط، بيضل على المسار الكامل (أدوات).
 const ACTION_RE =
-  /ملف|ملفات|مجلد|مشروع|افتح|اقرأ|راجع|حلل|ولّد|ولد|بني|ابني|بناء|احفظ|انقل|انسخ|شغّل|شغل|نفّذ|نفذ|ثبّت|اعمل|عدّل|عدل|اكتب|كود|سكريبت|ابحث|دوّر|ارسم|رسم|صورة|صور|لوحة|شعار|لوغو|فيديو|كولاب|كومبوزيو|بالنت|ع النت|على النت|انترنت|إنترنت|الويب|تصفح|شوف بالنت|دور بالنت|\.[a-z0-9]{1,5}\b|\b(file|folder|project|readme|open|read|review|analy[sz]e|build|compile|save|install|deploy|execute|run|code|script|search|fix|write|image|images|picture|draw|logo|video|colab|composio|huggingface|hfspace|internet|online|web|browse|google)\b/i
+  /ملف|ملفات|مجلد|مشروع|افتح|اقرأ|راجع|حلل|ولّد|ولد|بني|ابني|بناء|احفظ|انقل|انسخ|شغّل|شغل|نفّذ|نفذ|ثبّت|اعمل|عدّل|عدل|اكتب|كود|سكريبت|ابحث|دوّر|ارسم|رسم|صورة|صور|لوحة|شعار|لوغو|فيديو|كولاب|كومبوزيو|بالنت|ع النت|على النت|انترنت|إنترنت|الويب|تصفح|شوف بالنت|دور بالنت|(?:^|\s)(?:وقف|عطّل|عطل|امنع|غيّر|غير|ضبط|اضبط)(?=\s|$)|ريستارت|ريسات|إعادة تشغيل|اعادة تشغيل|ويندوز|تحديث|تحديثات|إعدادات|اعدادات|ريجستري|\.[a-z0-9]{1,5}\b|\b(file|folder|project|readme|open|read|review|analy[sz]e|build|compile|save|install|deploy|execute|run|code|script|search|fix|write|image|images|picture|draw|logo|video|colab|composio|huggingface|hfspace|internet|online|web|browse|google|restart|reboot|windows|update|disable|settings|registry)\b/i
 export const DATE_RE = /تاريخ اليوم|تاريخ هلق|شو اليوم|أي يوم|اي يوم|كم الساعة|الساعة كم|الوقت هلق|what('s| is) (the )?(date|time|day)|today'?s date|what time/i
 export const WEATHER_RE = /طقس|الجو |الجو$|درجة الحرارة|حرارة|weather|temperature/i
 

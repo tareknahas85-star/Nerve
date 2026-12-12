@@ -2090,3 +2090,45 @@ test('Nerve v1.2.9: retry follow-ups inherit Gmail request and match google-work
   assert.deepEqual(relevantMcpServers(srvs, 'شوف جي ميل'), ['google-workspace'])
   assert.deepEqual(relevantMcpServers(srvs, 'افتح جيميل'), ['google-workspace'])
 })
+
+test('Nerve v1.2.10: setTabProject(null) isolates plain chats from activeProject()', async () => {
+  const { addProject, activeProject, removeProject, setActiveProject, setTabProject, clearTabProjectScope, listProjects, buildProject } = await import('../src/core/workspace')
+  const osMod = await import('os')
+  const fsMod = await import('fs')
+  const pathMod = await import('path')
+  const tmpDir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'nerve-tab-iso-'))
+  const prevActive = listProjects().activeId
+  const proj = addProject(tmpDir)
+  try {
+    assert.equal(activeProject()?.id, proj.id)
+    setTabProject(null)
+    assert.equal(buildProject(), null)
+    clearTabProjectScope()
+    assert.equal(buildProject()?.id, proj.id)
+  } finally {
+    clearTabProjectScope()
+    removeProject(proj.id)
+    setActiveProject(prevActive)
+    fsMod.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('Nerve v1.2.10: attachment analysis stays lightweight and Windows restart follow-ups keep tools', async () => {
+  const { smartFallbackAnalysis, looksToolish } = await import('../src/core/master')
+  const imgAnalysis = smartFallbackAnalysis('حلل الملفات المرفقة وقلي شو فيها.\n\n📎 C:\\temp\\image.png')
+  assert.equal(imgAnalysis.complexity, 'simple')
+  assert.equal(imgAnalysis.type, 'chat')
+  assert.equal(imgAnalysis.need_skill, 'none')
+  assert.equal(imgAnalysis.need_tools, true)
+
+  const winAsk = 'لا وقف انو يعمل ريستارت لحالو هو يسالني اذا ما جاوبتو ما يعمل ريسات لحالو ابداا'
+  assert.equal(isTrivialChat(winAsk), false)
+  assert.equal(looksToolish(winAsk), true)
+
+  const h = [
+    { role: 'user' as const, content: 'شوف ليش صار ريستارت' },
+    { role: 'assistant' as const, content: 'ويندوز عمل ريستارت بسبب تحديث.' }
+  ]
+  assert.equal(isGoAhead(winAsk, h), false)
+  assert.equal(isGoAhead('وقف', h), false)
+})

@@ -94,17 +94,25 @@ let runProject: Project | null = null
 // 5.21.55: the project of the chat TAB (the main process sets it on every chat). Before, "new chat" on a project row only showed
 // the project chip while the write guard used the global activeId, so the model was told it could not write to the tab's own folder.
 let tabProject: Project | null = null
+let tabProjectKnown = false
 export function setTabProject(p: Project | null): void {
   tabProject = p
+  tabProjectKnown = true
+  runProject = null
+}
+export function clearTabProjectScope(): void {
+  tabProject = null
+  tabProjectKnown = false
+  runProject = null
 }
 export function setRunProject(userText: string): void {
   const named = findProjectByText(userText, readProjects().projects)
   // 5.21.34: a registered project named in the request wins over the active one (the active one still wins when nothing is named).
-  const base = tabProject ?? activeProject()
+  const base = tabProjectKnown ? tabProject : activeProject()
   runProject = named && named.id !== base?.id ? named : base ? null : named
 }
 export function buildProject(): Project | null {
-  return runProject ?? tabProject ?? activeProject()
+  return runProject ?? (tabProjectKnown ? tabProject : activeProject())
 }
 
 // ---------- Conversations ----------
