@@ -113,7 +113,12 @@ const CODEISH =
 const TOOLISH =
   /\b(cpu|ram|memory|disk|process|processes|file|files|folder|directory|search|web|url|github|git|gh|repo|commit|branch|gcloud|kubectl|terraform|database|table|tables|email|gmail|drive|calendar|canva|outlook|onedrive|onenote|design|miro|notion|linear|dropbox|slack|cloudflare|higgsfield|box|deepgram|assemblyai|browser-use|filesystem|jira|confluence|cluster|pod|pods|image|images|picture|draw|hfspace|colab|composio|huggingface|weather|news|price|windows|restart|reboot|registry)\b|صورة|صور|ارسم|رسم|ولّد|كولاب|كومبوزيو|ميرو|نوشن|لينير|دروب بوكس|جيرا|كلاستر|بورد|خريطة ذهنية|كانفا|تصميم|اوتلوك|ون درايف|مايكروسوفت|ملف|ملفات|مجلد|مجلدات|ايميل|إيميل|ايميلات|إيميلات|جيميل|جي\s*ميل|بريد|تقويم|كلندر|موعد|مواعيد|اجتماع|مهام|مهمة|ملاحظ|درايف|جهات الاتصال|مستند|عرض تقديمي|ابحث|بحث|موقع|مطعم|صيدلية|معالج|رام|قرص|جدول|قاعدة بيانات|افتح|شغّل|شغل|اضغط|كبس|اكتب لي على|لقطة شاشة|سكرين|الشاشة|شاشة|نافذة|برنامج|جهازي|الكمبيوتر|أمر|ترمنال|غيت هاب|مستودع|ثبت|ثبّت|ويندوز|ريستارت|ريسات|إعادة تشغيل|اعادة تشغيل|تحديثات|ساعات النشاط|ريجستري|عطّل|عطل|امنع|open|click|screenshot|notepad|calc/i
 
+const PROMPT_TEXT_ONLY_RE = /(برومت|برومبت|\bprompt\b)/i
+const NON_PROMPT_TOOL_RE =
+  /ملف|مجلد|ايميل|إيميل|جيميل|جي\s*ميل|بريد|ويندوز|ريستارت|ريجستري|افتح|شغّل|شغل|ابحث|بحث|لقطة|سكرين|مستودع|\b(file|folder|gmail|email|repo|github|windows|restart|open|run|search|screenshot)\b/i
+
 export function looksToolish(input: string): boolean {
+  if (PROMPT_TEXT_ONLY_RE.test(input) && !CODEISH.test(input) && !NON_PROMPT_TOOL_RE.test(input)) return false
   return CODEISH.test(input) || TOOLISH.test(input)
 }
 

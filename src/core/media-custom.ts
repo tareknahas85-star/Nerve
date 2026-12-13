@@ -52,3 +52,39 @@ export function parseImageResponse(j: unknown): { b64?: string; url?: string } |
   }
   return null
 }
+
+/** Image out of Gemini generateContent (candidates[].content.parts[].inlineData) or Imagen :predict (predictions[].bytesBase64Encoded). */
+export function parseGeminiImageResponse(j: unknown): { b64: string; mimeType: string } | null {
+  const o = (j ?? {}) as {
+    candidates?: { content?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] } }[]
+    predictions?: { bytesBase64Encoded?: string; mimeType?: string }[]
+  }
+  const part = o.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData
+  if (part?.data) return { b64: part.data, mimeType: part.mimeType || 'image/png' }
+  const pred = o.predictions?.[0]
+  if (pred?.bytesBase64Encoded) return { b64: pred.bytesBase64Encoded, mimeType: pred.mimeType || 'image/png' }
+  return null
+}
+
+/** Gemini Veo :predictLongRunning operation parser (initial + polled JSON). */
+export function parseGeminiVideoOp(j: unknown): { name?: string; done: boolean; uri?: string; b64?: string; mimeType?: string; error?: string } {
+  const o = (j ?? {}) as {
+    name?: unknown
+    done?: unknown
+    error?: { message?: unknown } | string
+    response?: {
+      generateVideoResponse?: {
+        generatedSamples?: { video?: { uri?: string; bytesBase64Encoded?: string; mimeType?: string } }[]
+      }
+      videos?: { uri?: string; bytesBase64Encoded?: string; mimeType?: string }[]
+    }
+  }
+  const name = typeof o.name === 'string' && o.name ? o.name : undefined
+  const done = o.done === true
+  const errMsg = typeof o.error === 'string' ? o.error : typeof o.error?.message === 'string' ? o.error.message : undefined
+  const sample = o.response?.generateVideoResponse?.generatedSamples?.[0]?.video ?? o.response?.videos?.[0]
+  const uri = typeof sample?.uri === 'string' && sample.uri ? sample.uri : undefined
+  const b64 = typeof sample?.bytesBase64Encoded === 'string' && sample.bytesBase64Encoded ? sample.bytesBase64Encoded : undefined
+  const mimeType = typeof sample?.mimeType === 'string' && sample.mimeType ? sample.mimeType : undefined
+  return { name, done, uri, b64, mimeType, error: errMsg }
+}

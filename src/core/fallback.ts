@@ -166,6 +166,10 @@ export function shouldUsePcAgentOrder(analysis: Analysis, userInput: string, has
   return EXPLICIT_PC_TASK_RE.test(userInput)
 }
 
+export function hasManagedMcpTools(toolset?: Toolset | null): boolean {
+  return !!toolset?.defs.some((d) => /^(google-workspace|ms365)__/i.test((d as { function?: { name?: string } }).function?.name ?? ''))
+}
+
 export async function executeWithFallback(
   models: string[],
   userInput: string,
@@ -253,7 +257,8 @@ export async function executeWithFallback(
     const rmode = currentMode()?.kind
     const reviewAllowed = rmode === 'auto' || rmode === 'council' || runMasterOn()
     const reviewCwd = buildProject()?.path
-    if (action && r.success && reviewAllowed && (longRun || (autoPc && (!!reviewCwd || BUILD_REQ.test(userInput)))) && who) {
+    const reviewNeeded = !!reviewCwd || BUILD_REQ.test(userInput)
+    if (action && r.success && reviewAllowed && reviewNeeded && (longRun || autoPc) && who) {
       const ctx = { signal: currentSignal(), emit: emitProgress, effort: getEffort(), cwd: reviewCwd, reviewer: runMasterOn() ? masterReviewer() : undefined, trace: traceOf(r.toolCalls) }
       const reviewT0 = Date.now()
       // 5.21.40: the reviewer only saw the last message and could not read files. Give it the earlier user messages (so it knows the reference link/requirements) and a real scan of the project files.
@@ -509,7 +514,8 @@ async function executeWithFallbackInner(
         const t0 = Date.now()
         const alias = cliModelAlias(model)
         // Action tasks: the official CLI (Claude Code / Codex) runs the whole job itself with its own tools, signed in with the account.
-        if (isAgentEngine(model) && (toolset?.defs.length || opts.requireTools)) {
+        // Exception: when Nerve's in-process MCP tools (google-workspace / ms365) are needed, stay on textToolLoop so Nerve executes them directly.
+        if (isAgentEngine(model) && (toolset?.defs.length || opts.requireTools) && !hasManagedMcpTools(toolset)) {
           const engProg: string[] = []
           let engHandoff = ''
           const runEngine = (m: string): Promise<{ text: string; model?: string; tools: string[]; toolTrace?: { name: string; key: string; out: string }[]; usedPaidKey?: boolean }> => {

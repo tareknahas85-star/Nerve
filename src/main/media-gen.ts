@@ -14,7 +14,7 @@ import { activeProject } from '../core/workspace'
 import { generate as geminiWeb, openGeminiInChrome } from '../tools/google-media-tools'
 import { hasGoogleLogin } from '../tools/gemini-internal'
 import { listCustomModels, customEndpoint, type CustomModel } from '../core/custom-models'
-import { isChatKind, parseImageResponse, parseVideoJob } from '../core/media-custom'
+import { isChatKind, parseGeminiImageResponse, parseGeminiVideoOp, parseImageResponse, parseVideoJob } from '../core/media-custom'
 import { MEDIA_MODELS, autoOrder, bumpUsage, describeModels, rollUsage, type KeyName, type MediaKind, type MediaModel, type Usage } from '../core/media-registry'
 
 const USAGE_FILE = 'media-usage.json'
@@ -133,18 +133,238 @@ async function hfBinary(model: string, body: unknown, tag: string, dflt: string)
   return save(Buffer.from(await r.arrayBuffer()), extOf(ct, dflt), tag)
 }
 
+const sanitizeErr = (s: string): string => s.replace(/key=[^&\s"']+/gi, 'key=***').slice(0, 140)
+
+async function hfImage(prompt: string): Promise<string> {
+  const key = getApiKey('HUGGINGFACE_API_KEY')
+  const headers = { 'content-type': 'application/json', authorization: 'Bearer ' + key }
+  const errs: string[] = []
+  const tryEndpoint = async (url: string, body: unknown, label: string): Promise<string | null> => {
+    try {
+      const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(180000) })
+      const ct = r.headers.get('content-type') ?? ''
+      if (!r.ok) {
+        errs.push(label + ' ' + r.status + ': ' + sanitizeErr(await r.text().catch(() => '')))
+        return null
+      }
+      if (/^image\//i.test(ct)) {
+        return await save(Buffer.from(await r.arrayBuffer()), extOf(ct, 'jpg'), 'flux')
+      }
+      const j = (await r.json()) as { images?: { url?: string }[] }
+      const directUrl = j?.images?.[0]?.url
+      if (typeof directUrl === 'string' && directUrl) {
+        if (directUrl.startsWith('data:image/')) {
+          const b64 = directUrl.replace(/^data:image\/[\w+.-]+;base64,/, '')
+          return await save(Buffer.from(b64, 'base64'), 'png', 'flux')
+        }
+        const d = await fetch(directUrl, { signal: AbortSignal.timeout(120000) })
+        if (!d.ok) {
+          errs.push(label + ' dl ' + d.status)
+          return null
+        }
+        return await save(Buffer.from(await d.arrayBuffer()), extOf(d.headers.get('content-type') ?? '', 'jpg'), 'flux')
+      }
+      const img = parseImageResponse(j)
+      if (img?.b64) return await save(Buffer.from(img.b64, 'base64'), 'png', 'flux')
+      if (img?.url) {
+        const d = await fetch(img.url, { signal: AbortSignal.timeout(120000) })
+        if (!d.ok) {
+          errs.push(label + ' dl ' + d.status)
+          return null
+        }
+        return await save(Buffer.from(await d.arrayBuffer()), extOf(d.headers.get('content-type') ?? '', 'jpg'), 'flux')
+      }
+      errs.push(label + ': ما رجع صورة')
+      return null
+    } catch (e) {
+      errs.push(label + ': ' + (e instanceof Error ? e.message : String(e)).slice(0, 90))
+      return null
+    }
+  }
+  const f1 = await tryEndpoint('https://router.huggingface.co/nscale/v1/images/generations', { model: 'black-forest-labs/FLUX.1-schnell', prompt, response_format: 'b64_json' }, 'nscale')
+  if (f1) return f1
+  const f2 = await tryEndpoint('https://router.huggingface.co/fal-ai/fal-ai/flux/schnell', { prompt }, 'fal-ai')
+  if (f2) return f2
+  const f3 = await tryEndpoint('https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-xl-base-1.0', { inputs: prompt }, 'sdxl')
+  if (f3) return f3
+  const f4 = await tryEndpoint('https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-dev', { inputs: prompt }, 'flux-dev')
+  if (f4) return f4
+  throw new Error('HF: ' + errs.join(' | ').slice(0, 260))
+}
+
 async function geminiApiImage(prompt: string): Promise<string> {
-  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': getApiKey('GEMINI_API_KEY') },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-    signal: AbortSignal.timeout(120000)
-  })
-  if (!r.ok) throw new Error('Gemini API ' + r.status + ' ' + (await r.text().catch(() => '')).slice(0, 120))
-  const j = (await r.json()) as { candidates?: { content?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] } }[] }
-  const part = j.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData
-  if (!part?.data) throw new Error('Gemini API: ما رجع صورة')
-  return save(Buffer.from(part.data, 'base64'), extOf(part.mimeType ?? '', 'png'), 'gemini-api')
+  const key = getApiKey('GEMINI_API_KEY')
+  const attempts: { url: string; body: unknown; label: string }[] = [
+    {
+      label: 'gemini-2.5-flash-image',
+      url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent',
+      body: { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['IMAGE', 'TEXT'] } }
+    },
+    {
+      label: 'gemini-2.0-flash-exp-image',
+      url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent',
+      body: { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['IMAGE', 'TEXT'] } }
+    },
+    {
+      label: 'imagen-3.0',
+      url: 'https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict',
+      body: { instances: [{ prompt }], parameters: { sampleCount: 1 } }
+    }
+  ]
+  const errs: string[] = []
+  for (const a of attempts) {
+    try {
+      const r = await fetch(a.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(a.body),
+        signal: AbortSignal.timeout(120000)
+      })
+      if (!r.ok) {
+        errs.push(a.label + ' ' + r.status + ': ' + sanitizeErr(await r.text().catch(() => '')))
+        continue
+      }
+      const img = parseGeminiImageResponse(await r.json())
+      if (img) return save(Buffer.from(img.b64, 'base64'), extOf(img.mimeType, 'png'), 'gemini-api')
+      errs.push(a.label + ': ما رجع صورة')
+    } catch (e) {
+      errs.push(a.label + ': ' + (e instanceof Error ? e.message : String(e)).slice(0, 90))
+    }
+  }
+  throw new Error('Gemini API: ' + errs.join(' | ').slice(0, 260))
+}
+
+async function openaiApiImage(prompt: string): Promise<string> {
+  const key = getApiKey('OPENAI_API_KEY')
+  const headers = { 'content-type': 'application/json', authorization: 'Bearer ' + key }
+  const attempts: { label: string; body: unknown }[] = [
+    { label: 'gpt-image-1', body: { model: 'gpt-image-1', prompt, size: '1024x1024', n: 1 } },
+    { label: 'dall-e-3', body: { model: 'dall-e-3', prompt, size: '1024x1024', quality: 'hd', response_format: 'b64_json', n: 1 } }
+  ]
+  const errs: string[] = []
+  for (const a of attempts) {
+    try {
+      const r = await fetch('https://api.openai.com/v1/images/generations', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(a.body),
+        signal: AbortSignal.timeout(180000)
+      })
+      if (!r.ok) {
+        errs.push(a.label + ' ' + r.status + ': ' + sanitizeErr(await r.text().catch(() => '')))
+        continue
+      }
+      const img = parseImageResponse(await r.json())
+      if (img?.b64) return save(Buffer.from(img.b64, 'base64'), 'png', 'openai')
+      if (img?.url) {
+        const d = await fetch(img.url, { signal: AbortSignal.timeout(120000) })
+        if (!d.ok) {
+          errs.push(a.label + ' dl ' + d.status)
+          continue
+        }
+        return save(Buffer.from(await d.arrayBuffer()), extOf(d.headers.get('content-type') ?? '', 'png'), 'openai')
+      }
+      errs.push(a.label + ': ما رجع صورة')
+    } catch (e) {
+      errs.push(a.label + ': ' + (e instanceof Error ? e.message : String(e)).slice(0, 90))
+    }
+  }
+  throw new Error('OpenAI Images: ' + errs.join(' | ').slice(0, 260))
+}
+
+async function openrouterApiImage(prompt: string): Promise<string> {
+  const key = getApiKey('OPENROUTER_API_KEY')
+  const headers = { 'content-type': 'application/json', authorization: 'Bearer ' + key }
+  const models = ['google/gemini-2.5-flash-image', 'black-forest-labs/flux.2-pro', 'openai/gpt-5-image-mini']
+  const errs: string[] = []
+  for (const model of models) {
+    try {
+      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model, modalities: ['image', 'text'], messages: [{ role: 'user', content: prompt }] }),
+        signal: AbortSignal.timeout(180000)
+      })
+      if (!r.ok) {
+        errs.push(model + ' ' + r.status + ': ' + sanitizeErr(await r.text().catch(() => '')))
+        continue
+      }
+      const img = parseImageResponse(await r.json())
+      if (img?.b64) return save(Buffer.from(img.b64, 'base64'), 'png', 'openrouter')
+      if (img?.url) {
+        const d = await fetch(img.url, { signal: AbortSignal.timeout(120000) })
+        if (!d.ok) {
+          errs.push(model + ' dl ' + d.status)
+          continue
+        }
+        return save(Buffer.from(await d.arrayBuffer()), extOf(d.headers.get('content-type') ?? '', 'png'), 'openrouter')
+      }
+      errs.push(model + ': ما رجع صورة')
+    } catch (e) {
+      errs.push(model + ': ' + (e instanceof Error ? e.message : String(e)).slice(0, 90))
+    }
+  }
+  throw new Error('OpenRouter Images: ' + errs.join(' | ').slice(0, 260))
+}
+
+async function geminiApiVideo(prompt: string): Promise<string> {
+  const key = getApiKey('GEMINI_API_KEY')
+  const models = ['veo-3.0-generate-001', 'veo-2.0-generate-001', 'veo-3.1-generate-preview']
+  const errs: string[] = []
+  let opName: string | undefined
+  for (const model of models) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:predictLongRunning`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ instances: [{ prompt }], parameters: { aspectRatio: '16:9', durationSeconds: 6 } }),
+        signal: AbortSignal.timeout(60000)
+      })
+      if (!r.ok) {
+        errs.push(model + ' ' + r.status + ': ' + sanitizeErr(await r.text().catch(() => '')))
+        continue
+      }
+      const parsed = parseGeminiVideoOp(await r.json())
+      if (parsed.error) {
+        errs.push(model + ': ' + sanitizeErr(parsed.error))
+        continue
+      }
+      if (parsed.b64) return save(Buffer.from(parsed.b64, 'base64'), 'mp4', 'veo-api')
+      if (parsed.uri) {
+        const dl = await fetch(parsed.uri, { headers: { 'x-goog-api-key': key }, redirect: 'follow', signal: AbortSignal.timeout(300000) })
+        if (!dl.ok) throw new Error('Veo تنزيل ' + dl.status)
+        return save(Buffer.from(await dl.arrayBuffer()), 'mp4', 'veo-api')
+      }
+      if (parsed.name) {
+        opName = parsed.name
+        break
+      }
+      errs.push(model + ': ما رجع اسم مهمة')
+    } catch (e) {
+      errs.push(model + ': ' + (e instanceof Error ? e.message : String(e)).slice(0, 90))
+    }
+  }
+  if (!opName) throw new Error('Gemini Veo API: ' + errs.join(' | ').slice(0, 260))
+  const until = Date.now() + 8 * 60 * 1000
+  while (Date.now() < until) {
+    await new Promise((res) => setTimeout(res, 8000))
+    const p = await fetch(`https://generativelanguage.googleapis.com/v1beta/${opName.replace(/^\/+/, '')}`, {
+      headers: { 'x-goog-api-key': key },
+      signal: AbortSignal.timeout(60000)
+    })
+    if (!p.ok) throw new Error('Veo متابعة ' + p.status + ': ' + sanitizeErr(await p.text().catch(() => '')))
+    const op = parseGeminiVideoOp(await p.json())
+    if (op.error) throw new Error('Veo API: ' + sanitizeErr(op.error))
+    if (!op.done) continue
+    if (op.b64) return save(Buffer.from(op.b64, 'base64'), 'mp4', 'veo-api')
+    if (op.uri) {
+      const dl = await fetch(op.uri, { headers: { 'x-goog-api-key': key }, redirect: 'follow', signal: AbortSignal.timeout(300000) })
+      if (!dl.ok) throw new Error('Veo تنزيل ' + dl.status)
+      return save(Buffer.from(await dl.arrayBuffer()), 'mp4', 'veo-api')
+    }
+    throw new Error('Veo خلّص بس ما رجع رابط فيديو')
+  }
+  throw new Error('Veo API تأخر أكتر من 8 دقايق')
 }
 
 async function lyriaMusic(prompt: string): Promise<string> {
@@ -239,16 +459,22 @@ async function viaGemini(kind: 'image' | 'video', prompt: string): Promise<strin
 
 async function run(m: MediaModel, prompt: string): Promise<string> {
   switch (m.id) {
-    case 'gemini-web-image':
-      return viaGemini('image', prompt)
-    case 'gemini-web-video':
-      return viaGemini('video', prompt)
-    case 'hf-flux':
-      return hfBinary('black-forest-labs/FLUX.1-schnell', { inputs: prompt }, 'flux', 'jpg')
-    case 'pollinations':
-      return pollinations(prompt)
     case 'gemini-api-image':
       return geminiApiImage(prompt)
+    case 'openai-api-image':
+      return openaiApiImage(prompt)
+    case 'openrouter-api-image':
+      return openrouterApiImage(prompt)
+    case 'hf-flux':
+      return hfImage(prompt)
+    case 'gemini-web-image':
+      return viaGemini('image', prompt)
+    case 'gemini-api-video':
+      return geminiApiVideo(prompt)
+    case 'gemini-web-video':
+      return viaGemini('video', prompt)
+    case 'pollinations':
+      return pollinations(prompt)
     case 'gemini-api-music':
       return lyriaMusic(prompt)
     case 'windows-voice':

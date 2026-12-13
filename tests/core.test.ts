@@ -782,7 +782,11 @@ test('media registry: المفتاح والمجاني-فقط بيحدّدوا ا
   const paidOk = describeModels('image', { hasKey: () => true, freeOnly: false, usage: u })
   assert.equal(paidOk.find((m) => m.id === 'gemini-api-image')?.available, true)
   const order = autoOrder(all).map((m) => m.id)
-  assert.deepEqual(order, ['gemini-web-image', 'hf-flux', 'pollinations'])
+  assert.deepEqual(order, ['hf-flux', 'gemini-web-image', 'pollinations'])
+  const paidOrder = autoOrder(paidOk).map((m) => m.id)
+  assert.deepEqual(paidOrder, ['gemini-api-image', 'openai-api-image', 'openrouter-api-image', 'hf-flux', 'gemini-web-image', 'pollinations'])
+  const vidOrder = autoOrder(describeModels('video', { hasKey: () => true, freeOnly: false, usage: u })).map((m) => m.id)
+  assert.deepEqual(vidOrder, ['gemini-api-video', 'gemini-web-video'])
   assert.ok(autoOrder(paidOk).every((m) => m.route !== 'site'))
 })
 
@@ -2242,4 +2246,74 @@ test('Nerve v1.2.13: hasForeignScriptLeak catches Hebrew/Cyrillic/CJK leaks and 
 
   assert.match(SHAMI_HINT, /شامية|Shami/i)
   assert.match(SHAMI_HINT, /Hebrew/i)
+})
+
+test('Nerve v1.2.14: parseGeminiImageResponse and parseGeminiVideoOp parse Gemini/Imagen/Veo payloads', async () => {
+  const { parseGeminiImageResponse, parseGeminiVideoOp } = await import('../src/core/media-custom')
+
+  const gImg = parseGeminiImageResponse({
+    candidates: [{ content: { parts: [{ text: 'ok' }, { inlineData: { data: 'QUJD', mimeType: 'image/webp' } }] } }]
+  })
+  assert.deepEqual(gImg, { b64: 'QUJD', mimeType: 'image/webp' })
+
+  const iImg = parseGeminiImageResponse({ predictions: [{ bytesBase64Encoded: 'WFla' }] })
+  assert.deepEqual(iImg, { b64: 'WFla', mimeType: 'image/png' })
+  assert.equal(parseGeminiImageResponse({}), null)
+
+  const vPending = parseGeminiVideoOp({ name: 'models/veo-3.0-generate-001/operations/op123', done: false })
+  assert.equal(vPending.name, 'models/veo-3.0-generate-001/operations/op123')
+  assert.equal(vPending.done, false)
+
+  const vDone = parseGeminiVideoOp({
+    name: 'models/veo-3.0-generate-001/operations/op123',
+    done: true,
+    response: { generateVideoResponse: { generatedSamples: [{ video: { uri: 'https://example.com/v.mp4' } }] } }
+  })
+  assert.equal(vDone.done, true)
+  assert.equal(vDone.uri, 'https://example.com/v.mp4')
+
+  const vErr = parseGeminiVideoOp({ done: true, error: { message: 'quota exceeded' } })
+  assert.equal(vErr.error, 'quota exceeded')
+})
+
+test('Nerve v1.2.14: prompt-writing requests stay out of goAhead/looksToolish while execution approvals stay intact', async () => {
+  const { looksToolish } = await import('../src/core/master')
+  const h = [
+    { role: 'user' as const, content: 'صمم ملف brand-board.html للشعار' },
+    { role: 'assistant' as const, content: 'تم إنشاء الملفات' }
+  ]
+  const ask = 'طيب عطيني البرومت لحطو ب محادثة بتدعم الصور مباشرة'
+  assert.equal(isGoAhead(ask, h), false)
+  assert.equal(looksToolish(ask), false)
+  assert.equal(looksToolish('اكتبلي برومت لتوليد صورة سيارة بالشارع'), false)
+  assert.equal(looksToolish('اعمل ملف HTML للبرومت واحفظو بالمجلد'), true)
+})
+
+test('Nerve v1.2.14: hasManagedMcpTools and confidentialModelsFor protect SWPC and route Gmail MCP', async () => {
+  const { hasManagedMcpTools } = await import('../src/core/fallback')
+  const { confidentialModelsFor } = await import('../src/skills/executor')
+
+  assert.equal(hasManagedMcpTools({ defs: [{ type: 'function', function: { name: 'google-workspace__list_gmail_labels', description: '', parameters: {} } }] } as never), true)
+  assert.equal(hasManagedMcpTools({ defs: [{ type: 'function', function: { name: 'pc_run', description: '', parameters: {} } }] } as never), false)
+
+  const rSub = confidentialModelsFor({
+    modeKind: 'free',
+    picked: null,
+    strong: ['anthropic/claude-opus-4', 'openai/gpt-5:free'],
+    cliOwn: ['cli:gemini', 'cli:claude'],
+    costPolicy: 'free-only'
+  })
+  assert.equal(rSub.ok, true)
+  if (rSub.ok) {
+    assert.deepEqual(rSub.models, ['cli:gemini', 'cli:claude', 'anthropic/claude-opus-4'])
+  }
+
+  const rBlocked = confidentialModelsFor({
+    modeKind: 'free',
+    picked: null,
+    strong: ['anthropic/claude-opus-4'],
+    cliOwn: [],
+    costPolicy: 'free-only'
+  })
+  assert.equal(rBlocked.ok, false)
 })

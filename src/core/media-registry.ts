@@ -34,32 +34,47 @@ export interface MediaModel {
 
 export const MEDIA_MODELS: MediaModel[] = [
   {
-    id: 'gemini-web-image', kind: 'image', label: 'Gemini Nano Banana', route: 'chrome', priority: 1, color: '#4285f4', dailyCap: 0,
-    best: 'الأقوى: واقعية، تعديل على صورة، نص جوا الصورة، ثبات الشخصية',
-    limitText: 'حسب اشتراك Google AI تبعك (حسابك المدفوع)'
+    id: 'gemini-api-image', kind: 'image', label: 'Gemini API (Nano Banana / Imagen)', route: 'api', priority: 1, color: '#34a853', dailyCap: 0, key: 'GEMINI_API_KEY', paidRisk: true,
+    best: 'الأقوى والأسرع مباشرة بمفتاح Gemini بدون فتح Chrome (Gemini Image + Imagen 3)',
+    limitText: 'حسب كوتا مفتاح Gemini'
   },
   {
-    id: 'hf-flux', kind: 'image', label: 'FLUX.1 schnell (Hugging Face)', route: 'api', priority: 2, color: '#ffb000', dailyCap: 0, key: 'HUGGINGFACE_API_KEY',
-    best: 'سريع وجودة ممتازة بالصور العامة والواقعية',
-    limitText: 'رصيد HF المجاني الشهري (بيخلص وبيرجع بالشهر الجاي)'
+    id: 'openai-api-image', kind: 'image', label: 'OpenAI Images (GPT Image / DALL-E 3)', route: 'api', priority: 2, color: '#10a37f', dailyCap: 0, key: 'OPENAI_API_KEY', paidRisk: true,
+    best: 'دقة عالية جداً بالتصاميم والشعارات والنص جوا الصورة بمفتاح OpenAI',
+    limitText: 'حسب رصيد مفتاح OpenAI'
   },
   {
-    id: 'pollinations', kind: 'image', label: 'Pollinations (بدون مفتاح)', route: 'http', priority: 3, color: '#7c4dff', dailyCap: 0,
-    best: 'ما بده حساب ولا مفتاح، مناسب للتجارب السريعة. الجودة متوسطة وممكن يتأخر',
-    limitText: 'مجاني بحدود غير معلنة (ممكن يرفض بعد كم صورة ورا بعض)'
+    id: 'openrouter-api-image', kind: 'image', label: 'OpenRouter Images (Gemini / FLUX)', route: 'api', priority: 3, color: '#6366f1', dailyCap: 0, key: 'OPENROUTER_API_KEY', paidRisk: true,
+    best: 'توليد صور احترافي عبر مفتاح OpenRouter بدون Chrome',
+    limitText: 'حسب رصيد OpenRouter'
   },
   {
-    id: 'gemini-api-image', kind: 'image', label: 'Gemini API (flash image)', route: 'api', priority: 4, color: '#34a853', dailyCap: 0, key: 'GEMINI_API_KEY', paidRisk: true,
-    best: 'نفس عيلة Nano Banana بدون Chrome. مفعّل بس لما "مجاني فقط" مطفي (المفتاح ممكن يكون مدفوع)',
-    limitText: 'حسب كوتا مفتاحك'
+    id: 'hf-flux', kind: 'image', label: 'FLUX / SDXL (Hugging Face)', route: 'api', priority: 4, color: '#ffb000', dailyCap: 0, key: 'HUGGINGFACE_API_KEY',
+    best: 'توليد صور عبر Hugging Face Router (FLUX / SDXL) بمفتاحك المجاني',
+    limitText: 'رصيد HF المجاني الشهري'
+  },
+  {
+    id: 'gemini-web-image', kind: 'image', label: 'Gemini Nano Banana (Chrome)', route: 'chrome', priority: 8, color: '#4285f4', dailyCap: 0,
+    best: 'توليد عبر حساب Google في Chrome (بديل إذا ما في مفاتيح API)',
+    limitText: 'حسب اشتراك Google AI تبعك'
+  },
+  {
+    id: 'pollinations', kind: 'image', label: 'Pollinations (احتياطي بدون مفتاح)', route: 'http', priority: 9, color: '#7c4dff', dailyCap: 0,
+    best: 'خيار احتياطي أخير بلا مفتاح؛ جودته متوسطة',
+    limitText: 'مجاني بحدود غير معلنة'
   },
   { id: 'site-leonardo', kind: 'image', label: 'Leonardo.ai', route: 'site', priority: 20, color: '#8e24aa', dailyCap: 0, url: 'https://app.leonardo.ai/', best: 'ستايلات فنية وشخصيات وألعاب', limitText: '150 token باليوم (حوالي 10-15 صورة)' },
   { id: 'site-ideogram', kind: 'image', label: 'Ideogram', route: 'site', priority: 21, color: '#00acc1', dailyCap: 0, url: 'https://ideogram.ai/', best: 'نص جوا الصور: شعارات وبوسترات', limitText: '30 credit بالأسبوع (مو باليوم)' },
   { id: 'site-designer', kind: 'image', label: 'Microsoft Designer', route: 'site', priority: 22, color: '#0078d4', dailyCap: 0, url: 'https://designer.microsoft.com/', best: 'تصميم سريع وسوشال ميديا وقوالب', limitText: 'boosts يومية (العدد بيظهر جوا حسابك)' },
   { id: 'site-canva', kind: 'image', label: 'Canva', route: 'site', priority: 23, color: '#00c4cc', dailyCap: 0, url: 'https://www.canva.com/ai-image-generator/', best: 'تصميم كامل (بوستر، عرض، ريلز). الصورة جزء منو', limitText: '50 استخدام Magic Studio بالشهر' },
   {
-    id: 'gemini-web-video', kind: 'video', label: 'Gemini Veo', route: 'chrome', priority: 1, color: '#4285f4', dailyCap: 0,
-    best: 'فيديو قصير بجودة عالية من وصف نصي (بياخد من دقيقة لـ 8 دقايق)',
+    id: 'gemini-api-video', kind: 'video', label: 'Gemini Veo API (مفتاحك)', route: 'api', priority: 1, color: '#34a853', dailyCap: 0, key: 'GEMINI_API_KEY', paidRisk: true,
+    best: 'فيديو سينمائي مباشر بمفتاح Gemini (Veo) بدون فتح Chrome',
+    limitText: 'حسب كوتا مفتاح Gemini'
+  },
+  {
+    id: 'gemini-web-video', kind: 'video', label: 'Gemini Veo (Chrome)', route: 'chrome', priority: 8, color: '#4285f4', dailyCap: 0,
+    best: 'فيديو عبر حساب Google في Chrome (بديل إذا ما في مفتاح API)',
     limitText: 'حسب كوتا اشتراك Google AI اليومية'
   },
   { id: 'site-leonardo-video', kind: 'video', label: 'Leonardo (فيديو)', route: 'site', priority: 20, color: '#8e24aa', dailyCap: 0, url: 'https://app.leonardo.ai/', best: 'تحريك صور وفيديو قصير', limitText: 'بياكل من tokens اليومية (150)' },
