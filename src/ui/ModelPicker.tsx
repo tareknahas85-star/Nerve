@@ -15,12 +15,17 @@ const TIERS: { id: string; title: string; badge: string; cls: string }[] = [
 const TOOL_CHIP = { yes: { t: '🛠 أدوات', cls: 'bg-success/15 text-success' }, weak: { t: '🛠 جزئي', cls: 'bg-warning/20 text-warning' }, no: { t: '💬 نص فقط', cls: 'bg-surface2 text-muted' }, maybe: { t: '🛠 ؟', cls: 'bg-surface2 text-muted' } } as const
 const tierOf = (t: string): string => (t === 'TIER_1_FREE' || t === 'SUBSCRIPTION' || t === 'LOCAL' ? t : 'PAID')
 
-// أوضاع المجلس (تلقائي / أنا أختار الكاتب والناقد) تظهر بالقائمة بس وانت بوضع المجلس. بوضع المحادثة العادية القائمة فيها موديلات بس.
-const AUTO: { id: string; label: string; hint: string }[] = [
-  { id: 'council', label: '🏛️ مجلس — تلقائي', hint: 'النظام بيختار الكاتب والناقد' },
-  { id: 'council-manual', label: '🏛️ مجلس — أنا بختار الكاتب والناقد', hint: 'بتحدد الكاتب والناقد بإيدك' }
+const SMART_MODES: { id: 'free' | 'auto' | 'council'; label: string; hint: string }[] = [
+  { id: 'free', label: '⚡ تلقائي (Orchestrator)', hint: 'المنسّق الذكي يختار الأنسب (مجاني واشتراكاتك أولاً)' },
+  { id: 'auto', label: '🛠️ تلقائي — الأقوى أولاً', hint: 'للمشاريع والبناء الثقيل مع مراجعة مستقلة' },
+  { id: 'council', label: '🏛️ المجلس (كاتب + ناقد)', hint: 'موديلان يناقشان ويدقّقان لقرار مهم' }
 ]
-const MODE_NAME: Record<string, string> = { free: 'محادثة عادية', auto: 'بناء مشروع', council: 'المجلس' }
+const MODE_NAME: Record<string, string> = {
+  free: '⚡ تلقائي (Orchestrator)',
+  auto: '🛠️ تلقائي — الأقوى أولاً',
+  council: '🏛️ المجلس (كاتب + ناقد)',
+  'council-manual': '🏛️ المجلس (مخصّص)'
+}
 
 function currentId(mode: ChatMode): string {
   if (mode.kind === 'model') return mode.id
@@ -54,9 +59,7 @@ export function ModelPicker({ mode, picker, onModeChange }: { mode: ChatMode; pi
 
   const needle = q.trim().toLowerCase()
   const match = (s: string): boolean => !needle || s.toLowerCase().includes(needle)
-  const AUTO_FREE = { id: 'free', label: '⚡ تلقائي — مجاني أولاً', hint: 'بيجرّب المجاني وبينتقل للمدفوع إذا فشل' }
-  const AUTO_BUILD = { id: 'auto', label: '⚡ تلقائي — الأقوى أولاً', hint: 'بيستعمل المنفّذ والمراجع المضبوطين' }
-  const autos = (mode.kind === 'council' ? AUTO : mode.kind === 'auto' ? [AUTO_BUILD] : [AUTO_FREE]).filter((a) => match(a.label) && (a.id !== 'council-manual' || picker.length > 0))
+  const autos = SMART_MODES.filter((a) => match(a.label) || match(a.hint))
   const groups = useMemo(
     () => TIERS.map((t) => ({ ...t, items: picker.filter((p) => tierOf(p.tier) === t.id && (match(p.label) || match(p.value))) })).filter((g) => g.items.length),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -75,7 +78,7 @@ export function ModelPicker({ mode, picker, onModeChange }: { mode: ChatMode; pi
 
   const cur = currentId(mode)
   const curEntry = picker.find((p) => p.value === cur)
-  const curAuto = [...AUTO, { id: 'free', label: '⚡ تلقائي — مجاني أولاً', hint: '' }, { id: 'auto', label: '⚡ تلقائي — الأقوى أولاً', hint: '' }].find((a) => a.id === cur)
+  const curAuto = SMART_MODES.find((a) => a.id === cur)
   const curTier = curEntry ? TIERS.find((t) => t.id === tierOf(curEntry.tier)) : undefined
   const paid = mode.kind !== 'free'
 
