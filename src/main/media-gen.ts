@@ -1,6 +1,6 @@
 // Direct image / video / audio generation (no language model in the loop) behind the three buttons.
 // Walks the registry in priority order; a failed model falls through to the next one.
-import { app, clipboard, ipcMain, nativeImage, shell } from 'electron'
+import { app, clipboard, ipcMain, shell } from 'electron'
 import { spawn } from 'child_process'
 import fs from 'fs'
 import fsp from 'fs/promises'
@@ -292,45 +292,6 @@ export async function generateMedia(kind: MediaKind, modelId: string, prompt: st
   } finally {
     busy = false
   }
-}
-
-/** For the phone: models of one kind (sites excluded, they only open in a browser). */
-export function phoneModels(kind: MediaKind): { id: string; label: string; ok: boolean; why: string }[] {
-  return describeModels(kind, ctx())
-    .filter((m) => m.route !== 'site')
-    .map((m) => ({ id: m.id, label: m.label, ok: m.available, why: m.reason || '' }))
-}
-
-/** For the phone: a small preview that fits one relay frame (image ≤ ~150KB, short audio ≤ 400KB). Video stays on the PC. */
-export async function phonePreview(p: string): Promise<{ name: string; size: number; preview: string }> {
-  const f = inOut(p)
-  if (!f) return { name: '', size: 0, preview: '' }
-  const st = fs.statSync(f)
-  const base = { name: path.basename(f), size: st.size }
-  const ext = path.extname(f).slice(1).toLowerCase()
-  try {
-    if (/^(png|jpe?g|webp)$/.test(ext)) {
-      const img = nativeImage.createFromPath(f)
-      if (img.isEmpty()) return { ...base, preview: '' }
-      const w = img.getSize().width
-      const jpg = (w > 720 ? img.resize({ width: 720 }) : img).toJPEG(70)
-      return { ...base, preview: jpg.length <= 200_000 ? 'data:image/jpeg;base64,' + jpg.toString('base64') : '' }
-    }
-    if (/^(mp3|wav|flac|ogg)$/.test(ext) && st.size <= 400_000) {
-      const mime = ext === 'mp3' ? 'audio/mpeg' : 'audio/' + ext
-      return { ...base, preview: `data:${mime};base64,` + (await fsp.readFile(f)).toString('base64') }
-    }
-  } catch {
-    /* preview is optional */
-  }
-  return { ...base, preview: '' }
-}
-
-export async function phoneOpenOnPc(name: string): Promise<boolean> {
-  const f = inOut(path.join(outDir(), path.basename(name)))
-  if (!f) return false
-  await shell.openPath(f)
-  return true
 }
 
 const inOut = (p: unknown): string | null => {

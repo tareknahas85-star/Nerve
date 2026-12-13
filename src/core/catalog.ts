@@ -168,3 +168,18 @@ export function resetCatalogEnabled(): number {
   writeJson(FILE, c)
   return n
 }
+
+export function clearCatalog(): number {
+  const c = load()
+  const count = c.models.length
+  writeJson(FILE, { fetchedAt: 0, models: [] } satisfies CatalogFile)
+  return count
+}
+
+export function removeCatalogModel(id: string): boolean {
+  const c = load()
+  const next = c.models.filter((m) => m.id !== id)
+  if (next.length === c.models.length) return false
+  writeJson(FILE, { fetchedAt: c.fetchedAt, models: next } satisfies CatalogFile)
+  return true
+}

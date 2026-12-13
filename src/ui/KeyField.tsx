@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff, Loader2 } from 'lucide-react'
+import { Eye, EyeOff, Loader2, Trash2 } from 'lucide-react'
 import { ghostBtn, inputCls } from './components/ui'
 
 export type KeyName = 'OPENROUTER_API_KEY' | 'APINEX_API_KEY' | 'NVIDIA_API_KEY' | 'GEMINI_API_KEY' | 'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY' | 'HUGGINGFACE_API_KEY' | 'VIRUSTOTAL_API_KEY'
@@ -9,6 +9,7 @@ export function KeyField({ name, verify, onChange, verifyLabel }: { name: KeyNam
   const [val, setVal] = useState('')
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [confirmDel, setConfirmDel] = useState(false)
   const [res, setRes] = useState<{ ok: boolean; message: string; models?: string[] } | null>(null)
 
   useEffect(() => {
@@ -20,6 +21,13 @@ export function KeyField({ name, verify, onChange, verifyLabel }: { name: KeyNam
     setRes(null)
     window.api.setKey(name, v)
     onChange?.(!!v.trim())
+  }
+  const removeKey = async (): Promise<void> => {
+    setConfirmDel(false)
+    setVal('')
+    await window.api.setKey(name, '')
+    onChange?.(false)
+    setRes({ ok: true, message: 'تم حذف المفتاح وجميع الموديلات التابعة له.' })
   }
   const check = async (): Promise<void> => {
     if (!verify) return
@@ -38,6 +46,22 @@ export function KeyField({ name, verify, onChange, verifyLabel }: { name: KeyNam
             {show ? <EyeOff size={16} /> : <Eye size={16} />}
           </button>
         </div>
+        {val.trim() &&
+          (confirmDel ? (
+            <span className="inline-flex items-center gap-1 rounded-xl border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-xs">
+              <span className="text-danger">حذف المفتاح وموديلاته؟</span>
+              <button type="button" onClick={() => void removeKey()} className="font-semibold text-danger hover:underline">
+                حذف
+              </button>
+              <button type="button" onClick={() => setConfirmDel(false)} className="text-muted hover:text-fg">
+                إلغاء
+              </button>
+            </span>
+          ) : (
+            <button type="button" className={ghostBtn + ' border border-outline text-danger hover:bg-danger/10'} onClick={() => setConfirmDel(true)} title="حذف المفتاح والموديلات التابعة له">
+              <Trash2 size={14} />
+            </button>
+          ))}
         {verify && (
           <button className={ghostBtn + ' border border-outline'} disabled={busy || !val.trim()} onClick={() => void check()}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : (verifyLabel ?? 'اختبار وكشف الموديلات')}

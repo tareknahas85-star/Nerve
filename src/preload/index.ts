@@ -203,7 +203,10 @@ const api = {
   platforms: {
     overview: (freeOnly?: boolean) => ipcRenderer.invoke('platforms:overview', freeOnly),
     pull: (id: string) => ipcRenderer.invoke('platforms:pull', id),
-    add: (name: string, baseURL: string, apiKey: string) => ipcRenderer.invoke('platforms:add', name, baseURL, apiKey)
+    add: (name: string, baseURL: string, apiKey: string) => ipcRenderer.invoke('platforms:add', name, baseURL, apiKey),
+    setKey: (id: string, apiKey: string) => ipcRenderer.invoke('platforms:setKey', id, apiKey),
+    deleteKey: (id: string) => ipcRenderer.invoke('platforms:deleteKey', id),
+    removeModel: (platformId: string, modelId: string) => ipcRenderer.invoke('platforms:removeModel', platformId, modelId)
   },
   hf: {
     status: () => ipcRenderer.invoke('hf:status'),

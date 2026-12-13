@@ -1,52 +1,88 @@
 import { ipcMain } from 'electron'
-import { listCatalog } from '../core/catalog'
-import { apinexFreeIds, apinexRefreshNow, hasApinexKey } from '../core/apinex'
-import { nvidiaFreeIds, nvidiaRefreshNow, hasNvidiaKey } from '../core/nvidia'
-import { listAllCustomModelViews, addCustomModel, importRemoteModels, fetchRemoteModels } from '../core/custom-models'
+import { clearCatalog, fetchOpenRouterModels, listCatalog, removeCatalogModel } from '../core/catalog'
+import { apinexFreeIds, apinexRefreshNow, clearApinexCache, hasApinexKey, removeApinexModel } from '../core/apinex'
+import { clearNvidiaCache, hasNvidiaKey, nvidiaFreeIds, nvidiaRefreshNow, removeNvidiaModel } from '../core/nvidia'
+import {
+  addCustomModel,
+  clearDirectModels,
+  fetchRemoteModels,
+  hostOfBaseUrl,
+  importRemoteModels,
+  listAllCustomModelViews,
+  removeCustomModel,
+  removeCustomModelsByHost,
+  removeCustomModelsByPredicate,
+  setCustomHostKey
+} from '../core/custom-models'
 import { estimateStrength, canonicalName } from '../core/model-rank'
-import { hfFreeModels, hfFreeCached } from './hf'
-import { getApiKey } from '../store/secure-store'
+import { clearHfCache, hfFreeCached, hfFreeModels, removeHfModel } from './hf'
+import { getApiKey, setApiKey, type KeyName } from '../store/secure-store'
 
 // 5.18.0: صفحة المنصات الموحدة. كل المنصات بموديلاتها المحمّلة + ترتيب عام من الأقوى للأضعف بغض النظر عن المنصة.
 export type PModel = { id: string; label: string; platform: string; score: number; free: boolean; tools?: boolean; image?: boolean; enabled?: boolean }
 export type Platform = { id: string; name: string; hasKey: boolean; note?: string; models: PModel[] }
 
-const hostName = (u: string): string => {
-  try {
-    return new URL(u).host
-  } catch {
-    return u
+const BUILTIN_KEY: Record<string, KeyName> = {
+  openrouter: 'OPENROUTER_API_KEY',
+  apinex: 'APINEX_API_KEY',
+  nvidia: 'NVIDIA_API_KEY',
+  huggingface: 'HUGGINGFACE_API_KEY'
+}
+
+/** Deletes all cached/custom models belonging to an API key when that key is removed or cleared. */
+export function purgeProviderModels(key: KeyName): number {
+  switch (key) {
+    case 'OPENROUTER_API_KEY':
+      return clearCatalog() + removeCustomModelsByPredicate((m) => !m.baseURL && !m.keyRef && m.auth !== 'google')
+    case 'APINEX_API_KEY':
+      return clearApinexCache() + removeCustomModelsByPredicate((m) => /apinex\.bond/i.test(m.baseURL))
+    case 'NVIDIA_API_KEY':
+      return clearNvidiaCache() + removeCustomModelsByPredicate((m) => /integrate\.api\.nvidia\.com/i.test(m.baseURL))
+    case 'HUGGINGFACE_API_KEY':
+      return clearHfCache()
+    case 'OPENAI_API_KEY':
+      return clearDirectModels('openai') + removeCustomModelsByPredicate((m) => /api\.openai\.com/i.test(m.baseURL))
+    case 'ANTHROPIC_API_KEY':
+      return clearDirectModels('anthropic') + removeCustomModelsByPredicate((m) => /api\.anthropic\.com/i.test(m.baseURL))
+    case 'GEMINI_API_KEY':
+      return removeCustomModelsByPredicate((m) => /generativelanguage\.googleapis\.com/i.test(m.baseURL) && m.auth !== 'google')
+    default:
+      return 0
   }
 }
 
 export function buildPlatforms(): Platform[] {
   const out: Platform[] = []
-  const cat = listCatalog().models
+  const hasOr = !!(getApiKey('OPENROUTER_API_KEY') || process.env.OPENROUTER_API_KEY)
+  const cat = hasOr ? listCatalog().models : []
   out.push({
     id: 'openrouter',
     name: 'OpenRouter',
-    hasKey: !!process.env.OPENROUTER_API_KEY,
+    hasKey: hasOr,
     models: cat.map((m) => ({ id: m.id, label: m.name || m.id, platform: 'openrouter', score: estimateStrength(m.id), free: m.tier === 'TIER_1_FREE' || /:free$/i.test(m.id), enabled: m.enabled }))
   })
+  const hasApinex = hasApinexKey()
   out.push({
     id: 'apinex',
     name: 'APInex',
-    hasKey: hasApinexKey(),
+    hasKey: hasApinex,
     note: 'المجاني فقط وبدون اشتراك، وبيدعم الأدوات (حسب كتالوجو الحي).',
-    models: apinexFreeIds().map((id) => ({ id, label: id.replace(/^apinex:/, ''), platform: 'apinex', score: estimateStrength(id), free: true, tools: true, enabled: true }))
+    models: (hasApinex ? apinexFreeIds() : []).map((id) => ({ id, label: id.replace(/^apinex:/, ''), platform: 'apinex', score: estimateStrength(id), free: true, tools: true, enabled: true }))
   })
+  const hasNvidia = hasNvidiaKey()
   out.push({
     id: 'nvidia',
     name: 'NVIDIA',
-    hasKey: hasNvidiaKey(),
+    hasKey: hasNvidia,
     note: 'مجاني بمفتاحك (حد سرعة ~40 طلب بالدقيقة + رصيد محدود).',
-    models: nvidiaFreeIds().map((id) => ({ id, label: id.replace(/^nvidia:/, ''), platform: 'nvidia', score: estimateStrength(id), free: true, tools: true, enabled: true }))
+    models: (hasNvidia ? nvidiaFreeIds() : []).map((id) => ({ id, label: id.replace(/^nvidia:/, ''), platform: 'nvidia', score: estimateStrength(id), free: true, tools: true, enabled: true }))
   })
-  const hf = hfFreeCached()
+  const hasHf = !!getApiKey('HUGGINGFACE_API_KEY')
+  const hf = hasHf ? hfFreeCached() : []
   out.push({
     id: 'huggingface',
     name: 'Hugging Face',
-    hasKey: !!getApiKey('HUGGINGFACE_API_KEY'),
+    hasKey: hasHf,
     note: hf.length ? undefined : 'اضغط «جرّب المفتاح + اسحب المجاني» لتحميل القائمة.',
     models: hf.map((m) => ({ id: 'hf:' + m.id, label: m.id, platform: 'huggingface', score: estimateStrength(m.id), free: true, tools: m.tools, image: m.image, enabled: true }))
   })
@@ -55,7 +91,7 @@ export function buildPlatforms(): Platform[] {
   const keyed = new Map<string, boolean>()
   for (const m of listAllCustomModelViews()) {
     if (m.kind && m.kind !== 'chat') continue
-    const g = m.baseURL ? hostName(m.baseURL) : 'openrouter (مخصص)'
+    const g = hostOfBaseUrl(m.baseURL)
     const arr = groups.get(g) ?? []
     arr.push({ id: 'custom:' + m.id, label: m.name, platform: g, score: estimateStrength(m.model), free: m.tier === 'TIER_1_FREE', enabled: m.enabled })
     groups.set(g, arr)
@@ -111,10 +147,14 @@ export function registerPlatformHandlers(): void {
         if (!r.ok) return { ok: false, message: '❌ ' + (r.error ?? 'فشل') }
         return { ok: true, message: `✅ المفتاح شغّال — ${r.models.length} موديل مجاني من ${r.total}` + (r.pricingKnown ? '' : ' (ما في بيانات أسعار: القائمة مو مفلترة)'), count: r.models.length }
       }
-      if (id === 'openrouter') return { ok: true, message: 'من صفحة الموديلات: «اسحب قائمة OpenRouter».', count: 0 }
+      if (id === 'openrouter') {
+        if (!getApiKey('OPENROUTER_API_KEY') && !process.env.OPENROUTER_API_KEY) return { ok: false, message: 'ما في مفتاح OpenRouter' }
+        const r = await fetchOpenRouterModels()
+        return { ok: r.ok, message: (r.ok ? '✅ ' : '❌ ') + r.message, count: r.total }
+      }
       if (typeof id === 'string' && id.startsWith('custom:')) {
         const host = id.slice(7)
-        const src = listAllCustomModelViews().find((m) => m.baseURL && hostName(m.baseURL) === host && m.hasKey)
+        const src = listAllCustomModelViews().find((m) => hostOfBaseUrl(m.baseURL) === host && m.hasKey)
         if (!src) return { ok: false, message: 'ما في مفتاح محفوظ لهالمنصة' }
         const r = await fetchRemoteModels(src.id, false)
         if (!r.ok) return { ok: false, message: '❌ ' + (r.error ?? 'فشل') }
@@ -159,5 +199,57 @@ export function registerPlatformHandlers(): void {
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message.slice(0, 160) : String(e) }
     }
+  })
+  ipcMain.handle('platforms:setKey', (_e, id: unknown, apiKey: unknown) => {
+    const pid = typeof id === 'string' ? id : ''
+    const clean = typeof apiKey === 'string' ? apiKey.trim() : ''
+    const k = BUILTIN_KEY[pid]
+    if (k) {
+      setApiKey(k, clean)
+      if (clean) {
+        process.env[k] = clean
+        return { ok: true, message: '✅ تم تحديث المفتاح بنجاح' }
+      }
+      delete process.env[k]
+      const removed = purgeProviderModels(k)
+      return { ok: true, removed, message: `🗑️ تم حذف المفتاح و${removed} موديل تابع له` }
+    }
+    if (pid.startsWith('custom:')) {
+      const host = pid.slice(7)
+      if (!clean) {
+        const removed = removeCustomModelsByHost(host)
+        return { ok: removed > 0, removed, message: `🗑️ تم حذف المنصة و${removed} موديل تابع لها` }
+      }
+      const updated = setCustomHostKey(host, clean)
+      return { ok: updated > 0, message: updated > 0 ? `✅ تم تحديث المفتاح لـ ${updated} موديل` : 'ما لقيت موديلات مخصصة لتحديث مفتاحها' }
+    }
+    return { ok: false, message: 'منصة غير معروفة' }
+  })
+  ipcMain.handle('platforms:deleteKey', (_e, id: unknown) => {
+    const pid = typeof id === 'string' ? id : ''
+    const k = BUILTIN_KEY[pid]
+    if (k) {
+      setApiKey(k, '')
+      delete process.env[k]
+      const removed = purgeProviderModels(k)
+      return { ok: true, removed, message: `🗑️ تم حذف المفتاح و${removed} موديل تابع له` }
+    }
+    if (pid.startsWith('custom:')) {
+      const removed = removeCustomModelsByHost(pid.slice(7))
+      return { ok: removed > 0, removed, message: `🗑️ تم حذف المنصة و${removed} موديل تابع لها` }
+    }
+    return { ok: false, message: 'منصة غير معروفة' }
+  })
+  ipcMain.handle('platforms:removeModel', (_e, platformId: unknown, modelId: unknown) => {
+    const pid = typeof platformId === 'string' ? platformId : ''
+    const mid = typeof modelId === 'string' ? modelId : ''
+    if (!mid) return { ok: false, message: 'معرّف الموديل ناقص' }
+    let ok = false
+    if (mid.startsWith('custom:')) ok = removeCustomModel(mid.slice(7))
+    else if (pid === 'openrouter') ok = removeCatalogModel(mid)
+    else if (pid === 'apinex') ok = removeApinexModel(mid)
+    else if (pid === 'nvidia') ok = removeNvidiaModel(mid)
+    else if (pid === 'huggingface') ok = removeHfModel(mid)
+    return { ok, message: ok ? 'تم حذف الموديل' : 'تعذّر حذف الموديل' }
   })
 }

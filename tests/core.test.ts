@@ -2132,3 +2132,65 @@ test('Nerve v1.2.10: attachment analysis stays lightweight and Windows restart f
   assert.equal(isGoAhead(winAsk, h), false)
   assert.equal(isGoAhead('وقف', h), false)
 })
+
+test('Nerve v1.2.11: cascade key removal purges provider models and host key update works', async () => {
+  const cm = await import('../src/core/custom-models')
+  const { purgeProviderModels } = await import('../src/main/platforms')
+  const { clearCatalog, listCatalog, removeCatalogModel } = await import('../src/core/catalog')
+  const { apinexFreeIds, clearApinexCache } = await import('../src/core/apinex')
+  const { nvidiaFreeIds, clearNvidiaCache } = await import('../src/core/nvidia')
+  const { writeJson } = await import('../src/core/json-store')
+  const { setApiKey, getSecret, secureStoreMode } = await import('../src/store/secure-store')
+
+  // Keyless apinex/nvidia should not leak cached/fallback models
+  const prevApinex = process.env.APINEX_API_KEY
+  const prevNvidia = process.env.NVIDIA_API_KEY
+  setApiKey('APINEX_API_KEY', '')
+  setApiKey('NVIDIA_API_KEY', '')
+  delete process.env.APINEX_API_KEY
+  delete process.env.NVIDIA_API_KEY
+  try {
+    assert.deepEqual(apinexFreeIds(), [])
+    assert.deepEqual(nvidiaFreeIds(), [])
+
+    // Custom host edit + cascade delete
+    const a = cm.addCustomModel({ name: 'm1', model: 'm1', baseURL: 'https://api.kitani.ai/v1', apiKey: 'old-k', tier: 'TIER_1_FREE' })
+    const b = cm.addCustomModel({ name: 'm2', model: 'm2', baseURL: 'https://api.kitani.ai/v1', apiKey: 'old-k', tier: 'TIER_1_FREE' })
+    const other = cm.addCustomModel({ name: 'other', model: 'other', baseURL: 'https://api.other.ai/v1', apiKey: 'keep-k', tier: 'TIER_1_FREE' })
+    try {
+      assert.equal(cm.setCustomHostKey('api.kitani.ai', 'new-k'), 2)
+      if (secureStoreMode() !== 'memory') {
+        assert.equal(getSecret(`model:${a.id}`), 'new-k')
+        assert.equal(getSecret(`model:${b.id}`), 'new-k')
+        assert.equal(getSecret(`model:${other.id}`), 'keep-k')
+      }
+
+      const removedHost = cm.removeCustomModelsByHost('api.kitani.ai')
+      assert.equal(removedHost, 2)
+      assert.equal(cm.listCustomModels().some((x) => x.id === a.id || x.id === b.id), false)
+      assert.equal(cm.listCustomModels().some((x) => x.id === other.id), true)
+    } finally {
+      cm.removeCustomModel(other.id)
+    }
+
+    // OpenRouter single remove + cascade purge
+    writeJson('openrouter-catalog.json', {
+      fetchedAt: Date.now(),
+      models: [
+        { id: 'free/one:free', name: 'One', tier: 'TIER_1_FREE', pricePerM: 0, context: 8192, vision: false, enabled: true },
+        { id: 'free/two:free', name: 'Two', tier: 'TIER_1_FREE', pricePerM: 0, context: 8192, vision: false, enabled: true }
+      ]
+    })
+    assert.equal(removeCatalogModel('free/one:free'), true)
+    assert.equal(listCatalog().models.length, 1)
+    assert.equal(purgeProviderModels('OPENROUTER_API_KEY') >= 1, true)
+    assert.equal(listCatalog().models.length, 0)
+
+    clearCatalog()
+    clearApinexCache()
+    clearNvidiaCache()
+  } finally {
+    if (prevApinex) { setApiKey('APINEX_API_KEY', prevApinex); process.env.APINEX_API_KEY = prevApinex }
+    if (prevNvidia) { setApiKey('NVIDIA_API_KEY', prevNvidia); process.env.NVIDIA_API_KEY = prevNvidia }
+  }
+})

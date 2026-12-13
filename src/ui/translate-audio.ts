@@ -1,23 +1,11 @@
 // عميل الترجمة الفورية بالواجهة: بيلتقط المايك PCM16 16kHz وبيبعتو للـmain، وبيشغّل الصوت المترجم PCM 24kHz بدون انقطاع.
+import { b64ToInt16, int16ToB64 } from './pcm-codec'
+
 export interface TranslateCallbacks {
   onOriginal: (text: string) => void
   onTranslated: (text: string) => void
   onSpeaking: (on: boolean) => void
   onClose: (msg: string) => void
-}
-
-function b64ToInt16(b64: string): Int16Array {
-  const bin = atob(b64)
-  const u8 = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i)
-  return new Int16Array(u8.buffer, 0, Math.floor(u8.length / 2))
-}
-
-function int16ToB64(a: Int16Array): string {
-  const u8 = new Uint8Array(a.buffer, a.byteOffset, a.byteLength)
-  let s = ''
-  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000))
-  return btoa(s)
 }
 
 export async function startTranslate(target: string, echo: boolean, speak: boolean, cb: TranslateCallbacks): Promise<{ ok: boolean; error?: string; stop: () => void }> {

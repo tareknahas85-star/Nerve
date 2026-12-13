@@ -74,6 +74,7 @@ async function refreshCatalog(): Promise<string | null> {
 }
 
 export function nvidiaFreeIds(): string[] {
+  if (!hasNvidiaKey()) return []
   const stale = !cache || Date.now() - cache.at > DAY_MS
   if (stale && !refreshing && hasNvidiaKey()) {
     refreshing = refreshCatalog().finally(() => {
@@ -109,3 +110,22 @@ export function nvidiaStatus(): { ids: string[]; syncedAt: number } {
 
 export const isNvidiaModel = (model: string): boolean => model.startsWith(NVIDIA_PREFIX)
 export const nvidiaModelId = (model: string): string => model.slice(NVIDIA_PREFIX.length)
+
+export function clearNvidiaCache(): number {
+  const prevCount = cache?.ids.length || loadState().ids.length
+  cache = { at: 0, ids: [] }
+  writeJson(STATE, { at: 0, ids: [], known: [] })
+  return prevCount
+}
+
+export function removeNvidiaModel(id: string): boolean {
+  const fullId = id.startsWith(NVIDIA_PREFIX) ? id : NVIDIA_PREFIX + id
+  const cur = nvidiaFreeIds()
+  const next = cur.filter((x) => x !== fullId)
+  if (next.length === cur.length) return false
+  const st = loadState()
+  const at = cache?.at || st.at || Date.now()
+  cache = { at, ids: next }
+  writeJson(STATE, { at, ids: next, known: st.known })
+  return true
+}

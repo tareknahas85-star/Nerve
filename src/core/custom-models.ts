@@ -56,6 +56,30 @@ const DIRECT_FILE = 'direct-models.json'
 const DIRECT_ENABLED_FILE = 'direct-enabled.json'
 const NOT_CHAT = /(tts|whisper|transcribe|embedding|image|dall-e|moderation|realtime|audio|search|computer-use|babbage|davinci|curie|ada|sora|codex-mini|instruct)/i
 const OPENAI_CHAT = /^(gpt-|o[134]\b|o[134]-|chatgpt-)/i
+export function clearDirectModels(p: 'openai' | 'anthropic'): number {
+  const all = readJson<Record<string, string[]>>(DIRECT_FILE, {})
+  const count = all[p]?.length ?? 0
+  if (p in all) {
+    delete all[p]
+    writeJson(DIRECT_FILE, all)
+  }
+  const saved = readJson<Record<string, string[]>>(DIRECT_ENABLED_FILE, {})
+  if (p in saved) {
+    delete saved[p]
+    writeJson(DIRECT_ENABLED_FILE, saved)
+  }
+  return count
+}
+
+export function hostOfBaseUrl(u?: string): string {
+  if (!u) return 'openrouter (مخصص)'
+  try {
+    return new URL(u).host || u
+  } catch {
+    return u
+  }
+}
+
 export function setDirectModels(p: string, ids: string[]): void {
   if (!DIRECT[p]) return
   const all = readJson<Record<string, string[]>>(DIRECT_FILE, {})
@@ -393,4 +417,36 @@ export function importRemoteModels(sourceId: string, items: (string | { id: stri
   writeJson(FILE, [...all, ...added])
   if (key) for (const m of added) setSecret(`model:${m.id}`, key)
   return added.length
+}
+
+export function setCustomHostKey(host: string, key: string): number {
+  const clean = key.trim()
+  let updated = 0
+  for (const m of listCustomModels()) {
+    if (m.auth === 'google' || m.keyRef) continue
+    if (hostOfBaseUrl(m.baseURL) !== host) continue
+    setSecret(`model:${m.id}`, clean)
+    updated++
+  }
+  return updated
+}
+
+export function removeCustomModelsByPredicate(pred: (m: CustomModel) => boolean): number {
+  const all = listCustomModels()
+  const keep: CustomModel[] = []
+  let removed = 0
+  for (const m of all) {
+    if (pred(m)) {
+      setSecret(`model:${m.id}`, '')
+      removed++
+    } else {
+      keep.push(m)
+    }
+  }
+  if (removed > 0) writeJson(FILE, keep)
+  return removed
+}
+
+export function removeCustomModelsByHost(host: string): number {
+  return removeCustomModelsByPredicate((m) => hostOfBaseUrl(m.baseURL) === host)
 }

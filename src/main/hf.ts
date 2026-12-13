@@ -43,6 +43,25 @@ const loadHfCache = (): HfCacheFile | null => {
 }
 export const hfFreeCached = (): HfFree[] => loadHfCache()?.models ?? []
 
+export function clearHfCache(): number {
+  const count = hfFreeCached().length
+  hfFreeCache = { at: 0, ok: false, pricingKnown: true, total: 0, models: [] }
+  writeJson(HF_FREE_FILE, hfFreeCache)
+  writeJson(FILE, {})
+  return count
+}
+
+export function removeHfModel(id: string): boolean {
+  const rawId = id.replace(/^hf:/, '')
+  const cur = loadHfCache()
+  const models = cur?.models ?? []
+  const next = models.filter((m) => m.id !== rawId)
+  if (next.length === models.length) return false
+  hfFreeCache = { at: cur?.at ?? Date.now(), ok: true, pricingKnown: cur?.pricingKnown ?? true, total: cur?.total ?? next.length, models: next }
+  writeJson(HF_FREE_FILE, hfFreeCache)
+  return true
+}
+
 export function hfStatus(): { syncedAt: number; pricingKnown: boolean; total: number; models: HfFree[]; visionChosen: string } {
   const c = loadHfCache()
   return {

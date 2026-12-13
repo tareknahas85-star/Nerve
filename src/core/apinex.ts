@@ -88,6 +88,7 @@ async function refreshCatalog(): Promise<void> {
 
 // Synchronous view for the router. Refreshes in the background once a day; never blocks a chat request.
 export function apinexFreeIds(): string[] {
+  if (!hasApinexKey()) return []
   if (!cache) {
     const st = loadState()
     if (st.ids.length) cache = st
@@ -99,6 +100,24 @@ export function apinexFreeIds(): string[] {
     })
   }
   return cache?.ids ?? FALLBACK_FREE.map((m) => APINEX_PREFIX + m)
+}
+
+export function clearApinexCache(): number {
+  const prevCount = cache?.ids.length || loadState().ids.length
+  cache = { at: 0, ids: [] }
+  writeJson(STATE, { at: 0, ids: [] })
+  return prevCount
+}
+
+export function removeApinexModel(id: string): boolean {
+  const fullId = id.startsWith(APINEX_PREFIX) ? id : APINEX_PREFIX + id
+  const cur = apinexFreeIds()
+  const next = cur.filter((x) => x !== fullId)
+  if (next.length === cur.length) return false
+  const at = cache?.at || loadState().at || Date.now()
+  cache = { at, ids: next }
+  writeJson(STATE, { at, ids: next })
+  return true
 }
 
 export function apinexStatus(): { ids: string[]; syncedAt: number } {

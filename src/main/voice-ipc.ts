@@ -154,12 +154,6 @@ export function registerVoiceIpc(): void {
       fsp.rm(f, { force: true }).catch(() => undefined)
     }
   })
-  ipcMain.handle('voice:getVoice', async () => ({ voice: await arVoice() }))
-  ipcMain.handle('voice:setVoice', async (_e, v: unknown) => {
-    if (typeof v !== 'string' || !/^ar-[A-Z]{2}-[A-Za-z]+Neural$/.test(v)) return { ok: false }
-    await fsp.writeFile(cfgPath(), JSON.stringify({ voice: v }))
-    return { ok: true }
-  })
   ipcMain.handle('voice:speak', async (_e, raw: unknown) => {
     if (typeof raw !== 'string') return { ok: false, error: 'نص مو صالح' }
     const text = cleanForSpeech(raw)
