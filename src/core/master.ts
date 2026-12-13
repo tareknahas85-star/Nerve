@@ -124,7 +124,7 @@ export function looksToolish(input: string): boolean {
 
 const SEARCH_QUICK_RE = /ابحث|بحث|دوّر|دور|بالنت|على النت|على الانترنت|على الإنترنت|طقس|الجو|حرارة|أخبار|اخبار|سعر|أسعار|اسعار|\b(search|weather|news|price|latest|current|lookup)\b/i
 const PROJECT_QUICK_RE = /مشروع|بناء|ابني|برمج|تطبيق|واجهة|برنامج|سكربت|اختبار|\b(project|build|create app|implement|refactor|compile|debug)\b/i
-const IMAGE_ATTACH_RE = /📎[^\n]*\.(?:png|jpe?g|webp|gif|bmp)\b|^\s*حلل الملفات المرفقة/i
+const IMAGE_ATTACH_RE = /📎[^\n]*\.(?:png|jpe?g|webp|gif|bmp|mp3|wav|m4a|ogg|oga|flac|aac|opus|wma|amr)\b|^\s*حلل الملفات المرفقة/i
 const REPO_INSTALL_RE = /(?:github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|(?:مستودع|غيت هاب)\s+\S+)|(?:ثبّ?ت|ركّ?ب|استورد|install|setup).*(?:github|repo|مستودع)/i
 
 export function smartFallbackAnalysis(userInput: string): Analysis {

@@ -2317,3 +2317,25 @@ test('Nerve v1.2.14: hasManagedMcpTools and confidentialModelsFor protect SWPC a
   })
   assert.equal(rBlocked.ok, false)
 })
+
+test('Nerve v1.2.15: audioMimeOf, audio attachment classification, and clean redoNote after review', async () => {
+  const { audioMimeOf } = await import('../src/main/media')
+  const { smartFallbackAnalysis } = await import('../src/core/master')
+  const { redoNote } = await import('../src/core/review')
+
+  assert.equal(audioMimeOf('voice.mp3'), 'audio/mpeg')
+  assert.equal(audioMimeOf('call.wav'), 'audio/wav')
+  assert.equal(audioMimeOf('meeting.m4a'), 'audio/mp4')
+  assert.equal(audioMimeOf('note.ogg'), 'audio/ogg')
+  assert.equal(audioMimeOf('track.flac'), 'audio/flac')
+  assert.equal(audioMimeOf('clip.mp4'), 'video/mp4')
+  assert.equal(audioMimeOf('unknown.bin'), 'audio/mpeg')
+
+  const a = smartFallbackAnalysis('حلل الملفات المرفقة\n📎 C:\\Users\\tarek\\voice.mp3')
+  assert.equal(a.complexity, 'simple')
+  assert.equal(a.type, 'chat')
+
+  const note = redoNote({ text: 'FINDING [high]: stale text\nREDO: fix it' })
+  assert.match(note, /NOT be shown/i)
+  assert.match(note, /تصحيح/)
+})

@@ -146,7 +146,7 @@ async function jobsFor(kind: CheckKind): Promise<Job[]> {
       run: async () => {
         if (!getPrefs().locationEnabled) return { state: 'skip' as const, message: 'مطفية (الإعدادات ← عام ← الموقع)' }
         const f = await withTimeout(getFix(), PER_ITEM_MS, () => null)
-        return f ? { state: 'ok' as const, message: `${f.source === 'phone-gps' ? 'GPS الموبايل' : f.source === 'windows-wifi' ? 'ويندوز (واي فاي)' : 'IP'}${f.accuracyM ? ' ~' + f.accuracyM + ' م' : ''}` } : { state: 'fail' as const, message: 'ما قدرت أحدد الموقع' }
+        return f ? { state: 'ok' as const, message: `${f.source === 'windows-wifi' ? 'ويندوز (واي فاي)' : 'IP'}${f.accuracyM ? ' ~' + f.accuracyM + ' م' : ''}` } : { state: 'fail' as const, message: 'ما قدرت أحدد الموقع' }
       }
     })
     jobs.push({

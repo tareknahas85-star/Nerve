@@ -131,10 +131,10 @@ import { recordEngineRun } from './usage-log'
 const MAX_REPAIR_ROUNDS = 2
 
 /** 5.16: حالة الإنجاز من البرنامج (مو من كلام الموديل): بدون مراجعة مستقلة PASS ما بتعتبر مكتملة. */
-function completionStatus(content: string): string {
-  if (!/مراجعة مستقلة \(آلية\)/.test(content)) return 'غير مكتمل: ما في مراجعة مستقلة'
-  if (/الحكم: FAIL/.test(content)) return 'غير مكتمل: المراجع رفض النتيجة'
-  if (/الحكم: PASS/.test(content)) return 'مراجَع (PASS)، لازم فحص يدوي قبل الاعتماد'
+function completionStatus(verdict?: 'PASS' | 'FAIL' | 'UNKNOWN'): string {
+  if (!verdict) return 'غير مكتمل: ما في مراجعة مستقلة'
+  if (verdict === 'FAIL') return 'غير مكتمل: المراجع رفض النتيجة'
+  if (verdict === 'PASS') return 'مراجَع (PASS)، لازم فحص يدوي قبل الاعتماد'
   return 'غير متحقق: المراجعة ما رجعت حكم واضح'
 }
 
@@ -258,6 +258,7 @@ export async function executeWithFallback(
     const reviewAllowed = rmode === 'auto' || rmode === 'council' || runMasterOn()
     const reviewCwd = buildProject()?.path
     const reviewNeeded = !!reviewCwd || BUILD_REQ.test(userInput)
+    let finalVerdict: 'PASS' | 'FAIL' | 'UNKNOWN' | undefined
     if (action && r.success && reviewAllowed && reviewNeeded && (longRun || autoPc) && who) {
       const ctx = { signal: currentSignal(), emit: emitProgress, effort: getEffort(), cwd: reviewCwd, reviewer: runMasterOn() ? masterReviewer() : undefined, trace: traceOf(r.toolCalls) }
       const reviewT0 = Date.now()
@@ -272,24 +273,33 @@ export async function executeWithFallback(
       if (rv) rv = mergeScanIntoReview(rv, scan)
       // مراجع واحد: بيتأكد إنو الطلب انعمل فعلاً. لو غلط بيرجّع المنفّذ يعيد الشغل (لحد MAX_REPAIR_ROUNDS) والمراجع بيعيد الفحص.
       const canRepair = who.startsWith('cli:') || isCliModel(who) || isAgentEngine(who)
-      let rounds = 0
       for (let round = 1; rv && rv.verdict === 'FAIL' && rv.findings > 0 && round <= MAX_REPAIR_ROUNDS; round++) {
         advanceStepsToStage('repair')
+        emitStream('reset')
         if (canRepair) {
           const fx = await repairFromReview(who, userInput, rv, ctx)
-          if (!fx) break
-          r.content = r.content + '\n\n[تصليح بعد المراجعة]\n' + fx.text
+          if (!fx) {
+            emitStream('chunk', r.content)
+            break
+          }
+          r.content = fx.text
+          emitStream('reset')
+          emitStream('chunk', fx.text)
           if (fx.toolTrace?.length) r.toolCalls = [...(r.toolCalls ?? []), ...fx.toolTrace]
           if (fx.tools?.length) r.toolsUsed = [...(r.toolsUsed ?? []), ...fx.tools]
         } else {
           emitProgress('المراجع رفض النتيجة، المنفّذ بيعيد الشغل (' + round + '/' + MAX_REPAIR_ROUNDS + ')')
           const redo = await executeWithFallbackInner(list, userInput + redoNote(rv), analysis, systemPrompt, toolset, history, { ...opts, costGate })
-          if (!redo.success) break
+          if (!redo.success) {
+            emitStream('chunk', r.content)
+            break
+          }
           r.content = redo.content
+          emitStream('reset')
+          emitStream('chunk', redo.content)
           r.toolCalls = redo.toolCalls
           r.toolsUsed = redo.toolsUsed
         }
-        rounds = round
         ctx.trace = traceOf(r.toolCalls)
         scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt ?? 0, wantNative) : null
         if (scan?.text) ctx.trace = (ctx.trace + '\n\n' + scan.text).slice(-18000)
@@ -298,24 +308,23 @@ export async function executeWithFallback(
       }
       addStage('مراجعة مستقلة', Date.now() - reviewT0)
       if (scan?.isAndroid) r.content += '\n\n---\nفحص البرنامج الفعلي لملفات المشروع (مو من الموديل):\n' + scan.text.replace(/^APP SCAN[^\n]*\n/, '')
-      if (rv) {
-        // ملخص قصير: الحكم + أهم 3 ملاحظات خطيرة. النص الكامل ما بينضاف للرد.
+      finalVerdict = rv?.verdict
+      if (rv && rv.verdict !== 'PASS') {
         const top = rv.text
           .split('\n')
           .filter((l) => /^\s*FINDING\s*\[high\]/i.test(l))
           .slice(0, 3)
           .map((l) => '• ' + l.replace(/^\s*FINDING\s*\[high\]:?\s*/i, '').split('| evidence')[0].trim().slice(0, 170))
-        r.content +=
-          '\n\n---\nمراجعة مستقلة (' + rv.reviewer + (rv.independent ? '' : '، مو مستقل') + '): ' + (rv.verdict === 'FAIL' ? '❌ فشل' : rv.verdict === 'PASS' ? '✅ نجح' : '❓ غير محسوم') +
-          ' — ' + rv.findings + ' ملاحظة (' + rv.high + ' خطيرة)' + (rounds ? ' — بعد ' + rounds + ' دورة تصليح' : !canRepair && rv.verdict === 'FAIL' ? ' — بدون تصليح تلقائي (المنفّذ ما عنده أدوات)' : '') +
-          (top.length ? '\n' + top.join('\n') : '') +
-          (rv.skipped?.length ? '\n⚠️ مراجع ما اشتغل قبلو: ' + rv.skipped.slice(0, 2).join(' | ') : '')
         if (rv.verdict === 'FAIL' && rv.findings === 0 && rv.high === 0) {
           r.failures = [...(r.failures || []), { model: rv.reviewer, reason: 'المراجعة المستقلة ما حسمت (فشل بدون ملاحظات واضحة)' }]
           r.content = 'ℹ️ المراجعة المستقلة ما قدرت تحسم (رجّعت "فشل" بدون ولا ملاحظة واضحة)، فما عملت تصليح تلقائي. راجع الرد بنفسك.\n\n' + r.content
         } else if (rv.verdict === 'FAIL' || rv.high > 0) {
           r.failures = [...(r.failures || []), { model: rv.reviewer, reason: 'المراجعة المستقلة: ' + rv.verdict + ' (' + rv.high + ' خطيرة)' }]
-          r.content = '⚠️ تنبيه من البرنامج: المراجعة المستقلة فشّلت هالرد. أي "تم" أو "جاهز 100%" بالرد غير مؤكد، والتفاصيل بآخر الرد.\n\n' + r.content
+          r.content =
+            '⚠️ تنبيه من البرنامج: المراجعة المستقلة فشّلت هالرد. أي "تم" أو "جاهز 100%" بالرد غير مؤكد.' +
+            (top.length ? '\n' + top.join('\n') : '') +
+            '\n\n' +
+            r.content
         }
       }
     }
@@ -327,7 +336,7 @@ export async function executeWithFallback(
       const mins = Math.round((Date.now() - r.startedAt) / 60000)
       const log =
         '## سجل التشغيل الآلي (من البرنامج مو من الموديل)\n' +
-        '- حالة الإنجاز: ' + completionStatus(r.content) + '\n' +
+        '- حالة الإنجاز: ' + completionStatus(finalVerdict) + '\n' +
         '- المدة الفعلية: ' + mins + ' دقيقة\n' +
         '- المحرّك اللي أنهى: ' + (r.modelDetail || r.engine || r.modelUsed) + '\n' +
         '- تحويلات/فشل (' + (r.failures || []).length + '):\n' +

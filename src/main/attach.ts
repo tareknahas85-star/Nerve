@@ -25,7 +25,7 @@ const AUDIO_EXT = new Set('wav mp3 m4a ogg oga flac aac opus wma amr'.split(' ')
 const VIDEO_EXT = new Set('mp4 mkv avi mov webm wmv flv m4v'.split(' '))
 const MAX_EACH = 20000
 
-const clip = (t: string): string => (t.length > MAX_EACH ? t.slice(0, MAX_EACH) + '\n…[انقص النص، الملف أطول]' : t)
+const clip = (t: string, max = MAX_EACH): string => (t.length > max ? t.slice(0, max) + '\n…[انقص النص، الملف أطول]' : t)
 const decode = (s: string): string =>
   s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
 
@@ -143,7 +143,7 @@ export async function prepareFile(file: string, confidential = false, fastImages
     if (AUDIO_EXT.has(ext) || VIDEO_EXT.has(ext)) {
       const r = await transcribe(file, confidential)
       const v = VIDEO_EXT.has(ext)
-      return { ...base, kind: v ? 'video' : 'audio', text: r.text ? clip(r.text) : undefined, note: (v ? 'تفريغ صوت الفيديو فقط (الصورة ما بتتحلل). ' : '') + r.note }
+      return { ...base, kind: v ? 'video' : 'audio', text: r.text ? clip(r.text, 60000) : undefined, note: (v ? 'تفريغ صوت الفيديو فقط (الصورة ما بتتحلل). ' : '') + r.note }
     }
   } catch (e) {
     return { ...base, kind: 'other', note: 'فشلت القراءة: ' + (e instanceof Error ? e.message : String(e)) }

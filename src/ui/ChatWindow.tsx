@@ -986,6 +986,18 @@ export function ChatWindow({
     void talkLoop()
   }
   useEffect(() => () => { talkOn.current = false; liveStop.current?.(); talkStream.current?.getTracks().forEach((t) => t.stop()) }, [])
+  useEffect(() => {
+    const h = (e: Event): void => {
+      const detail = (e as CustomEvent<{ tabId?: string | null; text?: string }>).detail
+      if (!detail?.text) return
+      if (detail.tabId ? detail.tabId === tabId : active) {
+        setInput(detail.text)
+        requestAnimationFrame(() => taRef.current?.focus())
+      }
+    }
+    window.addEventListener('nerve:chat-prefill', h)
+    return () => window.removeEventListener('nerve:chat-prefill', h)
+  }, [tabId, active])
   toggleTalkRef.current = toggleTalk
   useEffect(() => {
     if (!wakeOn || !active || talk) return
