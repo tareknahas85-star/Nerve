@@ -1065,9 +1065,16 @@ export function ChatWindow({
   useEffect(() => {
     const el = taRef.current
     if (!el) return
+    if (!input) {
+      el.style.height = '40px'
+      el.style.overflowY = 'hidden'
+      return
+    }
     el.style.height = 'auto'
-    el.style.height = Math.min(el.scrollHeight, 160) + 'px'
-  }, [input])
+    const next = Math.max(40, Math.min(el.scrollHeight, 160))
+    el.style.height = next + 'px'
+    el.style.overflowY = el.scrollHeight > 160 ? 'auto' : 'hidden'
+  }, [input, active])
 
   useEffect(
     () =>
@@ -2024,7 +2031,8 @@ export function ChatWindow({
             </button>
           ))}
           <textarea
-            ref={taRef}            rows={1}
+            ref={taRef}
+            rows={1}
             dir="auto"
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -2041,8 +2049,9 @@ export function ChatWindow({
                 void handleSend()
               }
             }}
-            placeholder="اكتب طلبك هون… (Enter بيبعت، Shift+Enter سطر جديد)"
-            className="max-h-40 flex-1 resize-none bg-transparent py-2 text-sm outline-none placeholder:text-muted"
+            placeholder="اكتب طلبك هون…"
+            title="Enter بيبعت · Shift+Enter سطر جديد"
+            className="min-h-[40px] max-h-40 flex-1 resize-none self-center overflow-y-hidden bg-transparent px-1 py-2.5 text-sm leading-5 outline-none placeholder:truncate placeholder:text-muted"
           />
           {loading ? (
             <>

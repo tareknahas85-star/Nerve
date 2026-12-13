@@ -67,9 +67,27 @@ export function pickLocalModel(models: LocalModelInfo[], opts: { chosen?: string
 // موديلات عائلة qwen3 بتفكّر بصوت عالي إلا إذا انطلب منها بالنص. باقي الموديلات ما بتحتاج.
 export const needsNoThink = (model: string): boolean => /qwen3/i.test(model)
 
-// الموديلات الصغيرة أحياناً بتدخّل صيني/ياباني/كوري بنص الجواب العربي: رد هيك ما منعتمده.
+// الموديلات الصغيرة أحياناً بتدخّل صيني/ياباني/كوري/عبري/روسي بنص الجواب العربي: رد هيك ما منعتمده.
 export function hasCjk(text: string): boolean {
   return /[぀-ヿ㐀-鿿가-힯]/.test(text)
+}
+
+const FOREIGN_SCRIPT_RES = [
+  /[\u0590-\u05FF]/, // Hebrew
+  /[\u0400-\u04FF]/, // Cyrillic / Russian
+  /[぀-ヿ㐀-鿿가-힯]/, // CJK / Hangul
+  /[\u0900-\u097F]/, // Devanagari
+  /[\u0E00-\u0E7F]/  // Thai
+]
+
+/** Detects unexpected non-Arabic/non-English scripts (Hebrew, Russian, CJK, etc.) leaked by LLMs. */
+export function hasForeignScriptLeak(reply: string, userInput = ''): boolean {
+  const cleaned = (reply ?? '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[A-Za-z]:\\[^\s]+/g, ' ')
+  return FOREIGN_SCRIPT_RES.some((re) => re.test(cleaned) && !re.test(userInput))
 }
 
 export function stripThink(text: string): string {
@@ -150,7 +168,7 @@ export async function tryLocalChat(
     const j = (await r.json()) as { choices?: { message?: { content?: string } }[] }
     const content = stripThink(j.choices?.[0]?.message?.content ?? '')
     const ms = Date.now() - t0
-    const good = !!content && !hasCjk(content)
+    const good = !!content && !hasForeignScriptLeak(content, input)
     noteLocal(model, good, ms)
     return good ? { content, model, ms } : null
   } catch (e) {

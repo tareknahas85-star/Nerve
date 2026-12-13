@@ -2228,3 +2228,18 @@ test('Nerve v1.2.12: forkConversation slices messages up to upToIndex and preser
     if (forkedId) deleteConversation(forkedId)
   }
 })
+
+test('Nerve v1.2.13: hasForeignScriptLeak catches Hebrew/Cyrillic/CJK leaks and preserves legitimate English or echoed terms', async () => {
+  const { hasForeignScriptLeak } = await import('../src/core/trivial')
+  const { SHAMI_HINT } = await import('../src/core/guidance')
+
+  assert.equal(hasForeignScriptLeak('آخر نسخة انقطعت באמצע', 'شو صار بالنسخة؟'), true)
+  assert.equal(hasForeignScriptLeak('صار خطأ ошибка بالاتصال', 'شو صار؟'), true)
+  assert.equal(hasForeignScriptLeak('تم فحص الملف 成功', 'افحص الملف'), true)
+  assert.equal(hasForeignScriptLeak('النظام شغّال تمام technically عبر C:\\Users\\tarek\\Box', 'شوف الوضع'), false)
+  // If user explicitly asked about a Hebrew/Russian string, allow mentioning it back
+  assert.equal(hasForeignScriptLeak('الكلمة באמצע معناها بالمنتصف', 'شو معنى באמצע؟'), false)
+
+  assert.match(SHAMI_HINT, /شامية|Shami/i)
+  assert.match(SHAMI_HINT, /Hebrew/i)
+})

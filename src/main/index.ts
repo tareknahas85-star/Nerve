@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { app, shell, BrowserWindow, ipcMain, Tray, Menu, nativeImage, globalShortcut } from 'electron'
+import fs from 'fs'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -42,10 +43,31 @@ function showMain(): void {
   mainWin.focus()
 }
 
+function loadAppIcon(): Electron.NativeImage {
+  const candidates = [
+    join(process.resourcesPath, 'icon.png'),
+    icon,
+    icon.replace('app.asar', 'app.asar.unpacked'),
+    join(app.getAppPath(), 'resources', 'icon.png')
+  ]
+  for (const p of candidates) {
+    try {
+      if (!p || !fs.existsSync(p)) continue
+      const img = nativeImage.createFromBuffer(fs.readFileSync(p))
+      if (!img.isEmpty()) return img
+    } catch {
+      /* try next candidate */
+    }
+  }
+  return nativeImage.createEmpty()
+}
+
 // Closing the window (X) only hides it to the system tray; the app keeps running until the tray's "خروج".
 function createTray(): void {
   if (tray) return
-  const img = nativeImage.createFromPath(icon).resize({ width: 16, height: 16 })
+  const base = loadAppIcon()
+  const sz = process.platform === 'win32' ? 32 : 16
+  const img = base.isEmpty() ? base : base.resize({ width: sz, height: sz, quality: 'best' })
   tray = new Tray(img)
   tray.setToolTip('Nerve')
   tray.setContextMenu(
@@ -65,13 +87,14 @@ function createTray(): void {
 }
 
 function createWindow(): void {
+  const winIcon = loadAppIcon()
   // Create the browser window.
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
     show: false,
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    ...(!winIcon.isEmpty() ? { icon: winIcon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,

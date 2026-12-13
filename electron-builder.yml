@@ -23,6 +23,8 @@ extraResources:
     to: skills
   - from: src/mcp/config.json
     to: mcp/config.json
+  - from: resources/icon.png
+    to: icon.png
 asarUnpack:
   - resources/**
 win:

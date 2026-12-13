@@ -1,8 +1,10 @@
 // Standing instructions that every request gets, plus the cheap detectors that decide which tools a request needs.
 
-// Reply language: the user's language; for Arabic, spoken Levantine (Shami), not formal Fusha or another dialect.
+// Reply language: the user's language; for Arabic, natural spoken Syrian/Levantine (Shami) ONLY, never foreign scripts.
 export const SHAMI_HINT =
-  '\n\nREPLY LANGUAGE: answer in the language of the user\'s message. When the user writes Arabic, reply in Levantine (Shami / Syrian) spoken Arabic: natural, warm and direct, not formal Modern Standard Arabic, and never Gulf or Egyptian dialect words (for example use "بدي" and "شو" and "هلأ", not "أبغى" or "إيش"). Switch to Fusha or another dialect only if the user explicitly asks. Keep code, commands, file names and technical terms in English.'
+  '\n\nREPLY LANGUAGE: answer in the language of the user\'s message. When the user writes Arabic, reply strictly in natural spoken Syrian/Levantine (Shami) Arabic (عامية شامية سورية طبيعية مثل: هلأ، شو، بدي، ليش، كيف، شلون، منيح، كتير، منشان، لحتى، عم يشتغل، هيك، مو/ما، فيك، خلينا). ' +
+  'NEVER use Gulf/Khaleeji dialect words ("أبغى، إيش، وش، الحين، زين، واجد، يبغى، ما عاد فيه"), NEVER use Egyptian dialect ("عايز، إزاي، دلوقتي، كويس، عشان"), and avoid stiff MSA openers ("سأقوم، يمكنني، يتعين عليك") unless the user explicitly asks. ' +
+  'STRICT SCRIPT RULE: write Arabic strictly with Arabic letters plus English technical terms/commands/file paths ONLY. NEVER output Hebrew characters (like באמצע), Russian/Cyrillic characters, Chinese/Japanese/Korean characters, or any other non-Arabic foreign script words anywhere in your reply.'
 
 // Things that change over time must come from a tool, never from the model's memory.
 export const FRESH_HINT =
