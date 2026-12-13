@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { Download, Loader2, Plug, RefreshCw, Sparkles, Zap, CheckCircle2, Link2, FolderGit2, Terminal, FolderOpen, Trash2, Play } from 'lucide-react'
+import { Download, Loader2, Plug, RefreshCw, Sparkles, Zap, CheckCircle2, Link2, FolderGit2, Terminal, FolderOpen, Trash2, Play, MessageSquare } from 'lucide-react'
 import { Chip, Empty, Hub, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 import { askConfirm } from './components/confirm'
 import { AccountsPanel } from './AccountsPanel'
@@ -315,15 +315,32 @@ const REPO_KIND_META: Record<InstalledRepoInfo['kind'], { label: string; cls: st
   app: { label: '🚀 مشروع / تطبيق', cls: 'bg-surface2 text-muted' }
 }
 
+function buildRepoPrompt(repo: InstalledRepoInfo): string {
+  if (repo.skills.includes('security-audit')) return 'استخدم سكيل security-audit واعمل فحص أمني شامل للمشروع المفتوح'
+  if (repo.mcpServers.includes('rea')) return 'استخدم أداة MCP (rea) واعرضلي الأدوات المتاحة فيها وكيف نقدر نحلل برنامج'
+  if (repo.mcpServers.length) return `استخدم أداة MCP (${repo.mcpServers[0]}) واعرضلي الأدوات المتاحة فيها وكيف أستخدمها`
+  if (repo.skills.length) return `استخدم سكيل ${repo.skills[0]} ونفّذ فحص سريع للمهمة الحالية`
+  return `افحص المستودع ${repo.id} واشرحلي كيف أستفيد منو`
+}
+
 function GitHubReposTab(): ReactElement {
   const [url, setUrl] = useState('')
   const [repos, setRepos] = useState<InstalledRepoInfo[]>([])
+  const [enabledMcps, setEnabledMcps] = useState<Set<string>>(() => new Set())
+  const [enabledSkills, setEnabledSkills] = useState<Set<string>>(() => new Set())
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
   const [mcpNotes, setMcpNotes] = useState<Record<string, { ok: boolean; text: string }>>({})
 
   const load = useCallback(async () => {
-    setRepos(await window.api.repos.list())
+    const [rList, mList, sList] = await Promise.all([
+      window.api.repos.list(),
+      window.api.mcp.list().catch(() => []),
+      window.api.skills.list().catch(() => [])
+    ])
+    setRepos(rList)
+    setEnabledMcps(new Set(mList.filter((m) => m.enabled !== false).map((m) => m.name)))
+    setEnabledSkills(new Set(sList.filter((s) => s.enabled).map((s) => s.name)))
   }, [])
 
   useEffect(() => {
@@ -445,6 +462,16 @@ function GitHubReposTab(): ReactElement {
           {repos.map((repo) => {
             const meta = REPO_KIND_META[repo.kind]
             const testNote = mcpNotes[repo.id]
+            const mcpReady = repo.mcpServers.filter((s) => enabledMcps.has(s)).length
+            const skillsReady = repo.skills.filter((s) => enabledSkills.has(s)).length
+            const hasAddons = repo.mcpServers.length + repo.skills.length > 0
+            const allReady = hasAddons && mcpReady === repo.mcpServers.length && skillsReady === repo.skills.length
+            const partialReady = hasAddons && !allReady && mcpReady + skillsReady > 0
+            const usageHint = repo.mcpServers.length
+              ? `يشتغل تلقائياً بالمحادثة عبر MCP (${repo.mcpServers.join('، ')})`
+              : repo.skills.length
+                ? `يشتغل تلقائياً بالمحادثة عند طلب مهمة تطابق السكيل (${repo.skills[0]})`
+                : 'افتحه كمساحة عمل لتشغّله وتعدّل ملفاته بالمحادثة'
             return (
               <div key={repo.id} className={cardCls + ' flex flex-col justify-between gap-3'}>
                 <div className="space-y-2">
@@ -458,6 +485,8 @@ function GitHubReposTab(): ReactElement {
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         <Chip cls={meta.cls}>{meta.label}</Chip>
+                        {allReady && <Chip cls="bg-success/15 text-success">✓ شغّال ومفعّل</Chip>}
+                        {partialReady && <Chip cls="bg-warning/15 text-warning">⚠️ مفعّل جزئياً</Chip>}
                         {repo.commit && <Chip>#{repo.commit}</Chip>}
                         <span className="text-[11px] text-muted">آخر مزامنة: {formatSyncTime(repo.updatedAt)}</span>
                       </div>
@@ -469,6 +498,7 @@ function GitHubReposTab(): ReactElement {
                   <div className="space-y-1 text-xs text-muted">
                     <div>🔌 MCP: {repo.mcpServers.length ? repo.mcpServers.join('، ') : '—'}</div>
                     <div>⚡ السكيلز: {repo.skills.length ? repo.skills.slice(0, 5).join('، ') + (repo.skills.length > 5 ? ` (+${repo.skills.length - 5})` : '') : '—'}</div>
+                    <div className="text-[11px] text-primary">💡 {usageHint}</div>
                     {repo.cliCommand && (
                       <div className="flex items-center gap-1 truncate">
                         <Terminal size={12} className="shrink-0" />
@@ -488,6 +518,14 @@ function GitHubReposTab(): ReactElement {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    className={primaryBtn + ' flex items-center gap-1 px-3 py-1 text-xs'}
+                    disabled={busy !== null}
+                    onClick={() => window.dispatchEvent(new CustomEvent('nerve:open-chat', { detail: { prompt: buildRepoPrompt(repo) } }))}
+                  >
+                    <MessageSquare size={12} /> 🚀 جرّب بالمحادثة
+                  </button>
                   <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={busy !== null} onClick={() => void updateRepo(repo.id)}>
                     <RefreshCw size={12} className={busy === 'upd:' + repo.id ? 'animate-spin' : ''} /> تحديث
                   </button>

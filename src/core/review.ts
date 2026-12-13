@@ -137,7 +137,13 @@ export function traceOf(calls?: { key: string; out: string }[]): string {
 export function redoNote(rv: { text: string }): string {
   const redo = rv.text.split('\n').find((l) => /^\s*REDO:/i.test(l))
   const high = rv.text.split('\n').filter((l) => /^\s*FINDING\s*\[(high|medium)\]/i.test(l)).slice(0, 6).join('\n')
-  return '\n\n[REVIEWER REJECTED YOUR PREVIOUS ATTEMPT. Redo the task correctly now and actually run the tools.]\n' + (redo ?? '') + '\n' + high
+  return (
+    '\n\n[REVIEWER REJECTED YOUR PREVIOUS ATTEMPT. Redo the task correctly now and actually run the tools. ' +
+    'Your previous draft will NOT be shown to the user — write ONLY the complete, clean, accurate final answer to the user\'s original request in Levantine/Shami Arabic without mentioning "تصحيح", the previous draft, or the reviewer.]\n' +
+    (redo ?? '') +
+    '\n' +
+    high
+  )
 }
 
 export type ReviewOutcome = { reviewer: string; independent: boolean; text: string; findings: number; high: number; medium: number; verdict: 'PASS' | 'FAIL' | 'UNKNOWN'; skipped?: string[] }
@@ -199,7 +205,14 @@ export async function repairFromReview(author: string, task: string, review: Rev
     const scopeNote = c.cwd
       ? 'Fix every real finding in the project (edit existing files, do not rewrite or shrink documents), re-run the verification (typecheck/tests/build/screenshots) and update STATE.md.'
       : 'Fix every real finding in your answer and run the needed verification commands.'
-    const prompt = 'An independent reviewer found problems in your work on this task:\n' + task.slice(0, 2000) + '\n\nREVIEW:\n' + review.text.slice(0, 5000) + '\n\n' + scopeNote + ' Finish with an honest summary: what you fixed, what you could not, with command output as proof.'
+    const prompt =
+      'An independent reviewer found problems in your work on this task:\n' +
+      task.slice(0, 2000) +
+      '\n\nREVIEW:\n' +
+      review.text.slice(0, 5000) +
+      '\n\n' +
+      scopeNote +
+      ' IMPORTANT: Your previous draft will NOT be shown to the user. Write ONLY the complete, clean, accurate standalone final answer to the user\'s original request (in Levantine/Shami Arabic). Do NOT start with "تصحيح:", and do NOT mention the reviewer, the previous draft, or that this is a repair.'
     return await runOn(author, prompt, '', c, 'منفّذ (إصلاح)')
   } catch (e) {
     if (c.signal?.aborted) throw e

@@ -3,17 +3,9 @@ import type OpenAI from 'openai'
 import { getPrefs } from '../core/prefs'
 import { isOpenNow } from '../core/osm-hours'
 
-// get_location (phone GPS -> Windows location service -> IP) and nearby_places (OpenStreetMap). Both are opt-in and never offered in confidential projects.
+// get_location (Windows location service -> IP) and nearby_places (OpenStreetMap). Both are opt-in and never offered in confidential projects.
 
-export type Fix = { lat: number; lon: number; accuracyM: number | null; source: 'phone-gps' | 'windows-wifi' | 'ip'; note?: string }
-
-export type PhoneLoc = { lat: number; lon: number; accuracyM?: number } | { error: string }
-// null = no linked phone is online; { error } = the phone answered but could not give a fix (permission denied, timeout...).
-let phoneProvider: (() => Promise<PhoneLoc | null>) | null = null
-// The phone link registers itself here; until then the phone source is simply skipped.
-export function setPhoneLocationProvider(fn: typeof phoneProvider): void {
-  phoneProvider = fn
-}
+export type Fix = { lat: number; lon: number; accuracyM: number | null; source: 'windows-wifi' | 'ip'; note?: string }
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Nerve/1.1'
 
@@ -44,19 +36,7 @@ async function ipFix(): Promise<Fix | null> {
 }
 
 export async function getFix(): Promise<Fix | null> {
-  let phoneNote: string | undefined
-  if (phoneProvider) {
-    try {
-      const p = await phoneProvider()
-      if (p && 'error' in p) phoneNote = `the phone was asked for its GPS but could not answer (${p.error}); tell the user so, and that the location below is NOT from the phone`
-      else if (p) return { lat: p.lat, lon: p.lon, accuracyM: p.accuracyM ?? null, source: 'phone-gps' }
-      else phoneNote = 'no linked phone is online, so the phone GPS was not used'
-    } catch {
-      phoneNote = 'the phone GPS request failed'
-    }
-  }
-  const f = (await windowsFix()) ?? (await ipFix())
-  return f ? { ...f, note: [f.note, phoneNote].filter(Boolean).join('; ') || undefined } : null
+  return (await windowsFix()) ?? (await ipFix())
 }
 
 async function reverse(lat: number, lon: number): Promise<string> {
@@ -152,7 +132,7 @@ async function nominatimSearch(q: string, lat: number, lon: number): Promise<Pla
 export async function testLocation(): Promise<{ ok: boolean; message: string; source?: string; accuracyM?: number | null; address?: string; note?: string }> {
   const f = await getFix()
   if (!f) return { ok: false, message: 'ما قدرت أحدد الموقع: خدمات الموقع بويندوز مطفية أو ما في إنترنت.' }
-  const src = f.source === 'phone-gps' ? 'GPS الموبايل' : f.source === 'windows-wifi' ? 'خدمة الموقع بويندوز (واي فاي)' : 'الـIP'
+  const src = f.source === 'windows-wifi' ? 'خدمة الموقع بويندوز (واي فاي)' : 'الـIP'
   return { ok: true, message: 'تمام', source: src, accuracyM: f.accuracyM, address: (await reverse(f.lat, f.lon)) || undefined, note: f.note }
 }
 
@@ -165,7 +145,7 @@ export function addPlaceTools(defs: OpenAI.Chat.ChatCompletionTool[], handlers: 
     type: 'function',
     function: {
       name: 'get_location',
-      description: "Get the user's current location (phone GPS if linked, else Windows location service, else IP). Returns coordinates, accuracy, source and the nearest address.",
+      description: "Get the user's current location (Windows location service or IP). Returns coordinates, accuracy, source and the nearest address.",
       parameters: { type: 'object', properties: {} }
     }
   })
@@ -174,7 +154,7 @@ export function addPlaceTools(defs: OpenAI.Chat.ChatCompletionTool[], handlers: 
     const f = await getFix()
     if (!f) return 'Error: could not determine the location (Windows location services are off or unavailable and the IP lookup failed). Ask the user for a city or neighbourhood instead.'
     const addr = await reverse(f.lat, f.lon)
-    const src = f.source === 'phone-gps' ? 'phone GPS' : f.source === 'windows-wifi' ? 'Windows location service (Wi-Fi based)' : 'IP address'
+    const src = f.source === 'windows-wifi' ? 'Windows location service (Wi-Fi based)' : 'IP address'
     return JSON.stringify({ lat: f.lat, lon: f.lon, accuracy_m: f.accuracyM, source: src, address: addr || undefined, warning: f.note })
   })
 

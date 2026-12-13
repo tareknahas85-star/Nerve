@@ -226,6 +226,19 @@ function Shell(): ReactElement {
     window.addEventListener('trl:open-side', h)
     return () => window.removeEventListener('trl:open-side', h)
   }, [])
+  useEffect(() => {
+    const h = (e: Event): void => {
+      const prompt = (e as CustomEvent<{ prompt?: string }>).detail?.prompt
+      setActiveNav('chat')
+      if (typeof prompt === 'string' && prompt) {
+        requestAnimationFrame(() => {
+          window.dispatchEvent(new CustomEvent('nerve:chat-prefill', { detail: { tabId: activeRef.current.tab, text: prompt } }))
+        })
+      }
+    }
+    window.addEventListener('nerve:open-chat', h)
+    return () => window.removeEventListener('nerve:open-chat', h)
+  }, [])
   const [convs, setConvs] = useState<ConversationSummary[]>([])
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [tabs, setTabs] = useState<Tab[]>([])

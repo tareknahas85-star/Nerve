@@ -3,7 +3,6 @@ import { nativeImage } from 'electron'
 import { spawn } from 'child_process'
 import fsp from 'fs/promises'
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import { getApiKey } from '../store/secure-store'
 import { scoreFree } from '../core/free-best'
@@ -11,8 +10,38 @@ import { bumpFreeCount } from '../core/model-health'
 import { readJson, dataFile } from '../core/json-store'
 import { hfChosen } from './hf'
 import { freeOnly } from '../core/spend'
+import { googleAccessToken, googleHeaders, googleLoggedIn } from '../core/google-gemini'
+import { pythons as whisperPythons } from './whisper-live'
 
-// ---------- audio / video -> text (local faster-whisper, nothing leaves the PC) ----------
+const AUDIO_MIME: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  flac: 'audio/flac',
+  aac: 'audio/aac',
+  wma: 'audio/x-ms-wma',
+  amr: 'audio/amr',
+  webm: 'audio/webm',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo'
+}
+
+export function audioMimeOf(filePath: string): string {
+  const ext = path.extname(filePath).slice(1).toLowerCase()
+  return AUDIO_MIME[ext] ?? 'audio/mpeg'
+}
+
+const AUDIO_PROMPT =
+  'Transcribe this audio accurately and completely in its original language (keep Arabic/Levantine and any English technical terms exact). ' +
+  'If there are multiple speakers, label them clearly (e.g. المتحدث 1، المتحدث 2). Return ONLY the transcript text without extra commentary.'
+
+// ---------- audio / video -> text (Google account / Gemini -> Deepgram -> local faster-whisper) ----------
 const WHISPER_PY = `
 import sys, os
 from faster_whisper import WhisperModel
@@ -21,17 +50,6 @@ segs, info = m.transcribe(sys.argv[1], vad_filter=True)
 text = " ".join(s.text.strip() for s in segs).strip()
 sys.stdout.buffer.write(("LANG=" + str(info.language) + "\\n" + text).encode("utf-8"))
 `
-
-function whisperPythons(): string[] {
-  const home = os.homedir()
-  const list = [
-    process.env.WHISPER_PYTHON ?? '',
-    path.join(home, 'mcp-venvs', 'whisper', 'Scripts', 'python.exe'),
-    path.join(home, 'mcp-venvs', 'whisper', 'bin', 'python'),
-    process.platform === 'win32' ? 'python' : 'python3'
-  ]
-  return list.filter((p) => p && (!path.isAbsolute(p) || fs.existsSync(p)))
-}
 
 function runPy(py: string, file: string, timeoutMs: number): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((resolve) => {
@@ -98,7 +116,92 @@ async function deepgramTranscribe(file: string): Promise<{ text: string; lang: s
   }
 }
 
+async function geminiTranscribe(file: string): Promise<{ text: string; via: string } | null> {
+  const auths: { label: string; headers: Record<string, string> }[] = []
+  if (googleLoggedIn()) {
+    try {
+      auths.push({ label: 'حساب Google (Gemini)', headers: { authorization: 'Bearer ' + (await googleAccessToken()), ...googleHeaders() } })
+    } catch (e) {
+      visionLog('audio/google-oauth', e instanceof Error ? e.message : String(e))
+    }
+  }
+  const apiKey = getApiKey('GEMINI_API_KEY')
+  if (apiKey) auths.push({ label: 'Gemini API', headers: { 'x-goog-api-key': apiKey } })
+  if (!auths.length) return null
+
+  let size = 0
+  try {
+    size = (await fsp.stat(file)).size
+  } catch {
+    return null
+  }
+  if (size <= 0 || size > 200_000_000) return null
+
+  const mimeType = audioMimeOf(file)
+  const raw = await fsp.readFile(file).catch(() => null)
+  if (!raw) return null
+
+  for (const auth of auths) {
+    let uploadedName = ''
+    try {
+      let part: Record<string, unknown>
+      if (size <= 18_000_000) {
+        part = { inlineData: { mimeType, data: raw.toString('base64') } }
+      } else {
+        const up = await fetch('https://generativelanguage.googleapis.com/upload/v1beta/files?uploadType=media', {
+          method: 'POST',
+          headers: { ...auth.headers, 'content-type': mimeType },
+          body: raw,
+          signal: AbortSignal.timeout(180000)
+        })
+        if (!up.ok) {
+          visionLog('audio/upload', up.status + ' ' + (await up.text().catch(() => '')).replace(/key=[^&\s"']+/gi, 'key=***'))
+          continue
+        }
+        const uj = (await up.json()) as { file?: { name?: string; uri?: string } }
+        if (!uj.file?.uri) {
+          visionLog('audio/upload', 'missing file.uri')
+          continue
+        }
+        uploadedName = uj.file.name ?? ''
+        part = { fileData: { mimeType, fileUri: uj.file.uri } }
+      }
+
+      for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: 'POST',
+            headers: { ...auth.headers, 'content-type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: AUDIO_PROMPT }, part] }] }),
+            signal: AbortSignal.timeout(180000)
+          })
+          if (!r.ok) {
+            visionLog('audio/' + model, r.status + ' ' + (await r.text().catch(() => '')).replace(/key=[^&\s"']+/gi, 'key=***'))
+            continue
+          }
+          const j = (await r.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
+          const text = (j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '').trim()
+          if (text) return { text, via: auth.label }
+        } catch (e) {
+          visionLog('audio/' + model, e instanceof Error ? e.message : String(e))
+        }
+      }
+    } finally {
+      if (uploadedName) {
+        void fetch(`https://generativelanguage.googleapis.com/v1beta/${uploadedName.replace(/^\/+/, '')}`, {
+          method: 'DELETE',
+          headers: auth.headers,
+          signal: AbortSignal.timeout(15000)
+        }).catch(() => undefined)
+      }
+    }
+  }
+  return null
+}
+
 export async function transcribe(file: string, confidential = false): Promise<{ text?: string; lang?: string; note: string }> {
+  const g = await geminiTranscribe(file)
+  if (g) return { text: g.text, note: 'تفريغ وتحليل عبر ' + g.via }
   if (!confidential && !freeOnly()) {
     const d = await deepgramTranscribe(file)
     if (d) return { text: d.text, lang: d.lang, note: 'تفريغ بـ Deepgram (مدفوع من رصيدك)' + (d.lang ? ' (اللغة: ' + d.lang + ')' : '') }
