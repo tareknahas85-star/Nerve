@@ -20,15 +20,16 @@ import {
 import { getRoles, setRoles } from '../core/roles'
 import { getClaudeUsage, setClaudeCap } from '../core/claude-usage'
 import { getEngineSeries } from '../core/usage-log'
-import { freeUsage } from '../core/model-health'
+import { freeUsage, healthSummary, clearAllBlocks } from '../core/model-health'
+import { buildProjectBrief } from '../core/project-brief'
 import { moveCatalogModel } from '../core/catalog'
 import { importExternalMemory, importExternalSkills } from '../core/ai-import'
 import { deleteMemoryEntry, importMemory, listMemory, memoryPrompt, saveMemoryEntry, toggleMemoryEntry } from '../core/memory'
 import { fetchOpenRouterModels, listCatalog, resetCatalogEnabled, setCatalogEnabled, testOpenRouterKey } from '../core/catalog'
 import { HOST_DEFAULTS, hostOf, hostsInfo, setHost, type HostId } from '../core/hosts'
-import { getApiKey } from '../store/secure-store'
+import { getApiKey, hasApiKey } from '../store/secure-store'
 import { googleListModels, googleGenerateOnce } from '../core/google-native'
-import { googleImportClientFile, googleLogin, googleLogout, googleSaveClient, googleStatus } from '../core/google-gemini'
+import { googleImportClientFile, googleLogin, googleLogout, googleSaveClient, googleStatus, googleLoggedIn } from '../core/google-gemini'
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import {
   OLLAMA_DOWNLOAD_URL,
@@ -44,7 +45,7 @@ import { clearAlwaysAllow, computerState, resetComputerSession, setAutoApprove, 
 import { addSchedule, listSchedules, removeSchedule, runScheduleNow, runningSchedules, updateSchedule } from '../core/scheduler'
 import { importServers, parseAny, scanSources } from '../mcp/import'
 import { importPlugins, scanPluginsStatus } from '../mcp/plugins'
-import { accountLogin, accountsStatus, testEngineAccount, getFullAutonomy, setFullAutonomy, type AcctKind } from '../core/cli-agent'
+import { accountLogin, accountsStatus, testEngineAccount, getFullAutonomy, setFullAutonomy, hasAgySubscription, codexLoggedIn, type AcctKind } from '../core/cli-agent'
 import { claudeCliStatus, claudePersonalLogin, getClaudeAcctCfg, setClaudeAcctCfg } from '../core/cli-models'
 import fsp from 'fs/promises'
 import fss from 'fs'
@@ -595,6 +596,10 @@ export function registerManagementHandlers(): void {
 
   // ---- Projects
   ipcMain.handle('projects:list', () => listProjects())
+  ipcMain.handle('projects:brief', (_e, id: unknown) => {
+    const p = typeof id === 'string' ? listProjects().projects.find((x) => x.id === id) : undefined
+    return p ? buildProjectBrief(p, listConversations()) : null
+  })
   ipcMain.handle('projects:files', (_e, id: unknown) => {
     const p = typeof id === 'string' ? listProjects().projects.find((x) => x.id === id) : undefined
     return p ? { ok: true, items: listDirShallow(p.path) } : { ok: false, items: [] }
@@ -722,6 +727,48 @@ ipcMain.handle('roles:set', (_e, v: unknown) => setRoles((v ?? {}) as Partial<Re
 ipcMain.handle('usage:series', () => getEngineSeries(14))
 ipcMain.handle('claudeUsage:get', () => getClaudeUsage())
 ipcMain.handle('claudeUsage:cap', (_e, v: unknown) => setClaudeCap((v ?? {}) as { capRuns?: number; capMinutes?: number }))
+ipcMain.handle('quota:dashboard', async () => {
+  const s1 = getEngineSeries(1)
+  const s7 = getEngineSeries(7)
+  const stat1 = (id: string): { runs: number; minutes: number } => {
+    const e = s1.engines.find((x) => x.engine === id)
+    return { runs: e?.totalRuns ?? 0, minutes: e?.totalMinutes ?? 0 }
+  }
+  const accts = await accountsStatus().catch(() => null)
+  const gStat = stat1('cli:gemini')
+  const xStat = stat1('cli:codex')
+  const keyDefs = [
+    { id: 'GEMINI_API_KEY' as const, label: 'Gemini API', match: /^custom:.*gemini|gemini-/i },
+    { id: 'OPENAI_API_KEY' as const, label: 'OpenAI API', match: /^custom:.*gpt|^openai\//i },
+    { id: 'ANTHROPIC_API_KEY' as const, label: 'Anthropic API', match: /^custom:.*claude|^anthropic\//i },
+    { id: 'OPENROUTER_API_KEY' as const, label: 'OpenRouter', match: /\// },
+    { id: 'APINEX_API_KEY' as const, label: 'APInex', match: /^apinex:/ },
+    { id: 'NVIDIA_API_KEY' as const, label: 'NVIDIA', match: /^nvidia:/ },
+    { id: 'HUGGINGFACE_API_KEY' as const, label: 'Hugging Face', match: /^hf:/ }
+  ]
+  const keys = keyDefs.map((k) => ({
+    id: k.id,
+    label: k.label,
+    configured: hasApiKey(k.id),
+    runsToday: s1.engines.filter((e) => !e.engine.startsWith('cli:') && k.match.test(e.engine)).reduce((a, e) => a + e.totalRuns, 0),
+    runs7d: s7.engines.filter((e) => !e.engine.startsWith('cli:') && k.match.test(e.engine)).reduce((a, e) => a + e.totalRuns, 0)
+  }))
+  return {
+    free: freeUsage(),
+    freeOnly: freeOnly(),
+    subscriptions: {
+      claude: { loggedIn: !!accts?.claude.loggedIn, usage: getClaudeUsage() },
+      gemini: { loggedIn: hasAgySubscription() || googleLoggedIn(), runsToday: gStat.runs, minutesToday: gStat.minutes },
+      codex: { loggedIn: codexLoggedIn(), runsToday: xStat.runs, minutesToday: xStat.minutes }
+    },
+    keys,
+    health: healthSummary()
+  }
+})
+ipcMain.handle('quota:clearBlocks', () => {
+  clearAllBlocks()
+  return healthSummary()
+})
   ipcMain.handle('projects:remove', (_e, id: unknown) => typeof id === 'string' && removeProject(id))
   ipcMain.handle('projects:setActive', (_e, id: unknown) =>
     id === null || typeof id === 'string' ? setActiveProject(id) : false

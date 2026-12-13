@@ -20,8 +20,13 @@ function Stat({ label, value, tone }: { label: string; value: string | number; t
 
 const sel = 'rounded-full border border-outline bg-surface px-3 py-1.5 text-xs outline-none'
 
+type QuotaSnap = Awaited<ReturnType<typeof window.api.quota.dashboard>>
+
+const minsLeft = (until: number): number => Math.max(1, Math.ceil((until - Date.now()) / 60000))
+
 export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => void }) {
   const [rows, setRows] = useState<TaskRowInfo[] | null>(null)
+  const [quota, setQuota] = useState<QuotaSnap | null>(null)
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [open, setOpen] = useState<number | null>(null)
   const [q, setQ] = useState('')
@@ -33,6 +38,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const [note, setNote] = useState('')
   const load = (): void => {
     window.api.report.tasks().then(setRows).catch(() => setRows([]))
+    window.api.quota.dashboard().then(setQuota).catch(() => undefined)
     window.api.projects.list().then((r) => setProjects(r.projects)).catch(() => undefined)
     window.api.report.budget().then(setBudget).catch(() => undefined)
   }
@@ -130,6 +136,118 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           </div>
         </div>
         {note && <div className="text-[11px] text-muted">{note}</div>}
+
+        {quota && (
+          <div className="space-y-3 rounded-card border border-outline bg-surface p-4 shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">لوحة الحصص والمفاتيح الموحّدة</h3>
+                <p className="text-[11px] text-muted">
+                  ملخص لحظي لاستهلاك اليوم واشتراكاتك وحالة التبريد · الحارس العام:{' '}
+                  <b>{quota.freeOnly ? 'مجاني فقط' : 'يسمح بالمدفوع عند الحاجة'}</b>
+                </p>
+              </div>
+              {(quota.health.blocked.length > 0 || quota.health.limited.length > 0 || quota.health.freeLimitedUntil > Date.now()) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const h = await window.api.quota.clearBlocks()
+                    setQuota((prev) => (prev ? { ...prev, health: h, free: { ...prev.free, limited: false } } : prev))
+                  }}
+                  className="rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs text-warning hover:bg-warning/20"
+                >
+                  🔄 إعادة تفعيل الكل ({quota.health.blocked.length + quota.health.limited.length})
+                </button>
+              )}
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-outline bg-bg p-3 text-xs">
+                <div className="flex items-center justify-between font-medium">
+                  <span>المجاني اليومي (OpenRouter)</span>
+                  <span className={quota.free.limited ? 'text-danger' : 'text-success'}>{quota.free.limited ? 'محدود' : 'متاح'}</span>
+                </div>
+                <div className="mt-1.5 text-base font-semibold">
+                  {quota.free.count} / {quota.free.limit}
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface2">
+                  <div className="h-full bg-primary" style={{ width: Math.min(100, Math.round((quota.free.count / Math.max(1, quota.free.limit)) * 100)) + '%' }} />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-outline bg-bg p-3 text-xs">
+                <div className="flex items-center justify-between font-medium">
+                  <span>اشتراك Claude (أسبوعي)</span>
+                  <span className={quota.subscriptions.claude.loggedIn ? 'text-success' : 'text-muted'}>
+                    {quota.subscriptions.claude.loggedIn ? 'متصل ✓' : 'غير متصل'}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-base font-semibold">
+                  {quota.subscriptions.claude.usage.runs} طلب · {Math.round(quota.subscriptions.claude.usage.minutes)} د
+                </div>
+                {quota.subscriptions.claude.usage.pct !== null && (
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface2">
+                    <div className="h-full bg-primary" style={{ width: Math.min(100, Math.round(quota.subscriptions.claude.usage.pct)) + '%' }} />
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-outline bg-bg p-3 text-xs">
+                <div className="flex items-center justify-between font-medium">
+                  <span>Google Gemini (اليوم)</span>
+                  <span className={quota.subscriptions.gemini.loggedIn ? 'text-success' : 'text-muted'}>
+                    {quota.subscriptions.gemini.loggedIn ? 'متصل ✓' : 'غير متصل'}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-base font-semibold">
+                  {quota.subscriptions.gemini.runsToday} طلب · {Math.round(quota.subscriptions.gemini.minutesToday)} د
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-outline bg-bg p-3 text-xs">
+                <div className="flex items-center justify-between font-medium">
+                  <span>ChatGPT / Codex (اليوم)</span>
+                  <span className={quota.subscriptions.codex.loggedIn ? 'text-success' : 'text-muted'}>
+                    {quota.subscriptions.codex.loggedIn ? 'متصل ✓' : 'غير متصل'}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-base font-semibold">
+                  {quota.subscriptions.codex.runsToday} طلب · {Math.round(quota.subscriptions.codex.minutesToday)} د
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {quota.keys.map((k) => (
+                <span
+                  key={k.id}
+                  className={
+                    'rounded-full border px-2.5 py-1 ' +
+                    (k.configured ? 'border-success/40 bg-success/10 text-success' : 'border-outline bg-bg text-muted')
+                  }
+                >
+                  {k.label}: {k.configured ? '✓ مفعّل' : 'غير مضاف'}
+                  {k.runs7d > 0 ? ` (${k.runs7d} بـ 7 أيام)` : ''}
+                </span>
+              ))}
+            </div>
+
+            {(quota.health.blocked.length > 0 || quota.health.limited.length > 0) && (
+              <div className="flex flex-wrap gap-1.5 text-[11px] text-warning">
+                {quota.health.blocked.slice(0, 6).map((b) => (
+                  <span key={'b-' + b.id} className="rounded-lg border border-warning/30 bg-warning/10 px-2 py-0.5">
+                    ⛔ {b.id} (باقي {minsLeft(b.until)} د)
+                  </span>
+                ))}
+                {quota.health.limited.slice(0, 6).map((l) => (
+                  <span key={'l-' + l.id} className="rounded-lg border border-outline bg-bg px-2 py-0.5 text-muted">
+                    ⏳ {l.id} (تهدئة {minsLeft(l.until)} د)
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث بالطلب أو المحادثة أو الموديل…" className={sel + ' min-w-[220px] flex-1'} />
