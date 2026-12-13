@@ -26,6 +26,12 @@ const DELEGATE_RE =
 const LONG = 160
 // سؤال (شو/ليش/كيف/وين…) مو موافقة، حتى لو فيه «طيب» أو «بلش».
 const QUESTION_RE = /[؟?]|(^|\s)(شو|ليش|ليه|كيف|شلون|وين|مين|قديش|اديش|ايمت|امتى|هل|لشو|why|what|how|where|when|which)(\s|$)/
+// كلمات موافقة صريحة على تنفيذ مهمة سابقة (حتى لو انذكر فيها متل «بس تخلص عطيني النتيجة»).
+const EXEC_GO_RE =
+  /(^|\s)(بلش|بلشي|ابدا|ابدء|كمل|كملي|نفذ|نفذي|جرب هلا|جرب الان|جرب مرة تانية|خلينا نجرب|خيلنا نجرب|حاول هلا|حاول مرة تانية|فوت هلا|جرب تفوت|بدون تعديل|بلا تعديل|ما عندي|ماعندي|ما في|مافي|لا ماعندي|لا ما عندي|لا مافي)(\s|$)/
+// صيغة طلب جديد (عطيني برومت / اكتبلي / فحص…) مو موافقة لمجرد بدايتها بـ «طيب/اوك».
+const NEW_ASK_RE =
+  /(^|\s)(عطيني|اعطيني|أعطيني|اكتبلي|اكتب لي|بدي|ابعتلي|ابعثلي|قلي|قولي|اشرحلي|اشرح لي|لخصلي|ترجملي|اقترحلي|فوت علي|فوت على|شيك علي|شيك على|دورلي|ابحث|برومت|برومبت|prompt|give me|write me|show me|tell me)(\s|$)/
 
 /** رسالة قصيرة معناها «إي، كمّل/نفّذ» (مو طلب جديد). */
 export function isGoAhead(input: string, history: Turn[] = []): boolean {
@@ -35,6 +41,7 @@ export function isGoAhead(input: string, history: Turn[] = []): boolean {
   if (DELEGATE_RE.test(s)) return true
   if (QUESTION_RE.test((input ?? '').trim()) || QUESTION_RE.test(s)) return false
   if (!GO_RE.test(s)) return false
+  if (!EXEC_GO_RE.test(s) && NEW_ASK_RE.test(s)) return false
   // لازم يكون في شي قبلها نكمّل عليه (رد للموديل).
   return history.some((h) => h.role === 'assistant' && h.content.trim().length > 0)
 }

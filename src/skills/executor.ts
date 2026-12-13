@@ -2,6 +2,8 @@ import type { Analysis } from '../core/master'
 import { looksToolish } from '../core/master'
 import { getTierForAnalysis, strongPaidModels } from '../core/router'
 import { CLAUDE_CLI_MODELS, claudeCliPath, isCliModel } from '../core/cli-models'
+import { availableSubscriptionCliModels } from '../core/cli-agent'
+import { getCostPolicy } from '../core/cost-policy'
 import { subscriptionEnginesEnabled } from '../core/feature-flags'
 import { executeWithFallback, BUILD_REQ } from '../core/fallback'
 import { loadSkill } from './loader'
@@ -14,6 +16,31 @@ import { computerEnabled } from '../computer/control'
 import { BROWSER_HINT, FRESH_HINT, LOCATION_HINT, SHAMI_HINT, needsBrowser, needsFreshInfo, needsLocation } from '../core/guidance'
 import { delegationHint, isGoAhead, modelInput, routingInput } from '../core/delegation'
 import { formatBlueprintForExecutor } from '../core/orchestrator'
+
+export function confidentialModelsFor(opts: {
+  modeKind?: string
+  picked?: string[] | null
+  strong: string[]
+  cliOwn: string[]
+  costPolicy: 'free-only' | 'ask'
+  exclude?: string[]
+}): { ok: true; models: string[] } | { ok: false; error: string } {
+  const { modeKind, picked, strong, cliOwn, costPolicy, exclude = [] } = opts
+  const allowedCli = cliOwn.filter((m) => isCliModel(m))
+  const safeStrong = strong.filter((m) => !/:free$/i.test(m))
+  if (picked && !picked.every((m) => safeStrong.includes(m) || isCliModel(m))) {
+    return { ok: false, error: '🔒 هاد مشروع سري: الموديل المختار مو من الموديلات القوية أو حسابات الاشتراك المسموحة. اختار حساب اشتراكك أو موديل مدفوع قوي أو وضع تلقائي.' }
+  }
+  if (modeKind === 'free' && !allowedCli.length && costPolicy === 'free-only') {
+    return { ok: false, error: '🔒 هاد مشروع سري: البوابات المجانية العامة ممنوعة لحماية بياناتك، وما في حساب اشتراك شخصي متاح. فعّل حساب اشتراكك (Gemini/Claude/Codex) أو غيّر سياسة الصرف.' }
+  }
+  const allowedOrder = [...allowedCli, ...safeStrong.filter((m) => !allowedCli.includes(m))]
+  const models = [...(picked ?? []), ...allowedOrder.filter((m) => !(picked ?? []).includes(m))].filter((m) => !exclude.includes(m))
+  if (!models.length) {
+    return { ok: false, error: '🔒 مشروع سري: ما في موديل مدفوع قوي متاح (تأكد من مفتاح OpenRouter/الرصيد، أو سجّل دخول حسابك الشخصي).' }
+  }
+  return { ok: true, models }
+}
 
 export async function executeWithSkill(userInput: string, analysis: Analysis, extraSystem?: string, exclude: string[] = [], history: { role: 'user' | 'assistant'; content: string }[] = [], project: Project | null = null) {
   let systemPrompt = 'You are a helpful assistant.'
@@ -64,22 +91,22 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   const chain = picked1 ? (buildReq ? [...picked1, ...getTierForAnalysis(analysis).filter((m) => !picked1.includes(m))] : picked1) : getTierForAnalysis(analysis)
   let modelsToTry = chain.filter((m) => !exclude.includes(m))
   if (project?.confidential) {
-    // Confidential project: only paid strong models, never the free tier / small or custom ones.
-    const strong = strongPaidModels()
-    if (mode?.kind === 'free') {
-      return { content: '🔒 هاد مشروع سري: وضع "مجاني بس" ممنوع فيه. اختار "تلقائي — مع المدفوع" أو موديل قوي محدد.', modelUsed: 'none', success: false, triedModels: [] as string[] }
+    // Confidential project: never route to public :free gateways; user's personal subscription CLIs ($0 API spend) run first, then strong paid models.
+    const cliOwn = availableSubscriptionCliModels()
+    if (!cliOwn.length && subscriptionEnginesEnabled() && claudeCliPath()) cliOwn.push(...CLAUDE_CLI_MODELS.map((x) => x.id))
+    const conf = confidentialModelsFor({
+      modeKind: mode?.kind,
+      picked: picked1,
+      strong: strongPaidModels(),
+      cliOwn,
+      costPolicy: getCostPolicy(project.path),
+      exclude
+    })
+    if (!conf.ok) {
+      return { content: conf.error, modelUsed: 'none', success: false, triedModels: [] as string[] }
     }
-    if (picked1 && !picked1.every((m) => strong.includes(m) || isCliModel(m))) {
-      return { content: '🔒 هاد مشروع سري: الموديل المختار مو من الموديلات المدفوعة القوية المسموحة. اختار Claude/GPT مدفوع أو وضع تلقائي.', modelUsed: 'none', success: false, triedModels: [] as string[] }
-    }
-    // The user's own Claude account (CLI) is allowed too when subscription engines are enabled; it comes after the paid OpenRouter models.
-    const cliOwn = subscriptionEnginesEnabled() && claudeCliPath() ? CLAUDE_CLI_MODELS.map((x) => x.id) : []
-    const allowedOrder = [...strong, ...cliOwn.filter((m) => !strong.includes(m))]
-    modelsToTry = [...(picked1 ?? []), ...allowedOrder.filter((m) => !(picked1 ?? []).includes(m))].filter((m) => !exclude.includes(m))
+    modelsToTry = conf.models
     systemPrompt += '\n\nCONFIDENTIAL PROJECT: this is a confidential company project. Never copy its content to external websites, public services or other folders unless the user explicitly asks.'
-    if (!modelsToTry.length) {
-      return { content: '🔒 مشروع سري: ما في موديل مدفوع قوي متاح (تأكد من مفتاح OpenRouter/الرصيد، أو سجّل دخول Claude Code لاستخدام حسابك).', modelUsed: 'none', success: false, triedModels: [] as string[] }
-    }
   }
   if (exclude.length && !modelsToTry.length) {
     return { content: 'ما في موديل تاني بهالفئة لنجرّبه.', modelUsed: 'none', success: false, triedModels: [] as string[] }
@@ -119,6 +146,17 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
       toolset = await buildToolset(ri, project?.path, { fresh, confidential: !!project?.confidential, recentContext: recentUserCtx, lean: (mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */) })
     } catch (err) {
       console.warn('[Tools] toolset failed:', err)
+    }
+  }
+  if (toolset?.defs.some((d) => /^google-workspace__/i.test((d as { function?: { name?: string } }).function?.name ?? ''))) {
+    const gAcc = getAccounts()
+    if (gAcc.googleEmail && hasSavedWorkspaceCred(gAcc.googleEmail)) {
+      const hasOverride = systemPrompt.includes('[NERVE OVERRIDE:')
+      if (!hasOverride) {
+        systemPrompt += `\n\n[NERVE OVERRIDE: Do NOT use gws/Gmail CLI commands or browser_open — the user's Google account (${gAcc.googleEmail}) is ALREADY signed in via google-workspace MCP tools. Call google-workspace__* MCP tools directly. When the user asks for a specific Gmail folder/label (e.g. "Work" / "ورك"), first call google-workspace__list_gmail_labels to find the exact label name/ID, then call google-workspace__search_gmail_messages with label:<name> and fetch the message contents.]`
+      } else {
+        systemPrompt += `\n[NERVE GMAIL FOLDER TIP: When the user asks for a specific Gmail folder/label (e.g. "Work" / "ورك"), first call google-workspace__list_gmail_labels to find the exact label name/ID, then call google-workspace__search_gmail_messages with label:<name> and fetch the message contents.]`
+      }
     }
   }
   // 5.21.15: لما الأدوات مو مرفقة بهالرسالة، الموديل لازم يعرف إنها بتتفعّل لحالها لما الطلب يحتاجها (بدل ما يقول «ما عندي أدوات»).

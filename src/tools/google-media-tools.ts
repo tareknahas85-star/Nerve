@@ -167,12 +167,15 @@ export function addGoogleMediaTools(defs: OpenAI.Chat.ChatCompletionTool[], hand
       const prompt = String(a.prompt ?? '').trim()
       if (!prompt) return 'ERROR: prompt فاضي'
       try {
-        return await generate(kind, prompt)
+        const { generateMedia } = await import('../main/media-gen')
+        const res = await generateMedia(kind, 'auto', prompt)
+        if (res.ok && res.path) return `تم. الملف انحفظ هون: ${res.path} (${res.model ?? 'auto'})`
+        return 'ERROR: ' + (res.note || 'تعذّر التوليد')
       } catch (e) {
         return 'ERROR: ' + (e as Error).message
       }
     })
   }
-  mk('gemini_image', 'image', "Generate an image (Nano Banana) through the user's own Gemini web account / Google AI plan. Slow (about 30-60s). Returns the saved file path. Use when the user asks for an image, logo, mascot, illustration, etc.")
-  mk('gemini_video', 'video', "Generate a short video (Veo) through the user's own Gemini web account / Google AI plan. Slow (1-8 minutes) and limited by the plan's daily quota. Returns the saved file path.")
+  mk('gemini_image', 'image', "Generate an image using the user's configured image API keys first (Gemini API, OpenAI, OpenRouter, Hugging Face) without opening Chrome, falling back to Gemini web if needed. Returns the saved file path.")
+  mk('gemini_video', 'video', "Generate a short video using Gemini Veo API key first without opening Chrome, falling back to Gemini web if needed (1-8 minutes). Returns the saved file path.")
 }
