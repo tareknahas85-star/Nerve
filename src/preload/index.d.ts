@@ -572,6 +572,7 @@ declare global {
         list: () => Promise<ConversationSummary[]>
         get: (id: string) => Promise<ConversationFull | null>
         save: (conv: { id?: string; messages: StoredMessage[]; projectId?: string | null }) => Promise<ConversationSummary>
+        fork: (conv: { messages: StoredMessage[]; upToIndex?: number; projectId?: string | null; baseTitle?: string }) => Promise<ConversationFull>
         delete: (id: string) => Promise<boolean>
         pin: (id: string) => Promise<boolean | null>
         setProject: (id: string, projectId: string | null) => Promise<boolean>

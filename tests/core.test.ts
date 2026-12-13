@@ -2194,3 +2194,37 @@ test('Nerve v1.2.11: cascade key removal purges provider models and host key upd
     if (prevNvidia) { setApiKey('NVIDIA_API_KEY', prevNvidia); process.env.NVIDIA_API_KEY = prevNvidia }
   }
 })
+
+test('Nerve v1.2.12: forkConversation slices messages up to upToIndex and preserves projectId', async () => {
+  const { saveConversation, forkConversation, getConversation, deleteConversation } = await import('../src/core/workspace')
+  const orig = saveConversation({
+    messages: [
+      { role: 'user', content: 'سؤال أول في المشروع', at: 100 },
+      { role: 'assistant', content: 'جواب أول', at: 200 },
+      { role: 'user', content: 'سؤال ثاني لاحق', at: 300 },
+      { role: 'assistant', content: 'جواب ثاني لاحق', at: 400 }
+    ],
+    projectId: null
+  })
+  let forkedId = ''
+  try {
+    const full = getConversation(orig.id)
+    assert.ok(full)
+    const forked = forkConversation({
+      messages: full.messages,
+      upToIndex: 1,
+      projectId: full.projectId,
+      baseTitle: full.title
+    })
+    forkedId = forked.id
+    assert.notEqual(forked.id, orig.id)
+    assert.ok(forked.title.startsWith('فرع: '))
+    assert.equal(forked.messages.length, 2)
+    assert.equal(forked.messages[1].content, 'جواب أول')
+    assert.equal(getConversation(orig.id)?.messages.length, 4)
+    assert.equal(getConversation(forked.id)?.messages.length, 2)
+  } finally {
+    deleteConversation(orig.id)
+    if (forkedId) deleteConversation(forkedId)
+  }
+})

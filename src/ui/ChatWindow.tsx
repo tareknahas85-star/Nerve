@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { ModelPicker } from './ModelPicker'
 import { startLiveAudio } from './live-audio'
 import { startWake } from './wake-audio'
-import { ArrowUp, AudioLines, Bot, Check, Copy, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, SlidersHorizontal, Sparkles, Square, Video as VideoIcon, X } from 'lucide-react'
+import { ArrowUp, AudioLines, Bot, Check, Copy, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, SlidersHorizontal, Sparkles, Split, Square, Video as VideoIcon, X } from 'lucide-react'
 import { LiveToolFeed, mergeToolEvent, type LiveToolItem } from './chat/LiveToolFeed'
 import { LiveStepCard } from './chat/LiveStepCard'
 import { ChatTimelineDots, type TimelineTurn } from './chat/ChatTimelineDots'
@@ -479,7 +479,7 @@ function playSpeech(text: string, skip: { current: (() => void) | null }): Promi
   })
 }
 
-function MsgFooter({ text, at }: { text: string; at?: number }): ReactElement {
+function MsgFooter({ text, at, onFork }: { text: string; at?: number; onFork?: () => void }): ReactElement {
   const [ok, setOk] = useState(false)
   const [say, setSay] = useState<'' | 'load' | 'play'>('')
   const [sayErr, setSayErr] = useState('')
@@ -509,6 +509,11 @@ function MsgFooter({ text, at }: { text: string; at?: number }): ReactElement {
       <button onClick={copy} title="انسخ الرسالة كاملة" aria-label="انسخ الرسالة كاملة" className="rounded-full p-1 hover:bg-surface2">
         {ok ? <Check size={13} /> : <Copy size={13} />}
       </button>
+      {onFork && (
+        <button type="button" onClick={onFork} title="فرّع المحادثة من هنا (Fork)" aria-label="فرّع المحادثة من هنا" className="rounded-full p-1 hover:bg-surface2 hover:text-primary">
+          <Split size={13} />
+        </button>
+      )}
       <button onClick={() => void speak()} title="اقرأ بصوت" aria-label="اقرأ بصوت" className="rounded-full p-1 hover:bg-surface2">
         {say === 'load' ? <Loader2 size={13} className="animate-spin" /> : <Volume2 size={13} className={say === 'play' ? 'text-primary' : ''} />}
       </button>
@@ -683,7 +688,8 @@ export function ChatWindow({
   mode,
   onModeChange,
   onBusy,
-  onSaved
+  onSaved,
+  onFork
 }: {
   tabId: string
   active: boolean
@@ -694,6 +700,7 @@ export function ChatWindow({
   onModeChange: (m: ChatMode) => void
   onBusy: (b: boolean) => void
   onSaved: (id: string, title?: string) => void
+  onFork?: (conv: { id: string; title: string; projectId: string | null; messages: ChatMessage[] }) => void
 }): ReactElement {
   // F17: the unsent draft is saved per tab as you type, so a crash or quit never loses it.
   const draftKey = 'air.draft.v1.' + tabId
@@ -1180,6 +1187,19 @@ export function ChatWindow({
     }
   }
 
+  const forkFrom = async (index: number): Promise<void> => {
+    try {
+      const forked = await window.api.conversations.fork({
+        messages,
+        upToIndex: index,
+        projectId: project?.id ?? null
+      })
+      onFork?.(forked)
+    } catch (e) {
+      console.warn('fork conversation failed', e)
+    }
+  }
+
   const lastUserRef = useRef('')
   const streamRef = useRef('')
   const partialRef = useRef('') // last streamed text; survives the 'reset' a cancel triggers, so Stop keeps what was written
@@ -1579,7 +1599,7 @@ export function ChatWindow({
                           <Pencil size={12} />
                         </button>
                       )}
-                      <MsgFooter text={msg.content} at={msg.at} />
+                      <MsgFooter text={msg.content} at={msg.at} onFork={!loading && onFork ? () => void forkFrom(i) : undefined} />
                     </div>
                   </>
                 )}
@@ -1598,7 +1618,7 @@ export function ChatWindow({
                   })()}
                   <FileChips text={msg.content} />
                   {msg.meta && <MetaBar meta={msg.meta} />}
-                  <MsgFooter text={msg.content} at={msg.at} />
+                  <MsgFooter text={msg.content} at={msg.at} onFork={!loading && onFork ? () => void forkFrom(i) : undefined} />
                   {!msg.meta && i === messages.length - 1 && !loading && (msg.content.trimEnd().endsWith('_⏹ انوقف_') || msg.content.startsWith('Error:')) && (
                     <div className="mt-2 flex items-center gap-2">
                       <button onClick={() => void handleResume()} className="flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[11px] text-white">
