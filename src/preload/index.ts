@@ -331,6 +331,10 @@ const api = {
     get: () => ipcRenderer.invoke('claudeUsage:get'),
     cap: (v: { capRuns?: number; capMinutes?: number }) => ipcRenderer.invoke('claudeUsage:cap', v)
   },
+  quota: {
+    dashboard: () => ipcRenderer.invoke('quota:dashboard'),
+    clearBlocks: () => ipcRenderer.invoke('quota:clearBlocks')
+  },
   roles: {
     get: () => ipcRenderer.invoke('roles:get'),
     set: (v: Record<string, string>) => ipcRenderer.invoke('roles:set', v)
@@ -344,6 +348,7 @@ const api = {
     costPolicies: () => ipcRenderer.invoke('projects:costPolicies'),
     setCostPolicy: (id: string, policy: 'ask' | 'free-only') => ipcRenderer.invoke('projects:setCostPolicy', id, policy),
     list: () => ipcRenderer.invoke('projects:list'),
+    brief: (id: string) => ipcRenderer.invoke('projects:brief', id),
     files: (id: string) => ipcRenderer.invoke('projects:files', id),
     add: (dir: string) => ipcRenderer.invoke('projects:add', dir),
     pick: () => ipcRenderer.invoke('projects:pick'),
@@ -390,6 +395,10 @@ const api = {
     preview: (p: string) => ipcRenderer.invoke('file:preview', p),
     open: (p: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('file:open', p),
     reveal: (p: string): Promise<boolean> => ipcRenderer.invoke('file:reveal', p)
+  },
+  minutes: {
+    export: (req: { text: string; title?: string; format: 'docx' | 'md'; isTranscript?: boolean }): Promise<{ ok: boolean; path?: string; title?: string; error?: string }> =>
+      ipcRenderer.invoke('minutes:export', req)
   },
   report: {
     tasks: () => ipcRenderer.invoke('report:tasks'),

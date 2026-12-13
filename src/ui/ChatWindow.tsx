@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { ModelPicker } from './ModelPicker'
 import { startLiveAudio } from './live-audio'
 import { startWake } from './wake-audio'
-import { ArrowUp, AudioLines, Bot, Check, Copy, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, SlidersHorizontal, Sparkles, Split, Square, Video as VideoIcon, X } from 'lucide-react'
+import { ArrowUp, AudioLines, Bot, Check, Copy, FileText, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, SlidersHorizontal, Sparkles, Split, Square, Video as VideoIcon, X } from 'lucide-react'
 import { LiveToolFeed, mergeToolEvent, type LiveToolItem } from './chat/LiveToolFeed'
 import { LiveStepCard } from './chat/LiveStepCard'
 import { ChatTimelineDots, type TimelineTurn } from './chat/ChatTimelineDots'
@@ -483,6 +483,20 @@ function MsgFooter({ text, at, onFork }: { text: string; at?: number; onFork?: (
   const [ok, setOk] = useState(false)
   const [say, setSay] = useState<'' | 'load' | 'play'>('')
   const [sayErr, setSayErr] = useState('')
+  const [exp, setExp] = useState<'' | 'busy' | 'ok'>('')
+  const exportMinutes = async (): Promise<void> => {
+    if (exp === 'busy') return
+    setExp('busy')
+    try {
+      const r = await window.api.minutes.export({ text, format: 'docx', isTranscript: false })
+      if (r.ok) {
+        setExp('ok')
+        setTimeout(() => setExp(''), 2000)
+      } else setExp('')
+    } catch {
+      setExp('')
+    }
+  }
   const speak = async (): Promise<void> => {
     if (say) { stopSpeech(); setSay(''); return }
     setSay('load'); setSayErr('')
@@ -514,6 +528,9 @@ function MsgFooter({ text, at, onFork }: { text: string; at?: number; onFork?: (
           <Split size={13} />
         </button>
       )}
+      <button type="button" onClick={() => void exportMinutes()} title="تصدير كمحضر Word (DOCX)" aria-label="تصدير كمحضر Word" className="rounded-full p-1 hover:bg-surface2 hover:text-primary">
+        {exp === 'busy' ? <Loader2 size={13} className="animate-spin" /> : exp === 'ok' ? <Check size={13} className="text-success" /> : <FileText size={13} />}
+      </button>
       <button onClick={() => void speak()} title="اقرأ بصوت" aria-label="اقرأ بصوت" className="rounded-full p-1 hover:bg-surface2">
         {say === 'load' ? <Loader2 size={13} className="animate-spin" /> : <Volume2 size={13} className={say === 'play' ? 'text-primary' : ''} />}
       </button>
@@ -1027,6 +1044,21 @@ export function ChatWindow({
             setAtts((prev) => prev.map((x) => (x.path === item.path ? { ...x, pending: false } : x)))
           })
       }
+    }
+  }
+  const [minutesBusy, setMinutesBusy] = useState(false)
+  const [minutesNote, setMinutesNote] = useState<{ text: string; path?: string; ok: boolean } | null>(null)
+  const exportAudioMinutes = async (a: AttachmentInfo, format: 'docx' | 'md'): Promise<void> => {
+    if (!a.text || minutesBusy) return
+    setMinutesBusy(true)
+    setMinutesNote(null)
+    try {
+      const title = a.name.replace(/\.[^.]+$/, '')
+      const r = await window.api.minutes.export({ text: a.text, title, format, isTranscript: true })
+      if (r.ok && r.path) setMinutesNote({ ok: true, path: r.path, text: '✅ انحفظ محضر الاجتماع: ' + (r.title ?? title) })
+      else if (r.error) setMinutesNote({ ok: false, text: '❌ ' + r.error })
+    } finally {
+      setMinutesBusy(false)
     }
   }
   const removeAtt = (p: string): void => {
@@ -1982,11 +2014,46 @@ export function ChatWindow({
                       {a.name}
                     </span>
                     {a.note && !a.text && <span className="text-warning">⚠</span>}
+                    {(a.kind === 'audio' || a.kind === 'video') && a.text && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={minutesBusy}
+                          onClick={() => void exportAudioMinutes(a, 'docx')}
+                          title="تحويل التسجيل لمحضر اجتماع Word (DOCX)"
+                          className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 disabled:opacity-40"
+                        >
+                          {minutesBusy ? '…' : '📝 Word'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={minutesBusy}
+                          onClick={() => void exportAudioMinutes(a, 'md')}
+                          title="تصدير محضر الاجتماع كملف Markdown"
+                          className="rounded-full border border-outline bg-bg px-1.5 py-0.5 text-[10px] hover:bg-surface disabled:opacity-40"
+                        >
+                          MD
+                        </button>
+                      </>
+                    )}
                     <button type="button" aria-label="شيل المرفق" onClick={() => removeAtt(a.path)} className="rounded-full p-0.5 hover:bg-danger hover:text-white">
                       <X size={11} />
                     </button>
                   </span>
                 )
+              )}
+              {minutesNote && (
+                <div className={'flex items-center gap-2 rounded-full px-2.5 py-1 text-[11px] ' + (minutesNote.ok ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger')}>
+                  <span>{minutesNote.text}</span>
+                  {minutesNote.path && (
+                    <button type="button" onClick={() => void window.api.files.open(minutesNote.path!)} className="underline">
+                      فتح الملف
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setMinutesNote(null)} className="opacity-70 hover:opacity-100">
+                    <X size={11} />
+                  </button>
+                </div>
               )}
             </div>
           )}

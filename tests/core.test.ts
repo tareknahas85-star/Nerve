@@ -2339,3 +2339,54 @@ test('Nerve v1.2.15: audioMimeOf, audio attachment classification, and clean red
   assert.match(note, /NOT be shown/i)
   assert.match(note, /تصحيح/)
 })
+
+test('Nerve v1.2.16: meeting minutes DOCX/MD export, project quick brief, and model health summary', async () => {
+  const { parseMeetingMinutes, minutesToMarkdown, minutesToDocxBuffer } = await import('../src/core/meeting-minutes')
+  const { extractPendingTasks, buildProjectBrief } = await import('../src/core/project-brief')
+  const { noteModelFailure, healthSummary, clearAllBlocks } = await import('../src/core/model-health')
+
+  const parsed = parseMeetingMinutes(
+    '```json\n{"title":"اجتماع شراكات","date":"2026-12-14","summary":"مراجعة جاهزية BigQuery","participants":["طارق","أحمد"],"decisions":["إرسال العينة اليوم"],"actions":[{"owner":"طارق","task":"تجهيز الجدول","due":"اليوم"}]}\n```',
+    'افتراضي',
+    'نص الاجتماع الكامل'
+  )
+  assert.equal(parsed.title, 'اجتماع شراكات')
+  assert.equal(parsed.actions.length, 1)
+  const md = minutesToMarkdown(parsed)
+  assert.match(md, /# اجتماع شراكات/)
+  assert.match(md, /\| طارق \| تجهيز الجدول \| اليوم \|/)
+  const docxBuf = await minutesToDocxBuffer(parsed)
+  assert.ok(docxBuf.length > 500)
+  assert.equal(docxBuf.subarray(0, 2).toString('utf8'), 'PK')
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nerve-brief-'))
+  try {
+    fs.writeFileSync(
+      path.join(tmpDir, 'STATE.md'),
+      '# حالة المشروع\nتم إعداد الخطة.\n## المهام العالقة\n- [ ] تجهيز داتا BigQuery\n- إرسال بريد المتابعة\n- [x] مكتمل\n',
+      'utf8'
+    )
+    const tasks = extractPendingTasks(fs.readFileSync(path.join(tmpDir, 'STATE.md'), 'utf8'))
+    assert.deepEqual(tasks, ['تجهيز داتا BigQuery', 'إرسال بريد المتابعة'])
+    const brief = buildProjectBrief(
+      { id: 'p1', name: 'SWPC', path: tmpDir, confidential: true },
+      [{ id: 'c1', projectId: 'p1', title: 'محادثة قديمة', updatedAt: 12345, count: 4 }]
+    )
+    assert.equal(brief.hasState, true)
+    assert.equal(brief.confidential, true)
+    assert.deepEqual(brief.pendingTasks, ['تجهيز داتا BigQuery', 'إرسال بريد المتابعة'])
+    assert.equal(brief.recentConvs.length, 1)
+    assert.ok(brief.recentFiles.some((f) => f.name === 'STATE.md'))
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+
+  clearAllBlocks()
+  noteModelFailure('test/bad-model', '401 Unauthorized')
+  const h1 = healthSummary()
+  assert.ok(h1.blocked.some((b) => b.id === 'test/bad-model'))
+  clearAllBlocks()
+  const h2 = healthSummary()
+  assert.equal(h2.blocked.length, 0)
+  assert.equal(h2.limited.length, 0)
+})

@@ -1,4 +1,4 @@
-import { secureStoreMode } from '../store/secure-store'
+import { secureStoreMode, getApiKey } from '../store/secure-store'
 import { BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
 import fsp from 'fs/promises'
 import path from 'path'
@@ -9,6 +9,8 @@ import { costOf, knownPrice } from '../core/pricing'
 import { readJson, writeJson } from '../core/json-store'
 import { getConversation, listConversations } from '../core/workspace'
 import { listTodo, onTodoChange, todoOp } from '../core/todo-store'
+import { googleAccessToken, googleHeaders, googleLoggedIn } from '../core/google-gemini'
+import { minutesToDocxBuffer, minutesToMarkdown, parseMeetingMinutes, type MeetingMinutes } from '../core/meeting-minutes'
 
 // ---------- files created by the model: exists / preview / open / reveal ----------
 const RUNNABLE = new Set('exe bat cmd com msi scr vbs vbe js jse wsf wsh ps1 psm1 lnk reg dll jar hta cpl'.split(' '))
@@ -141,7 +143,74 @@ export function tasksReport(limit = 400): TaskRow[] {
   return rows.sort((a, b) => b.at - a.at).slice(0, limit)
 }
 
+async function structureMeetingMinutes(sourceText: string, titleHint: string, isTranscript: boolean): Promise<MeetingMinutes> {
+  const today = new Date().toISOString().slice(0, 10)
+  const trimmed = sourceText.trim().slice(0, 50000)
+  if (trimmed.length >= 40) {
+    const auths: Record<string, string>[] = []
+    if (googleLoggedIn()) {
+      try {
+        auths.push({ authorization: 'Bearer ' + (await googleAccessToken()), ...googleHeaders() })
+      } catch {
+        /* try api key */
+      }
+    }
+    const apiKey = getApiKey('GEMINI_API_KEY')
+    if (apiKey) auths.push({ 'x-goog-api-key': apiKey })
+    const sysPrompt =
+      'Convert the following ' +
+      (isTranscript ? 'audio transcript' : 'chat/notes text') +
+      ' into structured meeting minutes. Return ONLY valid JSON (no markdown fences) with exact keys: ' +
+      '{"title":"short Arabic title","date":"' +
+      today +
+      '","summary":"concise executive summary in clear Arabic keeping English technical terms","participants":["name"],"decisions":["decision"],"actions":[{"owner":"person or غير محدد","task":"action item","due":"deadline or غير محدد"}]}.\n\nTEXT:\n' +
+      trimmed
+    for (const headers of auths) {
+      try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: sysPrompt }] }] }),
+          signal: AbortSignal.timeout(60000)
+        })
+        if (!r.ok) continue
+        const j = (await r.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
+        const raw = (j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '').trim()
+        if (raw) return parseMeetingMinutes(raw, titleHint || 'محضر اجتماع', isTranscript ? sourceText : undefined)
+      } catch {
+        /* fallback below */
+      }
+    }
+  }
+  return parseMeetingMinutes(sourceText, titleHint || 'محضر اجتماع', isTranscript ? sourceText : undefined)
+}
+
 export function registerExtrasHandlers(): void {
+  ipcMain.handle('minutes:export', async (_e, req: unknown) => {
+    const o = (req ?? {}) as { text?: unknown; title?: unknown; format?: unknown; isTranscript?: unknown }
+    const text = typeof o.text === 'string' ? o.text.trim() : ''
+    const format = o.format === 'md' ? 'md' : 'docx'
+    const titleHint = typeof o.title === 'string' && o.title.trim() ? o.title.trim() : 'محضر اجتماع'
+    const isTranscript = Boolean(o.isTranscript)
+    if (!text) return { ok: false, error: 'النص فاضي' }
+    try {
+      const m = await structureMeetingMinutes(text, titleHint, isTranscript)
+      const ext = format === 'md' ? 'md' : 'docx'
+      const r = await dialog.showSaveDialog({
+        defaultPath: 'meeting-minutes-' + new Date().toISOString().slice(0, 10) + '.' + ext,
+        filters: [format === 'md' ? { name: 'Markdown', extensions: ['md'] } : { name: 'Word Document', extensions: ['docx'] }]
+      })
+      if (r.canceled || !r.filePath) return { ok: false }
+      if (format === 'md') {
+        await fsp.writeFile(r.filePath, '\uFEFF' + minutesToMarkdown(m), 'utf8')
+      } else {
+        await fsp.writeFile(r.filePath, await minutesToDocxBuffer(m))
+      }
+      return { ok: true, path: r.filePath, title: m.title }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
   ipcMain.handle('report:export', async (_e, csv: unknown) => {
     if (typeof csv !== 'string') return { ok: false }
     const r = await dialog.showSaveDialog({ defaultPath: 'tasks-report-' + new Date().toISOString().slice(0, 10) + '.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] })

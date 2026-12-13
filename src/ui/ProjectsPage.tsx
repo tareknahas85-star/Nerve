@@ -1,8 +1,130 @@
-﻿import { Fragment, useCallback, useEffect, useState } from 'react'
+﻿import { Fragment, useCallback, useEffect, useState, type ReactElement } from 'react'
 import { askConfirm } from './components/confirm'
-import { CheckCircle2, ChevronDown, ChevronLeft, FolderOpen, Lock, Plus, Trash2 } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronLeft, ClipboardList, FolderOpen, GitBranch, Lock, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import type { ConversationSummary, ProjectInfo } from '../preload/index.d'
 import { Chip, Empty, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
+
+type ProjectBriefInfo = NonNullable<Awaited<ReturnType<typeof window.api.projects.brief>>>
+
+const PRE_MEETING_PROMPT =
+  'راجع STATE.md وآخر الملفات والإيميلات المرتبطة بالمشروع وأعطيني ملخص تنفيذي سريع قبل الاجتماع (أهم التحديثات، القرارات، والمهام العالقة)'
+
+function ProjectBriefCard({
+  project,
+  onOpen,
+  onOpenConv
+}: {
+  project: ProjectInfo
+  onOpen: (p: ProjectInfo) => void
+  onOpenConv: (id: string) => void
+}): ReactElement {
+  const [brief, setBrief] = useState<ProjectBriefInfo | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const loadBrief = useCallback(async () => {
+    setLoading(true)
+    try {
+      setBrief(await window.api.projects.brief(project.id))
+    } finally {
+      setLoading(false)
+    }
+  }, [project.id])
+
+  useEffect(() => {
+    void loadBrief()
+  }, [loadBrief])
+
+  const startMeetingBrief = (): void => {
+    onOpen(project)
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('nerve:open-chat', { detail: { prompt: PRE_MEETING_PROMPT } }))
+    }, 50)
+  }
+
+  return (
+    <div className={cardCls + ' mb-3 space-y-2.5 border-primary/30 bg-primary/5'}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 text-sm font-semibold">
+            <ClipboardList size={15} className="text-primary" /> ملخص سريع للمشروع
+          </span>
+          {brief?.gitBranch && (
+            <Chip>
+              <GitBranch size={11} /> <span dir="ltr">{brief.gitBranch}</span>
+              {brief.gitDirtyCount ? ` · ${brief.gitDirtyCount} تعديل` : ''}
+            </Chip>
+          )}
+          {brief?.hasState && <Chip cls="bg-success/15 text-success">✓ STATE.md</Chip>}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} onClick={() => void loadBrief()} disabled={loading}>
+            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> تحديث
+          </button>
+          <button type="button" className={primaryBtn + ' flex items-center gap-1 px-3 py-1 text-xs'} onClick={startMeetingBrief}>
+            <Sparkles size={12} /> 🚀 جهّز ملخص قبل الاجتماع
+          </button>
+        </div>
+      </div>
+
+      {loading && !brief ? (
+        <div className="text-xs text-muted">عم يقرأ حالة المشروع والملفات…</div>
+      ) : brief ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <div className="text-xs font-semibold text-muted">حالة المشروع (STATE.md) والمهام العالقة</div>
+            {brief.pendingTasks.length > 0 ? (
+              <ul className="space-y-1 text-xs">
+                {brief.pendingTasks.slice(0, 6).map((t, i) => (
+                  <li key={i} className="flex items-start gap-1.5">
+                    <span className="text-primary">□</span>
+                    <span>{t}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : brief.stateSummary ? (
+              <p className="line-clamp-4 whitespace-pre-wrap text-xs text-muted">{brief.stateSummary}</p>
+            ) : (
+              <p className="text-xs text-muted">ما في ملف STATE.md أو مهام معلّقة بعد.</p>
+            )}
+            {brief.gitLastCommit && (
+              <div dir="ltr" className="truncate font-mono text-[11px] text-muted">
+                commit: {brief.gitLastCommit}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-xs font-semibold text-muted">أحدث الملفات والمحادثات</div>
+            {brief.recentFiles.length > 0 && (
+              <div dir="ltr" className="space-y-0.5 text-start font-mono text-[11px] text-muted">
+                {brief.recentFiles.slice(0, 4).map((f) => (
+                  <div key={f.name} className="truncate">
+                    📄 {f.name} · {new Date(f.mtime).toLocaleDateString('ar')}
+                  </div>
+                ))}
+              </div>
+            )}
+            {brief.recentConvs.length > 0 && (
+              <div className="space-y-1 pt-1">
+                {brief.recentConvs.slice(0, 3).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => onOpenConv(c.id)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-outline bg-bg px-2 py-1 text-start text-[11px] hover:border-primary"
+                  >
+                    <span className="truncate">{c.title || 'محادثة بدون عنوان'}</span>
+                    <span className="shrink-0 text-muted">{c.count} رسالة</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, onNewInProject }: { onChanged: () => void; onOpen: (p: ProjectInfo) => void; openIds: string[]; convs: ConversationSummary[]; onOpenConv: (id: string) => void; onNewInProject: (p: ProjectInfo) => void }) {
   const [data, setData] = useState<{ projects: ProjectInfo[]; activeId: string | null }>({ projects: [], activeId: null })
@@ -12,6 +134,7 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
   const [files, setFiles] = useState<{ n: string; d: boolean; s?: number }[] | null>(null)
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [briefOpen, setBriefOpen] = useState<Set<string>>(new Set())
   const [policies, setPolicies] = useState<Record<string, 'ask' | 'free-only'>>({})
   useEffect(() => {
     setFiles(null)
@@ -49,6 +172,7 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
           </button>
         }
       >
+        <ProjectBriefCard project={vp} onOpen={onOpen} onOpenConv={onOpenConv} />
         <div className={cardCls + ' mb-3 space-y-2'}>
           <div dir="ltr" className="truncate text-start font-mono text-xs text-muted">{vp.path}</div>
           <div className="flex flex-wrap items-center gap-2">
@@ -174,6 +298,13 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
                     {p.confidential ? 'شيل السرية' : '🔒 مشروع سري'}
                   </button>
                   <button
+                    className={ghostBtn + ' flex items-center gap-1'}
+                    title="عرض ملخص سريع لحالة المشروع والملفات والمهام العالقة"
+                    onClick={() => setBriefOpen((s) => { const n = new Set(s); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n })}
+                  >
+                    📋 ملخص سريع
+                  </button>
+                  <button
                     className={ghostBtn}
                     onClick={() => onOpen(p)}
                   >
@@ -196,6 +327,11 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
                   </button>
                 </div>
               </div>
+              {briefOpen.has(p.id) && (
+                <div className="mb-2 mr-4">
+                  <ProjectBriefCard project={p} onOpen={onOpen} onOpenConv={onOpenConv} />
+                </div>
+              )}
               <div className="mb-2 mr-4 space-y-1 border-r-2 border-outline pr-3">
                 <div className="flex items-center gap-2">
                   <button

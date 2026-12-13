@@ -371,6 +371,9 @@ declare global {
         open: (p: string) => Promise<{ ok: boolean; error?: string }>
         reveal: (p: string) => Promise<boolean>
       }
+      minutes: {
+        export: (req: { text: string; title?: string; format: 'docx' | 'md'; isTranscript?: boolean }) => Promise<{ ok: boolean; path?: string; title?: string; error?: string }>
+      }
       report: {
         tasks: () => Promise<TaskRowInfo[]>
         export: (csv: string) => Promise<{ ok: boolean; path?: string }>
@@ -547,6 +550,20 @@ declare global {
         get: () => Promise<{ runs: number; minutes: number; capRuns: number; capMinutes: number; pct: number | null }>
         cap: (v: { capRuns?: number; capMinutes?: number }) => Promise<{ runs: number; minutes: number; capRuns: number; capMinutes: number; pct: number | null }>
       },
+      quota: {
+        dashboard: () => Promise<{
+          free: { count: number; limit: number; limited: boolean }
+          freeOnly: boolean
+          subscriptions: {
+            claude: { loggedIn: boolean; usage: { runs: number; minutes: number; capRuns: number; capMinutes: number; pct: number | null } }
+            gemini: { loggedIn: boolean; runsToday: number; minutesToday: number }
+            codex: { loggedIn: boolean; runsToday: number; minutesToday: number }
+          }
+          keys: { id: string; label: string; configured: boolean; runsToday: number; runs7d: number }[]
+          health: { freeLimitedUntil: number; blocked: { id: string; until: number }[]; limited: { id: string; until: number; streak: number }[] }
+        }>
+        clearBlocks: () => Promise<{ freeLimitedUntil: number; blocked: { id: string; until: number }[]; limited: { id: string; until: number; streak: number }[] }>
+      },
       effort: {
     get: () => Promise<string>
     set: (v: string) => Promise<string>
@@ -556,6 +573,19 @@ declare global {
     costPolicies: () => Promise<Record<string, 'ask' | 'free-only'>>
     setCostPolicy: (id: string, policy: 'ask' | 'free-only') => Promise<Record<string, 'ask' | 'free-only'>>
         list: () => Promise<{ projects: ProjectInfo[]; activeId: string | null }>
+        brief: (id: string) => Promise<{
+          projectId: string
+          projectName: string
+          confidential: boolean
+          hasState: boolean
+          stateSummary: string
+          pendingTasks: string[]
+          recentFiles: { name: string; mtime: number }[]
+          recentConvs: { id: string; title: string; updatedAt: number; count: number }[]
+          gitBranch?: string
+          gitDirtyCount?: number
+          gitLastCommit?: string
+        } | null>
         files: (id: string) => Promise<{ ok: boolean; items: { n: string; d: boolean; s?: number }[] }>
         add: (dir: string) => Promise<{ ok: boolean; project?: ProjectInfo; error?: string }>
         pick: () => Promise<{ ok: boolean; project?: ProjectInfo; error?: string }>

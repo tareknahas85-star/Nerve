@@ -142,3 +142,26 @@ export function freeUsage(): { count: number; limit: number; limited: boolean } 
   const u = readJson<{ day?: string; count?: number }>(COUNT_FILE, {})
   return { count: u.day === utcDay() ? (u.count ?? 0) : 0, limit: FREE_DAILY_LIMIT, limited: load().freeUntil > Date.now() }
 }
+
+export function healthSummary(now = Date.now()): {
+  freeLimitedUntil: number
+  blocked: { id: string; until: number }[]
+  limited: { id: string; until: number; streak: number }[]
+} {
+  const h = load()
+  return {
+    freeLimitedUntil: h.freeUntil > now ? h.freeUntil : 0,
+    blocked: Object.entries(h.blocked)
+      .filter(([, until]) => until > now)
+      .map(([id, until]) => ({ id, until }))
+      .sort((a, b) => a.until - b.until),
+    limited: Object.entries(h.limited)
+      .filter(([, v]) => (v?.until ?? 0) > now)
+      .map(([id, v]) => ({ id, until: v.until, streak: v.streak }))
+      .sort((a, b) => a.until - b.until)
+  }
+}
+
+export function clearAllBlocks(): void {
+  writeJson(FILE, { freeUntil: 0, blocked: {}, limited: {} })
+}
