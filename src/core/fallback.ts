@@ -1,4 +1,5 @@
 import { needsFreshInfo } from './guidance'
+import { hasForeignScriptLeak } from './trivial'
 import { waitedTotal } from './wait-clock'
 import { isGoAhead } from './delegation'
 import { ensureOllama } from './ollama'
@@ -1027,6 +1028,38 @@ async function executeWithFallbackInner(
           handoff = '\n\nHANDOFF: a previous model (' + model + ') stopped and asked the user whether to start instead of doing the task. Do NOT ask for permission: execute the task now with your tools and report what you actually did, with evidence.'
           emitProgress(model + ' وقف عند سؤال بدل التنفيذ — ينتقل لموديل تاني')
           continue
+        }
+        if (hasForeignScriptLeak(content, userInput)) {
+          let cleaned = ''
+          try {
+            const rw = await chat({
+              model: modelId,
+              messages: [
+                {
+                  role: 'system',
+                  content:
+                    'Rewrite the given reply in clean natural spoken Syrian/Levantine Arabic (لهجة شامية عامية: هلأ، شو، بدي، هيك، منشان). Keep all facts, commands, file paths, and English technical terms unchanged, and remove ALL Hebrew, Russian/Cyrillic, Chinese/Japanese/Korean, or foreign script characters.'
+                },
+                { role: 'user', content }
+              ],
+              temperature: 0.2,
+              max_tokens: 2500
+            })
+            const candidate = (rw.choices[0]?.message?.content ?? '').trim()
+            if (candidate && !hasForeignScriptLeak(candidate, userInput)) cleaned = candidate
+          } catch {
+            /* fallback to switching model if queue remains */
+          }
+          if (cleaned) {
+            content = cleaned
+            emitStream('reset', '')
+            emitStream('chunk', content)
+          } else if (queue.length) {
+            failures.push({ model, reason: 'سرّب أحرف أجنبية (عبري/روسي/صيني) بالرد العربي' })
+            emitStream('reset', '')
+            emitProgress(model + ' سرّب أحرف غريبة — يحوّل لموديل تاني')
+            continue
+          }
         }
         console.log(`[Fallback] Success with: ${model}`)
         notePinOutcome(model, triedModels)
