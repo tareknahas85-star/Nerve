@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { ModelPicker } from './ModelPicker'
 import { startLiveAudio } from './live-audio'
 import { startWake } from './wake-audio'
-import { ArrowUp, AudioLines, Bot, Check, Copy, FileText, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, SlidersHorizontal, Sparkles, Split, Square, Video as VideoIcon, X } from 'lucide-react'
+import { ArrowUp, AudioLines, Bot, Check, Copy, FileText, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, Sparkles, Split, Square, Video as VideoIcon, X } from 'lucide-react'
 import { LiveToolFeed, mergeToolEvent, type LiveToolItem } from './chat/LiveToolFeed'
 import { LiveStepCard } from './chat/LiveStepCard'
 import { ChatTimelineDots, type TimelineTurn } from './chat/ChatTimelineDots'
@@ -93,25 +93,6 @@ const PERSONAS: {
   }
 ]
 
-// أوضاع المحادثة الثلاثة (فوق اختيار الموديل). كل وضع يربط بوضع التشغيل الموجود في الراوتر.
-const CHAT_MODES: { id: 'chat' | 'project' | 'council'; label: string; hint: string; mode: ChatMode }[] = [
-  { id: 'chat', label: '💬 محادثة عادية', hint: 'المجاني أولاً، وإذا فشل بتنتقل للمدفوع تلقائياً (بيصرف)', mode: { kind: 'free' } },
-  { id: 'project', label: '🛠️ بناء مشروع', hint: 'منفّذ ومراجع من مزوّداتك (بمفاتيحك)', mode: { kind: 'auto' } },
-  { id: 'council', label: '🏛️ المجلس', hint: 'نماذج مدفوعة بس، للمشاريع الكبيرة', mode: { kind: 'council' } }
-]
-const activeChatMode = (mode: ChatMode): string => (mode.kind === 'free' ? 'chat' : mode.kind === 'auto' ? 'project' : mode.kind === 'council' ? 'council' : '')
-
-const roleOptions = (list: { value: string; label: string; tier?: string }[]): ReactElement => {
-  const isAcct = (p: { label: string; tier?: string }): boolean => p.tier === 'SUBSCRIPTION'
-  const acct = list.filter(isAcct)
-  const keyed = list.filter((p) => !isAcct(p))
-  return (
-    <>
-      {keyed.length > 0 && <optgroup label="🔑 بمفتاح API">{keyed.map((p) => <option key={p.value} value={p.value}>{p.label + ' — مفتاح' + (/(?:^|[-_/.:\s])(?:flash|lite|mini|nano|free)(?:$|[-_/.:\s])/i.test(p.label) ? ' ⚠️ ضعيف' : '')}</option>)}</optgroup>}
-      {acct.length > 0 && <optgroup label="👤 حساب مسجل">{acct.map((p) => <option key={p.value} value={p.value}>{p.label + ' — حساب مسجل'}</option>)}</optgroup>}
-    </>
-  )
-}
 function pickerForMode<T extends { tier: string }>(mode: ChatMode, picker: T[]): T[] {
   if (mode.kind === 'council' && !mode.author && !mode.critic) return picker.filter((p) => p.tier !== 'TIER_1_FREE' && p.tier !== 'LOCAL' && p.tier !== 'SUBSCRIPTION')
   return picker
@@ -797,7 +778,6 @@ export function ChatWindow({
       /* ignore */
     }
   }
-  const [showAdv, setShowAdv] = useState(false)
   const [costLock, setCostLock] = useState<'free-only' | 'ask'>('ask')
   useEffect(() => {
     window.api.costPolicy.get(project?.id ?? null).then(setCostLock).catch(() => undefined)
@@ -809,7 +789,6 @@ export function ChatWindow({
   }
   const [enhancing, setEnhancing] = useState(false)
   const [enhanceErr, setEnhanceErr] = useState('')
-  const advVisible = persona === 'developer' || showAdv
   const curPersona = PERSONAS.find((p) => p.id === persona) ?? PERSONAS[0]
   // 5.21.38: رسالة جديدة أثناء الشغل: ابعتها دغري للشغّال (بدون وقف) أو خلّيها بالطابور لحد ما يخلص.
   type Pending = { typed: string; shown: string; toModel: string }
@@ -1178,7 +1157,6 @@ export function ChatWindow({
     onBusy(loading)
   }, [loading]) // eslint-disable-line react-hooks/exhaustive-deps
   const [picker, setPicker] = useState<{ value: string; label: string; tier: string; keyed?: boolean }[]>([])
-  const [roleList, setRoleList] = useState<{ value: string; label: string; tier: string; keyed?: boolean }[]>([])
   const [needsChoice, setNeedsChoice] = useState(false)
   const [policyRefused, setPolicyRefused] = useState(false)
   const [freeWait, setFreeWait] = useState<{ left: number; total: number; kind: string } | null>(null)
@@ -1186,17 +1164,8 @@ export function ChatWindow({
   const [editIdx, setEditIdx] = useState<number | null>(null)
   const [editText, setEditText] = useState('')
   const [skillCard, setSkillCard] = useState<{ tools: string[]; request: string; answer: string; name: string; msg: string } | null>(null)
-  const [effort, setEffortUi] = useState('auto')
-  const [roles, setRolesUi] = useState<{ executor: string; reviewer: string }>({ executor: 'auto', reviewer: 'auto' })
-  useEffect(() => {
-    window.api.roles.get().then((r) => setRolesUi({ executor: r.executor, reviewer: r.reviewer })).catch(() => undefined)
-  }, [active])
-  useEffect(() => {
-    window.api.effort.get().then(setEffortUi).catch(() => undefined)
-  }, [active])
   useEffect(() => {
     window.api.modelPicker().then(setPicker).catch(() => undefined)
-    window.api.roleCandidates().then(setRoleList).catch(() => undefined)
   }, [active])
   useEffect(() => {
     if (!freeWait || loading) return
@@ -1854,19 +1823,23 @@ export function ChatWindow({
           </div>
         )}
         <div className="mx-auto mb-1 flex max-w-3xl flex-wrap items-center gap-2 text-[11px] text-muted">
-          <span>الموديل:</span>
           <ModelPicker mode={mode} picker={pickerForMode(mode, picker)} onModeChange={onModeChange} />
-          <select
-            aria-label="Orchestrator"
-            title="المخطّط الذكي (Orchestrator): يحلّل الطلب ويضع خطة خطوات ويوزّع التنفيذ والتحقق"
-            value={orchFor(mode.kind)}
-            onChange={(e) => setOrchFor(mode.kind, e.target.value as 'auto' | 'deep' | 'off')}
-            className="rounded-full border border-outline bg-surface px-2.5 py-0.5 text-[11px] text-fg hover:bg-surface2"
+          <button
+            type="button"
+            onClick={() => setOrchFor(mode.kind, orchFor(mode.kind) === 'deep' ? 'auto' : 'deep')}
+            title={
+              orchFor(mode.kind) === 'deep'
+                ? 'التخطيط العميق شغّال: يحلّل ويخطّط ويراجع بعمق (اضغط للرجوع للتلقائي)'
+                : 'وضع تلقائي سريع وذكي عبر Orchestrator (اضغط لتفعيل التفكير العميق)'
+            }
+            className={
+              orchFor(mode.kind) === 'deep'
+                ? 'rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/20'
+                : 'rounded-full border border-outline bg-surface px-2.5 py-0.5 text-[11px] text-fg hover:bg-surface2'
+            }
           >
-            <option value="auto">⚡ Orchestrator: تلقائي</option>
-            <option value="deep">🧠 Orchestrator: تخطيط عميق</option>
-            <option value="off">⏸️ بدون منسّق (مباشر)</option>
-          </select>
+            {orchFor(mode.kind) === 'deep' ? '🧠 تفكير عميق' : '⚡ تلقائي'}
+          </button>
           <button
             type="button"
             onClick={toggleCostLock}
@@ -1883,80 +1856,6 @@ export function ChatWindow({
           >
             {costLock === 'free-only' ? '🔒 مجاني + اشتراكاتي فقط' : '⚡ المفاتيح مسموحة (باستئذان)'}
           </button>
-          {persona !== 'developer' && (
-            <button
-              type="button"
-              onClick={() => setShowAdv((v) => !v)}
-              className="flex items-center gap-1 rounded-full border border-outline bg-surface px-2.5 py-0.5 text-[11px] text-muted hover:bg-surface2 hover:text-fg"
-            >
-              <SlidersHorizontal size={11} />
-              <span>{showAdv ? 'تبسيط' : 'خيارات متقدمة'}</span>
-            </button>
-          )}
-          {advVisible && (
-            <>
-              <div className="flex overflow-hidden rounded-full border border-outline" role="radiogroup" aria-label="وضع المحادثة">
-                {CHAT_MODES.map((b) => {
-                  const on = activeChatMode(mode) === b.id
-                  return (
-                    <button key={b.id} type="button" role="radio" aria-checked={on} title={b.hint} onClick={() => onModeChange(b.mode)} className={`px-3 py-0.5 ${on ? 'bg-primary/20 font-medium text-primary' : 'bg-surface text-fg hover:bg-surface2'}`}>
-                      {b.label}
-                    </button>
-                  )
-                })}
-              </div>
-              {mode.kind === 'auto' && (
-                <>
-                  <span>المنفّذ:</span>
-                  <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={roles.executor} title="المنفّذ: موديل من مزوّد عنده مفتاح، أو تلقائي" onChange={(e) => { setRolesUi({ ...roles, executor: e.target.value }); window.api.roles.set({ executor: e.target.value }).catch(() => undefined) }}>
-                    <option value="auto">تلقائي</option>
-                    {roleOptions(roleList)}
-                  </select>
-                  <span>المراجع:</span>
-                  <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={roles.reviewer} title="المراجع: لازم يكون من عيلة مختلفة عن المنفّذ" onChange={(e) => { setRolesUi({ ...roles, reviewer: e.target.value }); window.api.roles.set({ reviewer: e.target.value }).catch(() => undefined) }}>
-                    <option value="auto">تلقائي</option>
-                    {roleOptions(roleList)}
-                  </select>
-                </>
-              )}
-              <span>التفكير:</span>
-              <select
-                className="rounded-full border border-outline bg-surface px-2 py-0.5"
-                value={effort}
-                title="مستوى التفكير لكل الجلسة، بينطبق على أي موديل بيدعمه"
-                onChange={(e) => {
-                  setEffortUi(e.target.value)
-                  window.api.effort.set(e.target.value).catch(() => undefined)
-                }}
-              >
-                <option value="auto">تلقائي</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="max">Max</option>
-              </select>
-              {mode.kind === 'council' && (mode.author || mode.critic) && (
-                <>
-                  <span>الكاتب:</span>
-                  <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={mode.author ?? ''} onChange={(e) => onModeChange({ ...mode, author: e.target.value })}>
-                    {picker.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label} ({p.tier === 'TIER_1_FREE' ? 'مجاني' : p.tier === 'SUBSCRIPTION' ? 'اشتراكك' : 'مدفوع'})
-                    </option>
-                  ))}
-                  </select>
-                  <span>الناقد:</span>
-                  <select className="rounded-full border border-outline bg-surface px-2 py-0.5" value={mode.critic ?? ''} onChange={(e) => onModeChange({ ...mode, critic: e.target.value })}>
-                    {picker.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label} ({p.tier === 'TIER_1_FREE' ? 'مجاني' : p.tier === 'SUBSCRIPTION' ? 'اشتراكك' : 'مدفوع'})
-                    </option>
-                  ))}
-                  </select>
-                </>
-              )}
-            </>
-          )}
         </div>
         {prep > 0 && (
           <div className="mx-auto mb-1.5 flex max-w-3xl items-center gap-2 text-[11px] text-muted">
