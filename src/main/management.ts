@@ -93,6 +93,7 @@ import {
   addCustomTool,
   addProject,
   deleteConversation,
+  forkConversation,
   getConversation,
   setConversationProject,
   listConversations,
@@ -730,6 +731,7 @@ ipcMain.handle('claudeUsage:cap', (_e, v: unknown) => setClaudeCap((v ?? {}) as 
   ipcMain.handle('conv:list', () => listConversations())
   ipcMain.handle('conv:get', (_e, id: unknown) => (typeof id === 'string' ? getConversation(id) : null))
   ipcMain.handle('conv:save', (_e, conv: unknown) => saveConversation((conv ?? {}) as never))
+  ipcMain.handle('conv:fork', (_e, conv: unknown) => forkConversation((conv ?? {}) as never))
   ipcMain.handle('conv:delete', (_e, id: unknown) => typeof id === 'string' && deleteConversation(id))
   ipcMain.handle('conv:setProject', (_e, id: unknown, pid: unknown) =>
     typeof id === 'string' && (pid === null || typeof pid === 'string') ? setConversationProject(id, pid) : false

@@ -354,6 +354,20 @@ function Shell(): ReactElement {
     setTabs((ts) => [...ts, t])
     focusTab(t.id)
   }
+  const openForkedConv = (
+    conv: { id: string; title: string; projectId: string | null; messages: StoredMessage[] },
+    afterTabId: string,
+    sourceMode: ChatMode
+  ): void => {
+    const nt: Tab = { id: newId(), convId: conv.id, initial: conv.messages, projectId: conv.projectId, mode: sourceMode, title: conv.title }
+    setTabs((ts) => {
+      const idx = ts.findIndex((x) => x.id === afterTabId)
+      if (idx < 0) return [...ts, nt]
+      return [...ts.slice(0, idx + 1), nt, ...ts.slice(idx + 1)]
+    })
+    focusTab(nt.id)
+    loadConvs()
+  }
   const openProject = (p: ProjectInfo): void => {
     const existing = tabs.find((t) => t.projectId === p.id)
     if (existing) return focusTab(existing.id)
@@ -720,6 +734,7 @@ function Shell(): ReactElement {
                 patchTab(t.id, { convId: id, ...(t.projectId || !title ? {} : { title: title }) })
                 loadConvs()
               }}
+              onFork={(forked) => openForkedConv(forked, t.id, t.mode)}
             />
           ))}
         {activeNav === 'studio' && <Suspense fallback={PageFallback}><CreativeStudioPage /></Suspense>}

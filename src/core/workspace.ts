@@ -182,6 +182,46 @@ export function saveConversation(input: {
   return { ...rest, count: messages.length }
 }
 
+export function forkConversation(input: {
+  messages: StoredMessage[]
+  upToIndex?: number
+  projectId?: string | null
+  baseTitle?: string
+}): Conversation {
+  const msgs = (Array.isArray(input.messages) ? input.messages : [])
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    .map((m) => ({
+      role: m.role,
+      content: m.content,
+      ...(typeof m.meta === 'string' ? { meta: m.meta } : {}),
+      ...(typeof m.at === 'number' ? { at: m.at } : {}),
+      ...(m.pin ? { pin: true } : {})
+    }))
+  const end =
+    typeof input.upToIndex === 'number' && Number.isFinite(input.upToIndex)
+      ? Math.max(0, Math.min(msgs.length - 1, Math.floor(input.upToIndex)))
+      : msgs.length - 1
+  const sliced = msgs.length ? msgs.slice(0, end + 1) : []
+  const rawBase =
+    (typeof input.baseTitle === 'string' ? input.baseTitle : '').replace(/^فرع:\s*/i, '').trim() ||
+    smartTitle(sliced.find((m) => m.role === 'user')?.content ?? 'محادثة جديدة')
+  const title = ('فرع: ' + rawBase).slice(0, 60)
+  const now = Date.now()
+  const conv: Conversation = {
+    id: newId(),
+    title,
+    projectId: input.projectId ?? null,
+    pinned: false,
+    createdAt: now,
+    updatedAt: now,
+    messages: sliced
+  }
+  const all = readConvs()
+  all.push(conv)
+  writeJson(CONV_FILE, all)
+  return conv
+}
+
 export function deleteConversation(id: string): boolean {
   const all = readConvs()
   const next = all.filter((c) => c.id !== id)

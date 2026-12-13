@@ -503,6 +503,7 @@ const api = {
     list: () => ipcRenderer.invoke('conv:list'),
     get: (id: string) => ipcRenderer.invoke('conv:get', id),
     save: (conv: unknown) => ipcRenderer.invoke('conv:save', conv),
+    fork: (conv: unknown) => ipcRenderer.invoke('conv:fork', conv),
     delete: (id: string) => ipcRenderer.invoke('conv:delete', id),
     pin: (id: string) => ipcRenderer.invoke('conv:pin', id),
     setProject: (id: string, projectId: string | null): Promise<boolean> => ipcRenderer.invoke('conv:setProject', id, projectId),
