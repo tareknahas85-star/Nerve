@@ -14,6 +14,7 @@ type StoreSchema = {
   HUGGINGFACE_API_KEY: string
   VIRUSTOTAL_API_KEY: string
 }
+export type KeyName = keyof StoreSchema
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Keys live in an encrypted file. The encryption key is random per install and is itself protected by the

@@ -1,26 +1,14 @@
 // عميل صوت Gemini Live بالواجهة: بيلتقط المايك PCM16 16kHz وبيبعتو للـmain، وبيشغّل رد الموديل PCM 24kHz بدون انقطاع.
 // لما الموديل يرجّع "interrupted" (المستخدم قاطعو) بنوقّف الصوت فوراً.
 
+import { b64ToInt16, int16ToB64 } from './pcm-codec'
+
 export interface LiveCallbacks {
   projectId?: string | null
   onState: (s: 'listen' | 'speak') => void
   onTurn: (user: string, model: string) => void
   onClose: (msg: string) => void
   onTool: (request: string) => Promise<string>
-}
-
-function b64ToInt16(b64: string): Int16Array {
-  const bin = atob(b64)
-  const u8 = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i)
-  return new Int16Array(u8.buffer, 0, Math.floor(u8.length / 2))
-}
-
-function int16ToB64(a: Int16Array): string {
-  const u8 = new Uint8Array(a.buffer, a.byteOffset, a.byteLength)
-  let s = ''
-  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000))
-  return btoa(s)
 }
 
 export async function startLiveAudio(cb: LiveCallbacks): Promise<{ ok: boolean; error?: string; model?: string; stop: () => void }> {

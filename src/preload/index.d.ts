@@ -310,6 +310,9 @@ declare global {
         overview: (freeOnly?: boolean) => Promise<{ platforms: { id: string; name: string; hasKey: boolean; note?: string; models: { id: string; label: string; platform: string; score: number; free: boolean; tools?: boolean; image?: boolean; enabled?: boolean }[] }[]; ranking: { id: string; label: string; platform: string; platformName: string; score: number; free: boolean; tools?: boolean; image?: boolean; dup: number }[] }>
         pull: (id: string) => Promise<{ ok: boolean; message: string; count?: number }>
         add: (name: string, baseURL: string, apiKey: string) => Promise<{ ok: boolean; message: string; count?: number }>
+        setKey: (id: string, apiKey: string) => Promise<{ ok: boolean; message: string; removed?: number }>
+        deleteKey: (id: string) => Promise<{ ok: boolean; message: string; removed?: number }>
+        removeModel: (platformId: string, modelId: string) => Promise<{ ok: boolean; message?: string }>
       }
       hf: {
         status: () => Promise<{ syncedAt: number; pricingKnown: boolean; total: number; models: { id: string; image: boolean; tools: boolean; providers: string[] }[]; visionChosen: string }>

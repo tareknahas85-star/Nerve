@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronDown, ChevronLeft, Loader2, Plus } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, KeyRound, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { Chip, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 
 type Ov = Awaited<ReturnType<typeof window.api.platforms.overview>>
@@ -16,6 +16,9 @@ export function PlatformsPage({ embedded = false }: { embedded?: boolean } = {})
   const [showAll, setShowAll] = useState(false)
   const [form, setForm] = useState({ name: '', baseURL: '', key: '' })
   const [addMsg, setAddMsg] = useState('')
+  const [editHost, setEditHost] = useState<string | null>(null)
+  const [editKey, setEditKey] = useState('')
+  const [confirmDel, setConfirmDel] = useState<string | null>(null)
 
   const load = useCallback(() => window.api.platforms.overview(freeOnly).then(setOv), [freeOnly])
   useEffect(() => {
@@ -46,6 +49,32 @@ export function PlatformsPage({ embedded = false }: { embedded?: boolean } = {})
     setBusy(null)
     await load()
   }
+  const saveKey = async (id: string): Promise<void> => {
+    setBusy('key:' + id)
+    const r = await window.api.platforms.setKey(id, editKey)
+    setMsg((m) => ({ ...m, [id]: r.message }))
+    if (r.ok) {
+      setEditHost(null)
+      setEditKey('')
+    }
+    setBusy(null)
+    await load()
+  }
+  const deletePlatformKey = async (id: string): Promise<void> => {
+    setBusy('del:' + id)
+    const r = await window.api.platforms.deleteKey(id)
+    setMsg((m) => ({ ...m, [id]: r.message }))
+    setConfirmDel(null)
+    setEditHost(null)
+    setBusy(null)
+    await load()
+  }
+  const removeModel = async (platformId: string, modelId: string): Promise<void> => {
+    setBusy('rm:' + modelId)
+    await window.api.platforms.removeModel(platformId, modelId)
+    setBusy(null)
+    await load()
+  }
 
   const ranking = ov?.ranking ?? []
   const shown = showAll ? ranking : ranking.slice(0, 25)
@@ -57,7 +86,7 @@ export function PlatformsPage({ embedded = false }: { embedded?: boolean } = {})
         المجاني فقط
         <button
           disabled={busy !== null}
-          onClick={() => void (async () => { setBusy('all'); for (const pl of ov?.platforms ?? []) { try { await window.api.platforms.pull(pl.id) } catch { /* next */ } } setBusy(null); await load() })()}
+          onClick={() => void (async () => { setBusy('all'); for (const pl of (ov?.platforms ?? []).filter((x) => x.hasKey)) { try { await window.api.platforms.pull(pl.id) } catch { /* next */ } } setBusy(null); await load() })()}
           className={ghostBtn + ' ms-3'}
         >
           {busy === 'all' ? 'عم بحدّث…' : '🔄 حدّث الكل'}
@@ -79,6 +108,16 @@ export function PlatformsPage({ embedded = false }: { embedded?: boolean } = {})
                 <span className="h-1.5 flex-1 rounded-full bg-surface2"><span className={`block h-1.5 rounded-full ${bar(m.score)}`} style={{ width: m.score + '%' }} /></span>
                 <span className="w-7 text-end tabular-nums">{Math.round(m.score)}</span>
               </span>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void removeModel(['openrouter', 'apinex', 'nvidia', 'huggingface'].includes(m.platform) ? m.platform : 'custom:' + m.platform, m.id)}
+                aria-label="حذف الموديل"
+                title="حذف الموديل"
+                className="shrink-0 rounded p-1 text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+              >
+                <Trash2 size={13} />
+              </button>
             </div>
           ))}
           {ranking.length === 0 && <p className="text-xs text-muted">ما في موديلات بعد. اسحب من المنصات تحت.</p>}
@@ -92,6 +131,7 @@ export function PlatformsPage({ embedded = false }: { embedded?: boolean } = {})
         {(ov?.platforms ?? []).map((p) => {
           const list = (freeOnly ? p.models.filter((m) => m.free) : p.models).slice().sort((a, b) => b.score - a.score)
           const isOpen = open.has(p.id)
+          const isLocal = /^(?:custom:)?(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(p.id)
           return (
             <div key={p.id} className={cardCls}>
               <div className="flex flex-wrap items-center gap-2">
@@ -101,10 +141,69 @@ export function PlatformsPage({ embedded = false }: { embedded?: boolean } = {})
                 <Chip cls={p.hasKey ? 'bg-success/15 text-success' : 'bg-warning/20 text-warning'}>{p.hasKey ? 'المفتاح موجود' : 'ما في مفتاح'}</Chip>
                 <span className="text-xs text-muted">{list.length} موديل{freeOnly ? ' مجاني' : ''}</span>
                 <span className="flex-1" />
+                {!isLocal && (
+                  <button
+                    type="button"
+                    className={ghostBtn + ' flex items-center gap-1'}
+                    disabled={busy !== null}
+                    onClick={() => {
+                      setConfirmDel(null)
+                      setEditHost((cur) => (cur === p.id ? null : p.id))
+                      setEditKey('')
+                    }}
+                    title={p.hasKey ? 'تعديل المفتاح' : 'إضافة مفتاح'}
+                  >
+                    <KeyRound size={13} /> {p.hasKey ? 'تعديل المفتاح' : 'إضافة مفتاح'}
+                  </button>
+                )}
+                {(p.hasKey || list.length > 0) &&
+                  (confirmDel === p.id ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 text-xs">
+                      <span className="text-danger">{isLocal ? 'حذف موديلاتها؟' : 'حذف المفتاح وموديلاته؟'}</span>
+                      <button type="button" disabled={busy !== null} onClick={() => void deletePlatformKey(p.id)} className="rounded p-0.5 text-danger hover:bg-danger/20" title="تأكيد الحذف">
+                        <Check size={13} />
+                      </button>
+                      <button type="button" onClick={() => setConfirmDel(null)} className="rounded p-0.5 text-muted hover:bg-surface2" title="إلغاء">
+                        <X size={13} />
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className={ghostBtn + ' flex items-center gap-1 text-danger hover:bg-danger/10'}
+                      disabled={busy !== null}
+                      onClick={() => {
+                        setEditHost(null)
+                        setConfirmDel(p.id)
+                      }}
+                      title={isLocal ? 'حذف كل موديلات المنصة' : 'حذف المفتاح وكل موديلاته'}
+                    >
+                      <Trash2 size={13} /> {isLocal ? 'حذف الموديلات' : 'حذف المفتاح'}
+                    </button>
+                  ))}
                 <button className={ghostBtn} disabled={busy !== null} onClick={() => void pull(p.id)}>
                   {busy === p.id ? <Loader2 size={14} className="animate-spin" /> : 'اختبر المفتاح واسحب المجاني'}
                 </button>
               </div>
+              {editHost === p.id && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-outline bg-surface2/40 p-2">
+                  <input
+                    dir="ltr"
+                    type="password"
+                    autoComplete="off"
+                    value={editKey}
+                    onChange={(e) => setEditKey(e.target.value)}
+                    placeholder="الصق المفتاح الجديد هون…"
+                    className={inputCls + ' min-w-[200px] flex-1 font-mono text-xs'}
+                  />
+                  <button type="button" className={primaryBtn} disabled={busy !== null || !editKey.trim()} onClick={() => void saveKey(p.id)}>
+                    {busy === 'key:' + p.id ? <Loader2 size={13} className="animate-spin" /> : 'حفظ'}
+                  </button>
+                  <button type="button" className={ghostBtn} onClick={() => { setEditHost(null); setEditKey('') }}>
+                    إلغاء
+                  </button>
+                </div>
+              )}
               {p.note && <p className="mt-1 text-xs text-muted">{p.note}</p>}
               {msg[p.id] && <p className="mt-1 text-xs">{msg[p.id]}</p>}
               {isOpen && (
@@ -115,6 +214,16 @@ export function PlatformsPage({ embedded = false }: { embedded?: boolean } = {})
                       {m.tools && <Chip cls="bg-primary/15 text-primary">أدوات</Chip>}
                       {m.image && <Chip cls="bg-success/15 text-success">صور</Chip>}
                       <span className="w-8 text-end tabular-nums text-muted">{Math.round(m.score)}</span>
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => void removeModel(p.id, m.id)}
+                        aria-label="حذف الموديل"
+                        title="حذف الموديل"
+                        className="shrink-0 rounded p-0.5 text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                      >
+                        <Trash2 size={13} />
+                      </button>
                     </div>
                   ))}
                   {list.length === 0 && <p className="text-xs text-muted">ما في موديلات بهالعرض.</p>}

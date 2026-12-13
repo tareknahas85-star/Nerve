@@ -26,7 +26,7 @@ import { registerExtrasHandlers } from './extras'
 import { registerTransferHandlers } from './transfer'
 import { registerUpdateHandlers } from './updates'
 import { registerHfHandlers, hfFreeCached } from './hf'
-import { registerPlatformHandlers } from './platforms'
+import { registerPlatformHandlers, purgeProviderModels } from './platforms'
 import { registerProviderCheck, checkProvider } from './provider-check'
 import { registerConnectorsHandlers } from './connectors-ipc'
 import { registerHealthCheck } from './healthcheck'
@@ -489,10 +489,14 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
   ipcMain.handle('keys:set', (_event, key: unknown, value: unknown) => {
     if (!isKeyName(key) || typeof value !== 'string') return false
     setApiKey(key, value)
-    if (value) process.env[key] = value
-    else delete process.env[key]
-    if (value.trim() && (key === 'OPENAI_API_KEY' || key === 'ANTHROPIC_API_KEY')) {
-      void checkProvider(key === 'OPENAI_API_KEY' ? 'openai' : 'anthropic').catch(() => undefined)
+    if (value.trim()) {
+      process.env[key] = value
+      if (key === 'OPENAI_API_KEY' || key === 'ANTHROPIC_API_KEY') {
+        void checkProvider(key === 'OPENAI_API_KEY' ? 'openai' : 'anthropic').catch(() => undefined)
+      }
+    } else {
+      delete process.env[key]
+      purgeProviderModels(key)
     }
     return true
   })

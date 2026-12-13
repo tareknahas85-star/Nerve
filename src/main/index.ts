@@ -9,6 +9,8 @@ import { registerSideIpc } from './side-ipc'
 import { onWindowResized } from './side-browser'
 import { closeAllMcp } from '../mcp/runtime'
 import { stopOwnedOllama } from '../core/ollama'
+import { stopScheduler } from '../core/scheduler'
+import { stopWhisperLive } from './whisper-live'
 import { setupUserData } from './data-migrate'
 
 // A closed stdout/stderr pipe (app started from a shell that later exited) makes console.log throw EPIPE and kills the main process mid-run.
@@ -189,6 +191,8 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   quitting = true
   tray?.destroy()
+  stopScheduler()
+  stopWhisperLive()
   closeAllMcp()
   stopOwnedOllama()
 })
