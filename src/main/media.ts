@@ -116,7 +116,7 @@ async function deepgramTranscribe(file: string): Promise<{ text: string; lang: s
   }
 }
 
-async function geminiTranscribe(file: string): Promise<{ text: string; via: string } | null> {
+export async function geminiTranscribe(file: string): Promise<{ text: string; via: string } | null> {
   const auths: { label: string; headers: Record<string, string> }[] = []
   if (googleLoggedIn()) {
     try {

@@ -2433,3 +2433,50 @@ test('Nerve v1.4.0: غرفة اجتماع الفريق الصوتي — التو
   assert.match(transcript, /### وكيل الإيميلات/)
   assert.match(transcript, /google-workspace__search_gmail_messages/)
 })
+
+test('Nerve v1.5.0: أصوات شامية مميّزة للوكلاء الأربعة، تحليل تسليم المهام والذاكرة المشتركة وسياق المشروع', async () => {
+  const { STANDUP_AGENTS, parseStandupDirectives, buildSharedBoardContext, standupPersonaPrompt } = await import('../src/core/standup-room')
+
+  assert.equal(new Set(STANDUP_AGENTS.map((a) => a.geminiVoice)).size, 4)
+  assert.equal(new Set(STANDUP_AGENTS.map((a) => a.edgeVoice)).size, 4)
+
+  const sample =
+    'لقيت رسالة مهمة بخصوص اجتماع الخميس الساعة 3 العصر.\n' +
+    '[[HANDOFF:research|جيب معلومات عن شركة المثال ومجال شغلها]]\n' +
+    '[[MEMORY:عميل|شركة المثال]]\n' +
+    '[[MEMORY:موعد|الخميس 3 العصر]]\n' +
+    '[[ACTION:email_draft|تأكيد موعد الخميس|مرحبا، منؤكد موعدنا يوم الخميس الساعة 3.]]\n' +
+    '[[ACTION:todo|مراجعة عرض السعر لشركة المثال]]'
+
+  const parsed = parseStandupDirectives(sample, 'email')
+  assert.equal(parsed.cleanText, 'لقيت رسالة مهمة بخصوص اجتماع الخميس الساعة 3 العصر.')
+  assert.deepEqual(parsed.handoff, { to: 'research', task: 'جيب معلومات عن شركة المثال ومجال شغلها' })
+  assert.deepEqual(parsed.memories, [
+    { key: 'عميل', value: 'شركة المثال' },
+    { key: 'موعد', value: 'الخميس 3 العصر' }
+  ])
+  assert.equal(parsed.actions.length, 2)
+  assert.equal(parsed.actions[0].kind, 'email_draft')
+  assert.equal(parsed.actions[0].title, 'تأكيد موعد الخميس')
+  assert.equal(parsed.actions[1].kind, 'todo')
+
+  const selfSkip = parseStandupDirectives('نص عادي\n[[HANDOFF:email|مهمة لنفسه]]', 'email')
+  assert.equal(selfSkip.handoff, null)
+
+  const board = buildSharedBoardContext({
+    projectBriefText: 'المشروع: SWPC (سري 🔒)',
+    instructions: 'افحص إيميلات Work كل صبح',
+    lastBrief: 'ملخص مبارح: لسا ما وصل رد',
+    memories: [{ key: 'عميل', value: 'شركة المثال' }]
+  })
+  assert.match(board, /SWPC/)
+  assert.match(board, /افحص إيميلات Work كل صبح/)
+  assert.match(board, /ملخص مبارح/)
+  assert.match(board, /عميل: شركة المثال/)
+
+  const emailPrompt = standupPersonaPrompt('standup-email')
+  assert.match(emailPrompt, /research/)
+  assert.match(emailPrompt, /meeting/)
+  assert.match(emailPrompt, /editor/)
+  assert.match(emailPrompt, /\[\[HANDOFF:/)
+})

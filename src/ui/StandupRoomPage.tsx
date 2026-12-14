@@ -1,35 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Check,
+  Clock,
   FileText,
   FolderOpen,
+  Keyboard,
   Loader2,
+  Lock,
   Mail,
   MessageSquarePlus,
   Mic,
   MicOff,
   PenTool,
+  Pin,
+  Plus,
   Radio,
   Search,
   Send,
+  Settings2,
   Sparkles,
   Square,
   Sun,
   Trash2,
   Users,
   Volume2,
-  VolumeX
+  VolumeX,
+  X
 } from 'lucide-react'
-import type { ProjectInfo } from '../preload/index.d'
+import type { ProjectInfo, StandupMemoryFact, StandupProjectConfig } from '../preload/index.d'
 import { cleanForSpeech } from '../core/voice'
 import {
   STANDUP_AGENTS,
+  buildSharedBoardContext,
   formatStandupTranscript,
   getStandupAgent,
+  parseStandupDirectives,
   pickStandupAgent,
+  type StandupActionCard,
   type StandupAgentId,
   type StandupEntry
 } from '../core/standup-room'
-import { Chip, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
+import { Chip, Modal, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 import { Markdown } from './Markdown'
 import { FileChips } from './FileChips'
 
@@ -40,7 +51,9 @@ const AGENT_ICON: Record<StandupAgentId, typeof Mail> = {
   editor: PenTool
 }
 
-type AgentTileState = {
+const WAVE_HEIGHTS = [10, 16, 24, 14, 28, 34, 20, 38, 26, 18, 32, 40, 22, 16, 30, 36, 24, 18, 28, 34, 20, 14, 26, 18]
+
+type AgentLiveState = {
   latestText: string
   streamText: string
   progress: string
@@ -48,11 +61,29 @@ type AgentTileState = {
   updatedAt?: number
 }
 
-const emptyTiles = (): Record<StandupAgentId, AgentTileState> => ({
+type ProjectBriefView = {
+  projectName: string
+  confidential: boolean
+  hasState: boolean
+  stateSummary: string
+  pendingTasks: string[]
+  gitBranch?: string
+  gitDirtyCount?: number
+  gitLastCommit?: string
+}
+
+const emptyTiles = (): Record<StandupAgentId, AgentLiveState> => ({
   email: { latestText: '', streamText: '', progress: '', tools: [] },
   research: { latestText: '', streamText: '', progress: '', tools: [] },
   meeting: { latestText: '', streamText: '', progress: '', tools: [] },
   editor: { latestText: '', streamText: '', progress: '', tools: [] }
+})
+
+const defaultRoomCfg = (): StandupProjectConfig => ({
+  instructions: '',
+  autoPrepEnabled: false,
+  autoPrepTime: '08:30',
+  memories: []
 })
 
 function agentFromTabId(tabId: string): StandupAgentId | null {
@@ -61,39 +92,71 @@ function agentFromTabId(tabId: string): StandupAgentId | null {
   return id === 'email' || id === 'research' || id === 'meeting' || id === 'editor' ? id : null
 }
 
+function formatDuration(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
 export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}) {
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [projectId, setProjectId] = useState<string>('')
+  const [projectBrief, setProjectBrief] = useState<ProjectBriefView | null>(null)
+  const [roomCfg, setRoomCfg] = useState<StandupProjectConfig>(defaultRoomCfg)
+
   const [runMode, setRunMode] = useState<'auto' | 'free'>('auto')
   const [autoSpeak, setAutoSpeak] = useState(true)
   const [pinnedTarget, setPinnedTarget] = useState<StandupAgentId | 'auto'>('auto')
   const [lastSpeaker, setLastSpeaker] = useState<StandupAgentId | null>(null)
-  const [tiles, setTiles] = useState<Record<StandupAgentId, AgentTileState>>(emptyTiles)
+  const [tiles, setTiles] = useState<Record<StandupAgentId, AgentLiveState>>(emptyTiles)
   const [entries, setEntries] = useState<StandupEntry[]>([])
+  const [actions, setActions] = useState<StandupActionCard[]>([])
+  const [doneActions, setDoneActions] = useState<Record<string, string>>({})
+
   const [busyAgent, setBusyAgent] = useState<StandupAgentId | null>(null)
   const [speakingAgent, setSpeakingAgent] = useState<StandupAgentId | null>(null)
-  const [morningBusy, setMorningBusy] = useState(false)
+  const [prepBusy, setPrepBusy] = useState(false)
+  const [briefingVoiceBusy, setBriefingVoiceBusy] = useState(false)
+
+  const [showTextDock, setShowTextDock] = useState(true)
   const [input, setInput] = useState('')
   const [pttRec, setPttRec] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [livePhase, setLivePhase] = useState<'' | 'listen' | 'think' | 'speak'>('')
+  const [sessionSec, setSessionSec] = useState(0)
+
+  const [prepModalOpen, setPrepModalOpen] = useState(false)
+  const [draftInstructions, setDraftInstructions] = useState('')
+  const [draftAutoPrep, setDraftAutoPrep] = useState(false)
+  const [draftAutoTime, setDraftAutoTime] = useState('08:30')
+  const [memKey, setMemKey] = useState('')
+  const [memVal, setMemVal] = useState('')
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string; path?: string } | null>(null)
+
+  const activeProject = useMemo(() => projects.find((p) => p.id === projectId) ?? null, [projects, projectId])
 
   const entriesRef = useRef<StandupEntry[]>(entries)
   entriesRef.current = entries
   const lastSpeakerRef = useRef<StandupAgentId | null>(lastSpeaker)
   lastSpeakerRef.current = lastSpeaker
+  const roomCfgRef = useRef<StandupProjectConfig>(roomCfg)
+  roomCfgRef.current = roomCfg
+  const briefRef = useRef<ProjectBriefView | null>(projectBrief)
+  briefRef.current = projectBrief
+  const tilesRef = useRef(tiles)
+  tilesRef.current = tiles
   const mountedRef = useRef(true)
 
   const pttRef = useRef<MediaRecorder | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const speechTokenRef = useRef(0)
+  const briefingTokenRef = useRef(0)
   const cancelAudioRef = useRef<(() => void) | null>(null)
-
   const liveOnRef = useRef(false)
   const liveStreamRef = useRef<MediaStream | null>(null)
   const busyTabRef = useRef<string | null>(null)
   const liveToolsRef = useRef<Record<StandupAgentId, string[]>>({ email: [], research: [], meeting: [], editor: [] })
+  const feedBottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     void window.api.projects
@@ -106,8 +169,48 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       .catch(() => undefined)
   }, [])
 
+  // Load project brief + per-project standup config/memories whenever selected project changes
+  useEffect(() => {
+    let alive = true
+    const pid = projectId || null
+    void window.api.standup
+      .getConfig(pid)
+      .then((cfg) => {
+        if (!alive || !mountedRef.current) return
+        setRoomCfg(cfg)
+      })
+      .catch(() => undefined)
+    if (projectId) {
+      void window.api.projects
+        .brief(projectId)
+        .then((b) => {
+          if (!alive || !mountedRef.current) return
+          setProjectBrief(b)
+        })
+        .catch(() => setProjectBrief(null))
+    } else {
+      setProjectBrief(null)
+    }
+    return () => {
+      alive = false
+    }
+  }, [projectId])
+
+  // Session timer once meeting activity starts
+  useEffect(() => {
+    if (!entries.length && !busyAgent && !prepBusy) return
+    const id = window.setInterval(() => setSessionSec((s) => s + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [entries.length, busyAgent, prepBusy])
+
+  // Keep feed scrolled smoothly
+  useEffect(() => {
+    feedBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [entries.length, busyAgent])
+
   const stopAudio = useCallback(() => {
     speechTokenRef.current += 1
+    briefingTokenRef.current += 1
     if (audioRef.current) {
       try {
         audioRef.current.pause()
@@ -119,7 +222,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     const cancel = cancelAudioRef.current
     cancelAudioRef.current = null
     cancel?.()
-    if (mountedRef.current) setSpeakingAgent(null)
+    if (mountedRef.current) {
+      setSpeakingAgent(null)
+      setBriefingVoiceBusy(false)
+    }
   }, [])
 
   const stopLive = useCallback(() => {
@@ -145,17 +251,14 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     }
   }, [stopAudio, stopLive])
 
-  // Stream, progress & tool events scoped cleanly to standup-<agentId>
+  // Scoped streaming + progress + tools per agent tile
   useEffect(() => {
     const offStream = window.api.onStream((tabId, kind, text) => {
       const id = agentFromTabId(tabId)
       if (!id) return
       setTiles((prev) => ({
         ...prev,
-        [id]: {
-          ...prev[id],
-          streamText: kind === 'reset' ? '' : prev[id].streamText + (text ?? '')
-        }
+        [id]: { ...prev[id], streamText: kind === 'reset' ? '' : prev[id].streamText + (text ?? '') }
       }))
     })
     const offProgress = window.api.onProgress((tabId, text) => {
@@ -182,13 +285,19 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
   const speakForAgent = useCallback(
     async (agentId: StandupAgentId, rawText: string): Promise<void> => {
+      const spec = getStandupAgent(agentId)
       const spoken = cleanForSpeech(rawText).slice(0, 900)
       if (!spoken) return
       stopAudio()
       const myToken = speechTokenRef.current
       if (mountedRef.current) setSpeakingAgent(agentId)
       try {
-        const res = await window.api.voice.speak(spoken)
+        const res = await window.api.voice.speak(spoken, {
+          geminiVoice: spec.geminiVoice,
+          edgeVoice: spec.edgeVoice,
+          style: spec.voiceStyle,
+          preferGemini: !activeProject?.confidential
+        })
         if (!mountedRef.current || myToken !== speechTokenRef.current || !res.ok || !res.url) {
           if (mountedRef.current && myToken === speechTokenRef.current) setSpeakingAgent(null)
           return
@@ -212,145 +321,329 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         }
       }
     },
-    [stopAudio]
+    [activeProject?.confidential, stopAudio]
   )
 
-  const runAgentTurn = useCallback(
+  const persistMemories = useCallback(
+    async (deltas: { key: string; value: string }[], by: string): Promise<string[]> => {
+      if (!deltas.length) return []
+      const cur = roomCfgRef.current.memories ?? []
+      const next = [...cur]
+      const savedKeys: string[] = []
+      for (const d of deltas) {
+        const idx = next.findIndex((m) => m.key === d.key)
+        const fact: StandupMemoryFact = {
+          id: idx >= 0 ? next[idx].id : 'm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          key: d.key,
+          value: d.value,
+          by,
+          at: Date.now()
+        }
+        if (idx >= 0) next[idx] = fact
+        else next.push(fact)
+        savedKeys.push(d.key)
+      }
+      const savedCfg = await window.api.standup.saveConfig(projectId || null, { memories: next.slice(-30) })
+      if (mountedRef.current) setRoomCfg(savedCfg)
+      return savedKeys
+    },
+    [projectId]
+  )
+
+  const projectBriefContextText = useCallback((): string => {
+    const b = briefRef.current
+    if (!b) return ''
+    const lines = [`المشروع: ${b.projectName}${b.confidential ? ' (سري 🔒)' : ''}`]
+    if (b.gitBranch) lines.push(`الفرع: ${b.gitBranch}${b.gitLastCommit ? ' · آخر تعديل: ' + b.gitLastCommit : ''}`)
+    if (b.stateSummary) lines.push(`ملخص STATE.md: ${b.stateSummary}`)
+    if (b.pendingTasks.length) lines.push(`مهام عالقة: ${b.pendingTasks.slice(0, 5).join(' | ')}`)
+    return lines.join('\n')
+  }, [])
+
+  const invokeSingleAgent = useCallback(
     async (
       agentId: StandupAgentId,
-      userText: string,
-      opts?: { displayUserText?: string; speakOverride?: boolean }
-    ): Promise<void> => {
+      promptText: string,
+      opts?: { hop?: number; speakOverride?: boolean; recentHuddleOverride?: { by: string; text: string }[] }
+    ): Promise<{ cleanText: string; canceled: boolean }> => {
       const spec = getStandupAgent(agentId)
       const tabId = `standup-${agentId}`
-      const shownUser = (opts?.displayUserText ?? userText).trim()
-      if (!shownUser) return
+      const hop = opts?.hop ?? 0
 
       stopAudio()
-      const historyForModel = entriesRef.current.slice(-8).map((e) => ({
-        role: (e.speaker === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
-        content: e.speaker === 'user' ? e.text : `[${e.speakerName}]: ${e.text}`
-      }))
-
-      const userEntry: StandupEntry = {
-        id: 'u-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-        speaker: 'user',
-        speakerName: 'أنت',
-        text: shownUser,
-        at: Date.now()
-      }
-      setEntries((prev) => [...prev, userEntry])
       setLastSpeaker(agentId)
       setBusyAgent(agentId)
       busyTabRef.current = tabId
       liveToolsRef.current[agentId] = []
       setTiles((prev) => ({
         ...prev,
-        [agentId]: { ...prev[agentId], streamText: '', progress: 'عم يجهّز الرد…', tools: [] }
+        [agentId]: { ...prev[agentId], streamText: '', progress: 'عم يفكّر وينفّذ…', tools: [] }
       }))
 
-      let replyText = ''
+      const recentHuddle =
+        opts?.recentHuddleOverride ??
+        entriesRef.current
+          .filter((e) => e.kind !== 'route' && e.kind !== 'handoff')
+          .slice(-4)
+          .map((e) => ({ by: e.speakerName, text: e.text }))
+
+      const board = buildSharedBoardContext({
+        projectBriefText: projectBriefContextText(),
+        instructions: roomCfgRef.current.instructions,
+        lastBrief: roomCfgRef.current.lastBrief,
+        memories: roomCfgRef.current.memories,
+        recentHuddle
+      })
+
+      const fullPrompt = board ? `${board}\n\nالطلب الحالي:\n${promptText}` : promptText
+
+      const historyForModel = entriesRef.current
+        .filter((e) => e.kind === 'user' || e.kind === 'agent')
+        .slice(-6)
+        .map((e) => ({
+          role: (e.speaker === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+          content: e.speaker === 'user' ? e.text : `[${e.speakerName}]: ${e.text}`
+        }))
+
+      let cleanReply = ''
+      let handoffTo: { to: StandupAgentId; task: string } | null = null
+      let canceled = false
+
       try {
-        const res = await window.api.chat(userText, historyForModel, {
+        const res = await window.api.chat(fullPrompt, historyForModel, {
           tabId,
           projectId: projectId || null,
           mode: runMode === 'free' ? { kind: 'free' } : { kind: 'auto' },
           orchestrator: 'auto',
           persona: spec.persona
         })
-        if (!mountedRef.current) return
+        if (!mountedRef.current) return { cleanText: '', canceled: true }
         if (res.cancelled) {
           setTiles((prev) => ({ ...prev, [agentId]: { ...prev[agentId], streamText: '', progress: '' } }))
-          return
+          return { cleanText: '', canceled: true }
         }
-        replyText = res.content?.trim() || 'ما وصل رد واضح، جرّب تعيد السؤال.'
+        const raw = res.content?.trim() || 'ما وصل رد واضح، جرّب تعيد السؤال.'
+        const parsed = parseStandupDirectives(raw, agentId)
+        cleanReply = parsed.cleanText || raw
+        handoffTo = parsed.handoff
+
         const usedTools = [...liveToolsRef.current[agentId]]
+        const savedKeys = await persistMemories(parsed.memories, spec.nameAr)
+
+        if (parsed.actions.length) {
+          setActions((prev) => [...prev, ...parsed.actions].slice(-8))
+        }
+
         setTiles((prev) => ({
           ...prev,
           [agentId]: {
-            latestText: replyText,
+            latestText: cleanReply,
             streamText: '',
             progress: '',
             tools: usedTools,
             updatedAt: Date.now()
           }
         }))
+
         const agentEntry: StandupEntry = {
           id: 'a-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          kind: 'agent',
           speaker: agentId,
           speakerName: spec.nameAr,
-          text: replyText,
+          text: cleanReply,
           at: Date.now(),
-          tools: usedTools
+          tools: usedTools,
+          savedMemoryKeys: savedKeys
         }
         setEntries((prev) => [...prev, agentEntry])
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
+        cleanReply = '❌ ' + msg
         setTiles((prev) => ({
           ...prev,
-          [agentId]: { ...prev[agentId], latestText: '❌ ' + msg, streamText: '', progress: '' }
+          [agentId]: { ...prev[agentId], latestText: cleanReply, streamText: '', progress: '' }
         }))
       } finally {
         if (busyTabRef.current === tabId) busyTabRef.current = null
         if (mountedRef.current) setBusyAgent(null)
       }
 
-      if (replyText && (opts?.speakOverride ?? autoSpeak) && mountedRef.current) {
+      if (cleanReply && !canceled && (opts?.speakOverride ?? autoSpeak) && mountedRef.current) {
         if (liveOnRef.current) setLivePhase('speak')
-        await speakForAgent(agentId, replyText)
+        await speakForAgent(agentId, cleanReply)
       }
+
+      // Autonomous Agent-to-Agent Handoff (max 2 hops per user turn)
+      if (!canceled && handoffTo && hop < 2 && mountedRef.current) {
+        const nextSpec = getStandupAgent(handoffTo.to)
+        setEntries((prev) => [
+          ...prev,
+          {
+            id: 'h-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+            kind: 'handoff',
+            speaker: agentId,
+            toSpeaker: handoffTo!.to,
+            speakerName: spec.nameAr,
+            text: `${spec.nameAr} ← سلّم ${nextSpec.nameAr}: «${handoffTo!.task}»`,
+            at: Date.now()
+          }
+        ])
+        await invokeSingleAgent(
+          handoffTo.to,
+          `زميلك ${spec.nameAr} سلّمك هالمهمة بناءً على رده السابق:\n${handoffTo.task}`,
+          { hop: hop + 1, speakOverride: opts?.speakOverride }
+        )
+      }
+
+      return { cleanText: cleanReply, canceled }
     },
-    [autoSpeak, projectId, runMode, speakForAgent, stopAudio]
+    [autoSpeak, persistMemories, projectBriefContextText, projectId, runMode, speakForAgent, stopAudio]
   )
 
   const handleSendText = useCallback(
     async (raw: string, displayOverride?: string): Promise<void> => {
       const clean = raw.trim()
-      if (!clean || busyAgent || morningBusy) return
+      if (!clean || busyAgent || prepBusy) return
       const target = pinnedTarget === 'auto' ? pickStandupAgent(clean, lastSpeakerRef.current) : pinnedTarget
+      const targetSpec = getStandupAgent(target)
       setInput('')
-      await runAgentTurn(target, clean, { displayUserText: displayOverride ?? clean })
+
+      const now = Date.now()
+      const userEntry: StandupEntry = {
+        id: 'u-' + now + '-' + Math.random().toString(36).slice(2, 6),
+        kind: 'user',
+        speaker: 'user',
+        speakerName: 'أنت',
+        text: (displayOverride ?? clean).trim(),
+        at: now
+      }
+      const routeEntry: StandupEntry = {
+        id: 'r-' + now + '-' + Math.random().toString(36).slice(2, 6),
+        kind: 'route',
+        speaker: target,
+        speakerName: 'الموجّه',
+        text: pinnedTarget === 'auto' ? `الموجّه ← حوّل الطلب إلى ${targetSpec.nameAr}` : `توجيه مباشر ← ${targetSpec.nameAr}`,
+        at: now
+      }
+      setEntries((prev) => [...prev, userEntry, routeEntry])
+
+      await invokeSingleAgent(target, clean)
     },
-    [busyAgent, morningBusy, pinnedTarget, runAgentTurn]
+    [busyAgent, invokeSingleAgent, pinnedTarget, prepBusy]
   )
 
-  const startMorningBrief = async (): Promise<void> => {
-    if (busyAgent || morningBusy) return
-    setMorningBusy(true)
+  // Coordinated 4-Agent Pre-Meeting Prep Pipeline
+  const runCoordinatedPrep = async (): Promise<void> => {
+    if (busyAgent || prepBusy) return
+    setPrepBusy(true)
     setNotice(null)
     try {
-      let todoCtx = ''
+      let todoSummary = ''
       try {
         const todos = await window.api.todo.list()
         const openTodos = todos.filter((t) => !t.done).slice(0, 6)
-        if (openTodos.length) {
-          todoCtx = '\nمهامي المفتوحة حالياً:\n' + openTodos.map((t) => '- ' + t.text).join('\n')
-        }
+        if (openTodos.length) todoSummary = '\nالمهام الشخصية المفتوحة:\n' + openTodos.map((t) => '- ' + t.text).join('\n')
       } catch {
-        /* todos are optional */
+        /* todos optional */
       }
 
-      let projCtx = ''
-      if (projectId) {
-        try {
-          const brief = await window.api.projects.brief(projectId)
-          if (brief) {
-            projCtx = `\nالمشروع النشط: ${brief.projectName}` + (brief.pendingTasks.length ? ` (مهام عالقة: ${brief.pendingTasks.slice(0, 4).join('، ')})` : '')
-          }
-        } catch {
-          /* brief is optional */
+      const now = Date.now()
+      setEntries((prev) => [
+        ...prev,
+        {
+          id: 'u-prep-' + now,
+          kind: 'user',
+          speaker: 'user',
+          speakerName: 'أنت',
+          text: '☀️ حضّروا إحاطة الاجتماع الصباحي ونسّقوا مع بعض قبل ما نبدأ.',
+          at: now
         }
-      }
+      ])
 
-      const emailSpec = getStandupAgent('email')
-      await runAgentTurn('email', emailSpec.morningPrompt, { displayUserText: '☀️ ملخص الصباح: فحص الإيميلات' })
-      if (!mountedRef.current) return
-      const meetingSpec = getStandupAgent('meeting')
-      await runAgentTurn('meeting', meetingSpec.morningPrompt + todoCtx + projCtx, {
-        displayUserText: '☀️ ملخص الصباح: مواعيد وأولويات اليوم'
+      const emailRes = await invokeSingleAgent(
+        'email',
+        getStandupAgent('email').morningPrompt + ' اكتب خلاصة دقيقة على لوحة الفريق واستخدم [[MEMORY:...]] لأي موعد أو عميل مهم.',
+        { hop: 2, speakOverride: false }
+      )
+      if (!mountedRef.current || emailRes.canceled) return
+
+      const meetRes = await invokeSingleAgent(
+        'meeting',
+        getStandupAgent('meeting').morningPrompt + todoSummary + '\nقارن مواعيد اليوم مع ما وجده وكيل الإيميلات.',
+        {
+          hop: 2,
+          speakOverride: false,
+          recentHuddleOverride: [{ by: 'وكيل الإيميلات', text: emailRes.cleanText }]
+        }
+      )
+      if (!mountedRef.current || meetRes.canceled) return
+
+      const resRes = await invokeSingleAgent(
+        'research',
+        'بناءً على إيميلات ومواعيد اليوم، ابحث عن أي معلومة أو خبر تقني أو خلفية مهمة تساعد المستخدم باجتماعاته اليوم (3 نقاط سريعة مع المصادر).',
+        {
+          hop: 2,
+          speakOverride: false,
+          recentHuddleOverride: [
+            { by: 'وكيل الإيميلات', text: emailRes.cleanText },
+            { by: 'مساعد الاجتماعات', text: meetRes.cleanText }
+          ]
+        }
+      )
+      if (!mountedRef.current || resRes.canceled) return
+
+      const edRes = await invokeSingleAgent(
+        'editor',
+        getStandupAgent('editor').morningPrompt + ' طلّع مسودات الإيميلات الضرورية عبر [[ACTION:email_draft|...]] وخطة البديل إذا في شي متأخر.',
+        {
+          hop: 2,
+          speakOverride: false,
+          recentHuddleOverride: [
+            { by: 'وكيل الإيميلات', text: emailRes.cleanText },
+            { by: 'مساعد الاجتماعات', text: meetRes.cleanText },
+            { by: 'الباحث', text: resRes.cleanText }
+          ]
+        }
+      )
+      if (!mountedRef.current || edRes.canceled) return
+
+      const digest = [
+        `• الإيميلات: ${emailRes.cleanText.slice(0, 260)}`,
+        `• المواعيد والأولويات: ${meetRes.cleanText.slice(0, 260)}`,
+        `• البحث: ${resRes.cleanText.slice(0, 220)}`,
+        `• التحرير والبدائل: ${edRes.cleanText.slice(0, 260)}`
+      ].join('\n')
+
+      const updatedCfg = await window.api.standup.saveConfig(projectId || null, {
+        lastBrief: digest,
+        lastBriefAt: Date.now()
       })
+      if (mountedRef.current) {
+        setRoomCfg(updatedCfg)
+        setNotice({ kind: 'ok', text: '✅ الفريق خلّص التحضير والتنسيق! اضغط «🎙️ اسمع الإحاطة» أو اسأل أي سؤال.' })
+      }
     } finally {
-      if (mountedRef.current) setMorningBusy(false)
+      if (mountedRef.current) setPrepBusy(false)
+    }
+  }
+
+  // Play all populated agent tiles sequentially in each agent's own Shami voice
+  const playTeamBriefing = async (): Promise<void> => {
+    const readyAgents = STANDUP_AGENTS.filter((a) => tilesRef.current[a.id].latestText.trim())
+    if (!readyAgents.length) {
+      setNotice({ kind: 'err', text: 'اضغط «☀️ حضّر الاجتماع» أولاً لتجهيز تقارير الوكلاء.' })
+      return
+    }
+    stopAudio()
+    const myBriefToken = briefingTokenRef.current
+    setBriefingVoiceBusy(true)
+    try {
+      for (const a of readyAgents) {
+        if (!mountedRef.current || briefingTokenRef.current !== myBriefToken) break
+        await speakForAgent(a.id, `${a.nameAr}: ${tilesRef.current[a.id].latestText}`)
+      }
+    } finally {
+      if (mountedRef.current && briefingTokenRef.current === myBriefToken) setBriefingVoiceBusy(false)
     }
   }
 
@@ -360,7 +653,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       return
     }
     if (liveOnRef.current) stopLive()
-    stopAudio()
+    stopAudio() // barge-in!
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       const mr = new MediaRecorder(stream)
@@ -481,10 +774,49 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       if (!liveOnRef.current || !mountedRef.current) break
       if (txt.length < 3) continue
       setLivePhase('think')
-      const target = pinnedTarget === 'auto' ? pickStandupAgent(txt, lastSpeakerRef.current) : pinnedTarget
-      await runAgentTurn(target, txt, { speakOverride: true })
+      await handleSendText(txt)
     }
     if (mountedRef.current) setLivePhase('')
+  }
+
+  const runActionCard = async (card: StandupActionCard): Promise<void> => {
+    if (card.kind === 'todo') {
+      await window.api.todo.op({ op: 'add', lines: [card.title] })
+      setDoneActions((d) => ({ ...d, [card.id]: '✅ أضيفت لقائمة المهام' }))
+      return
+    }
+    if (card.kind === 'email_draft') {
+      setDoneActions((d) => ({ ...d, [card.id]: '📨 عم ينبعت عبر وكيل الإيميلات…' }))
+      const prompt =
+        `المستخدم وافق صراحة الآن على إرسال الإيميل التالي:\nالعنوان: ${card.title}\n` +
+        (card.body ? `المحتوى المقترح:\n${card.body}\n` : '') +
+        'نفّذ الإرسال فعلياً بأدوات البريد وأكّد للمستخدم النتيجة.'
+      const prevPinned = pinnedTarget
+      setPinnedTarget('email')
+      await invokeSingleAgent('email', prompt)
+      setPinnedTarget(prevPinned)
+      setDoneActions((d) => ({ ...d, [card.id]: '✅ تم تسليم طلب الإرسال' }))
+    }
+  }
+
+  const appendToProjectState = async (): Promise<void> => {
+    if (!projectId) return
+    const summaryLines = entries
+      .filter((e) => e.kind === 'agent')
+      .slice(-6)
+      .map((e) => `- **${e.speakerName}**: ${e.text.replace(/\s+/g, ' ').trim().slice(0, 220)}`)
+    const memLines = roomCfg.memories.slice(-6).map((m) => `- [${m.key}]: ${m.value}`)
+    const block = [...summaryLines, ...(memLines.length ? ['\n**الذاكرة المشتركة:**', ...memLines] : [])].join('\n')
+    if (!block.trim()) {
+      setNotice({ kind: 'err', text: 'ما في نتائج اجتماع لحفظها بـ STATE.md بعد.' })
+      return
+    }
+    const r = await window.api.standup.appendState(projectId, block)
+    if (!r.ok) {
+      setNotice({ kind: 'err', text: r.error || 'فشل تحديث STATE.md' })
+      return
+    }
+    setNotice({ kind: 'ok', text: `تم إضافة ملخص الاجتماع إلى ${r.path}`, path: r.path })
   }
 
   const exportMinutes = async (format: 'docx' | 'md'): Promise<void> => {
@@ -495,7 +827,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     }
     const res = await window.api.minutes.export({
       text: transcript,
-      title: 'اجتماع الفريق الصباحي',
+      title: activeProject ? `اجتماع فريق — ${activeProject.name}` : 'اجتماع الفريق الصباحي',
       format,
       isTranscript: true
     })
@@ -511,14 +843,45 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       setNotice({ kind: 'err', text: 'ما في رسائل للحفظ بعد.' })
       return
     }
-    const msgs = entries.map((e) => ({
-      role: (e.speaker === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
-      content: e.speaker === 'user' ? e.text : `**${e.speakerName}:**\n${e.text}`,
-      at: e.at
-    }))
+    const msgs = entries
+      .filter((e) => e.kind === 'user' || e.kind === 'agent')
+      .map((e) => ({
+        role: (e.speaker === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+        content: e.speaker === 'user' ? e.text : `**${e.speakerName}:**\n${e.text}`,
+        at: e.at
+      }))
     const saved = await window.api.conversations.save({ messages: msgs, projectId: projectId || null })
     setNotice({ kind: 'ok', text: `انحفظت الجلسة في قائمة المحادثات (${saved.title}).` })
     onOpenConv?.(saved.id)
+  }
+
+  const addManualMemory = async (): Promise<void> => {
+    if (!memKey.trim() || !memVal.trim()) return
+    await persistMemories([{ key: memKey.trim(), value: memVal.trim() }], 'أنت')
+    setMemKey('')
+    setMemVal('')
+  }
+
+  const removeMemory = async (id: string): Promise<void> => {
+    const next = roomCfg.memories.filter((m) => m.id !== id)
+    const saved = await window.api.standup.saveConfig(projectId || null, { memories: next })
+    if (mountedRef.current) setRoomCfg(saved)
+  }
+
+  const savePrepModal = async (): Promise<void> => {
+    const saved = await window.api.standup.saveConfig(projectId || null, {
+      instructions: draftInstructions,
+      autoPrepEnabled: draftAutoPrep,
+      autoPrepTime: draftAutoTime
+    })
+    setRoomCfg(saved)
+    setPrepModalOpen(false)
+    setNotice({
+      kind: 'ok',
+      text: saved.autoPrepEnabled
+        ? `تم حفظ تعليمات الصباح وجدولة التحضير اليومي الساعة ${saved.autoPrepTime}.`
+        : 'تم حفظ تعليمات التحضير الصباحي.'
+    })
   }
 
   const cancelAll = (): void => {
@@ -526,359 +889,714 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     stopAudio()
     stopLive()
     setBusyAgent(null)
-    setMorningBusy(false)
+    setPrepBusy(false)
   }
 
-  const statusChip = useMemo(() => {
-    if (livePhase === 'listen' || pttRec) return { text: '🎙️ عم يسمعلك…', cls: 'bg-danger/15 text-danger' }
-    if (transcribing) return { text: '📝 عم يحوّل الصوت لنص…', cls: 'bg-warning/20 text-warning' }
-    if (busyAgent) return { text: `⚙️ ${getStandupAgent(busyAgent).nameAr} عم ينفّذ…`, cls: 'bg-primary/15 text-primary' }
-    if (speakingAgent) return { text: `🔊 ${getStandupAgent(speakingAgent).nameAr} عم يحكي…`, cls: 'bg-secondary/15 text-secondary' }
-    return { text: '✨ جاهز للاجتماع', cls: 'bg-surface2 text-muted' }
-  }, [busyAgent, livePhase, pttRec, speakingAgent, transcribing])
+  const isWaveActive = pttRec || livePhase === 'listen' || !!speakingAgent
+  const activeAgentSpec = speakingAgent ? getStandupAgent(speakingAgent) : busyAgent ? getStandupAgent(busyAgent) : null
 
   return (
     <PageShell
       title="غرفة اجتماع الفريق الصباحي"
-      subtitle="واجهة هجينة بتجمع 4 وكلاء حقيقيين بأدوات Nerve الفعلية: اسمع ملخص الصباح أو احكي معهم بالصوت والكتابة."
+      subtitle="فريق وكلاء مترابط بأدوات Nerve الفعلية: بينسّقوا مع بعض، بيقرأوا من ذاكرة المشروع المشتركة، وبيحكوا بأصوات شامية مختلفة."
       action={
-        <div className="flex flex-wrap items-center gap-2">
-          <Chip cls={statusChip.cls}>{statusChip.text}</Chip>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Chip cls={pttRec || livePhase === 'listen' ? 'bg-danger/15 text-danger' : 'bg-secondary/15 text-secondary'}>
+            <span className={`h-2 w-2 rounded-full ${isWaveActive || !!busyAgent ? 'animate-pulse bg-current' : 'bg-current'}`} />
+            {pttRec || livePhase === 'listen' ? 'مباشر · عم يسمع' : speakingAgent ? `يتكلم: ${getStandupAgent(speakingAgent).nameAr}` : busyAgent ? `يشتغل: ${getStandupAgent(busyAgent).nameAr}` : 'مباشر'}
+          </Chip>
           <button
             type="button"
-            disabled={!!busyAgent || morningBusy}
-            onClick={() => void startMorningBrief()}
-            className={primaryBtn + ' flex items-center gap-1.5 text-xs'}
+            disabled={!!busyAgent || prepBusy}
+            onClick={() => void runCoordinatedPrep()}
+            className={primaryBtn + ' flex items-center gap-1.5 py-1.5 text-xs'}
           >
-            {morningBusy ? <Loader2 size={14} className="animate-spin" /> : <Sun size={14} />}
-            ابدأ ملخص الصباح
+            {prepBusy ? <Loader2 size={14} className="animate-spin" /> : <Sun size={14} />}
+            حضّر الاجتماع
           </button>
-          <button type="button" onClick={() => void exportMinutes('docx')} className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'}>
-            <FileText size={13} /> محضر Word
+          <button
+            type="button"
+            disabled={!!busyAgent || prepBusy}
+            onClick={() => (briefingVoiceBusy || speakingAgent ? stopAudio() : void playTeamBriefing())}
+            className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}
+          >
+            <Volume2 size={13} />
+            {briefingVoiceBusy || speakingAgent ? 'إيقاف الصوت' : 'اسمع الإحاطة'}
           </button>
-          <button type="button" onClick={() => void exportMinutes('md')} className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'}>
+          <button type="button" onClick={() => void exportMinutes('docx')} className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}>
+            <FileText size={13} /> Word
+          </button>
+          <button type="button" onClick={() => void exportMinutes('md')} className={ghostBtn + ' border border-outline py-1.5 text-xs'}>
             MD
           </button>
-          <button type="button" onClick={() => void saveConversation()} className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'}>
-            <MessageSquarePlus size={13} /> حفظ كمحادثة
+          {projectId && (
+            <button type="button" onClick={() => void appendToProjectState()} className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}>
+              <Pin size={13} /> حدّث STATE.md
+            </button>
+          )}
+          <button type="button" onClick={() => void saveConversation()} className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}>
+            <MessageSquarePlus size={13} /> حفظ
           </button>
         </div>
       }
     >
-      {/* Room Top Bar */}
-      <div className={cardCls + ' mb-4 flex flex-wrap items-center justify-between gap-2 p-3'}>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="flex items-center gap-1.5">
-            <FolderOpen size={14} className="text-muted" />
-            <select
-              aria-label="المشروع النشط"
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className={inputCls + ' w-auto py-1 text-xs'}
-            >
-              <option value="">بدون مشروع</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.confidential ? ' 🔒' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            type="button"
-            onClick={() => setRunMode((m) => (m === 'auto' ? 'free' : 'auto'))}
-            className="rounded-full border border-outline bg-bg/70 px-3 py-1 font-medium hover:bg-surface2"
-          >
-            {runMode === 'free' ? '🟢 مجاني بس' : '⚡ تلقائي (Orchestrator)'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (autoSpeak) stopAudio()
-              setAutoSpeak((s) => !s)
-            }}
-            className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition ${
-              autoSpeak ? 'border-primary/40 bg-primary/15 text-primary' : 'border-outline bg-bg/70 text-muted'
-            }`}
-          >
-            {autoSpeak ? <Volume2 size={13} /> : <VolumeX size={13} />}
-            {autoSpeak ? 'النطق التلقائي شغّال' : 'نطق صامت'}
-          </button>
-          {speakingAgent && (
-            <button type="button" onClick={stopAudio} className="rounded-full border border-danger/40 bg-danger/10 px-2.5 py-1 text-danger hover:bg-danger/20">
-              🔇 سكّت الصوت
-            </button>
-          )}
-        </div>
-        <div className="flex items-center gap-2 text-xs text-muted">
-          <span>
-            التوجيه:{' '}
-            <strong className="text-fg">
-              {pinnedTarget === 'auto' ? '🎯 تلقائي حسب كلامك' : `📌 ${getStandupAgent(pinnedTarget).nameAr}`}
-            </strong>
-          </span>
-          {pinnedTarget !== 'auto' && (
-            <button type="button" onClick={() => setPinnedTarget('auto')} className="rounded-full border border-outline px-2 py-0.5 hover:bg-surface2">
-              رجّع تلقائي
-            </button>
-          )}
-        </div>
-      </div>
+      {/* Two-Column Split Layout matching mockup (RTL: Right Rail + Left Main Conversational Stage) */}
+      <div className="flex flex-col gap-3 lg:flex-row">
+        {/* RIGHT PARTICIPANTS RAIL */}
+        <aside className="flex w-full shrink-0 flex-col gap-3 lg:w-[295px]">
+          <div className={cardCls + ' space-y-2.5 p-3.5'}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-secondary/20 text-secondary">
+                  <Users size={15} />
+                </span>
+                <span className="text-sm font-bold">فريق وكلاء</span>
+              </div>
+              <span className="text-[11px] text-muted">المشاركون (4)</span>
+            </div>
 
-      {notice && (
-        <div
-          className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs ${
-            notice.kind === 'ok' ? 'border-success/40 bg-success/10 text-success' : 'border-danger/40 bg-danger/10 text-danger'
-          }`}
-        >
-          <span>{notice.text}</span>
-          {notice.path && (
-            <button
-              type="button"
-              onClick={() => void window.api.files.open(notice.path!)}
-              className="rounded-full border border-current px-3 py-0.5 font-semibold hover:opacity-80"
-            >
-              فتح الملف
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* 2x2 Hybrid Agent Tiles Grid */}
-      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-        {STANDUP_AGENTS.map((agent) => {
-          const Icon = AGENT_ICON[agent.id]
-          const tile = tiles[agent.id]
-          const isBusy = busyAgent === agent.id
-          const isSpeaking = speakingAgent === agent.id
-          const isPinned = pinnedTarget === agent.id
-          const shownText = tile.streamText || tile.latestText
-
-          return (
-            <div
-              key={agent.id}
-              className={cardCls + ' flex flex-col justify-between p-4 transition-all'}
-              style={{
-                borderColor: isSpeaking || isBusy ? agent.accent : isPinned ? `${agent.accent}88` : undefined,
-                boxShadow: isSpeaking ? `0 0 0 1px ${agent.accent}, 0 10px 28px -12px ${agent.accent}90` : undefined
-              }}
-            >
-              <div>
-                <div className="mb-2.5 flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPinnedTarget((cur) => (cur === agent.id ? 'auto' : agent.id))}
-                    title="اضغط لتوجيه كل رسائلك لهذا الوكيل مباشرة"
-                    className="flex min-w-0 items-center gap-2.5 text-start"
+            <div className="space-y-2">
+              {STANDUP_AGENTS.map((agent) => {
+                const Icon = AGENT_ICON[agent.id]
+                const tile = tiles[agent.id]
+                const isBusy = busyAgent === agent.id
+                const isSpeaking = speakingAgent === agent.id
+                const isPinned = pinnedTarget === agent.id
+                return (
+                  <div
+                    key={agent.id}
+                    className="rounded-2xl border bg-bg/65 p-2.5 transition-all"
+                    style={{
+                      borderColor: isSpeaking || isBusy ? agent.accent : isPinned ? `${agent.accent}99` : undefined,
+                      boxShadow: isSpeaking ? `0 0 0 1px ${agent.accent}, 0 8px 24px -10px ${agent.accent}` : undefined
+                    }}
                   >
-                    <span
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
-                      style={{ backgroundColor: agent.accent }}
-                    >
-                      <Icon size={18} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-bold">{agent.nameAr}</span>
-                        <span className="text-[11px] text-muted" dir="ltr">
-                          {agent.nameEn}
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPinnedTarget((cur) => (cur === agent.id ? 'auto' : agent.id))}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-start"
+                        title="اضغط لتثبيت الكلام مع هذا الوكيل أو الرجوع للتوجيه التلقائي"
+                      >
+                        <span
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
+                          style={{ backgroundColor: agent.accent }}
+                        >
+                          <Icon size={16} />
                         </span>
-                        {isPinned && (
-                          <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white" style={{ backgroundColor: agent.accent }}>
-                            موجّه
-                          </span>
-                        )}
-                      </div>
-                      <div className="truncate text-[11px] text-muted">{agent.roleAr}</div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-bold">{agent.nameAr}</span>
+                            {isPinned && (
+                              <span className="rounded-full px-1.5 py-0.5 text-[9px] font-semibold text-white" style={{ backgroundColor: agent.accent }}>
+                                موجّه
+                              </span>
+                            )}
+                          </div>
+                          <div className="truncate text-[10px] text-muted">{agent.roleAr}</div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!!busyAgent || prepBusy}
+                        onClick={() => void handleSendText(agent.quickPrompt, `${agent.quickLabel} (${agent.nameAr})`)}
+                        title={agent.quickLabel}
+                        className="rounded-full p-1 text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"
+                      >
+                        <Sparkles size={13} style={{ color: agent.accent }} />
+                      </button>
                     </div>
-                  </button>
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px]">
+                      <span
+                        className="flex items-center gap-1 truncate font-medium"
+                        style={{ color: isSpeaking || isBusy ? agent.accent : undefined }}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${isSpeaking || isBusy ? 'animate-pulse bg-current' : 'bg-muted/60'}`} />
+                        {isSpeaking
+                          ? 'يتكلم الآن'
+                          : isBusy
+                            ? tile.tools.length
+                              ? `يشتغل: ${tile.tools[tile.tools.length - 1]}`
+                              : tile.progress || 'يشتغل…'
+                            : tile.latestText
+                              ? 'جاهز · عنده ملخص'
+                              : 'ينتظر'}
+                      </span>
+                      {tile.latestText && !isBusy && (
+                        <button
+                          type="button"
+                          onClick={() => (isSpeaking ? stopAudio() : void speakForAgent(agent.id, tile.latestText))}
+                          className="text-muted hover:text-fg"
+                          title="اسمع آخر رد"
+                        >
+                          {isSpeaking ? '⏹️' : '🔊'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
 
-                  {isSpeaking && (
-                    <span className="flex items-end gap-0.5 px-1.5 py-1" title="عم يحكي بالصوت">
-                      <span className="h-3 w-1 animate-pulse rounded-full" style={{ backgroundColor: agent.accent }} />
-                      <span className="h-4 w-1 animate-pulse rounded-full delay-75" style={{ backgroundColor: agent.accent }} />
-                      <span className="h-2.5 w-1 animate-pulse rounded-full delay-150" style={{ backgroundColor: agent.accent }} />
+          {/* Router Card */}
+          <div className={cardCls + ' space-y-2 p-3.5 text-xs'}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-fg">الموجّه (Router)</span>
+              {pinnedTarget !== 'auto' && (
+                <button type="button" onClick={() => setPinnedTarget('auto')} className="rounded-full border border-outline px-2 py-0.5 text-[10px] hover:bg-surface2">
+                  تلقائي
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-muted">
+              {pinnedTarget === 'auto'
+                ? 'يختار الوكيل المناسب حسب الطلب ويحافظ على تسليم المهام بين الفريق.'
+                : `موجّه حالياً إلى ${getStandupAgent(pinnedTarget).nameAr} يدوياً.`}
+            </p>
+            <div className="flex items-center justify-between gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setRunMode((m) => (m === 'auto' ? 'free' : 'auto'))}
+                className="rounded-full border border-outline bg-bg/70 px-2.5 py-1 text-[11px] hover:bg-surface2"
+              >
+                {activeProject?.confidential
+                  ? '🔒 حماية سري (قوي)'
+                  : runMode === 'free'
+                    ? '🟢 مجاني قوي'
+                    : '⚡ نماذج قوية (Orchestrator)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (autoSpeak) stopAudio()
+                  setAutoSpeak((s) => !s)
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[11px] ${
+                  autoSpeak ? 'border-primary/40 bg-primary/15 text-primary' : 'border-outline text-muted'
+                }`}
+              >
+                {autoSpeak ? <Volume2 size={12} /> : <VolumeX size={12} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Shared Team Memory Card */}
+          <div className={cardCls + ' space-y-2 p-3.5 text-xs'}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-secondary">✦ الذاكرة المشتركة</span>
+              <span className="text-[10px] text-muted">{roomCfg.memories.length}</span>
+            </div>
+            <p className="text-[10px] text-muted">ملف واحد يقرأ منه كل الوكلاء ويكتبون فيه تلقائياً</p>
+            <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+              {roomCfg.memories.length === 0 ? (
+                <span className="text-[11px] text-muted">لسا ما انحفظت حقائق بهالمجال.</span>
+              ) : (
+                roomCfg.memories.map((m) => (
+                  <span
+                    key={m.id}
+                    className="inline-flex items-center gap-1 rounded-full border border-outline bg-bg/70 px-2.5 py-1 text-[10px]"
+                    title={`بواسطة: ${m.by}`}
+                  >
+                    <strong className="text-secondary">{m.key}:</strong>
+                    <span className="max-w-[140px] truncate">{m.value}</span>
+                    <button type="button" onClick={() => void removeMemory(m.id)} aria-label="حذف" className="text-muted hover:text-danger">
+                      <X size={10} />
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+            <div className="flex items-center gap-1 pt-1">
+              <input
+                value={memKey}
+                onChange={(e) => setMemKey(e.target.value)}
+                placeholder="مفتاح…"
+                className={inputCls + ' w-20 px-2 py-1 text-[11px]'}
+              />
+              <input
+                value={memVal}
+                onChange={(e) => setMemVal(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void addManualMemory()
+                }}
+                placeholder="معلومة للفريق…"
+                className={inputCls + ' min-w-0 flex-1 px-2 py-1 text-[11px]'}
+              />
+              <button type="button" onClick={() => void addManualMemory()} className="rounded-full border border-outline p-1 hover:bg-surface2" title="إضافة للذاكرة المشتركة">
+                <Plus size={12} />
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* MAIN CONVERSATIONAL STAGE */}
+        <section className="flex min-w-0 flex-1 flex-col gap-3">
+          {/* Top Meeting & Project Pulse Strip */}
+          <div className={cardCls + ' space-y-2.5 p-3.5'}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-bold">
+                    اجتماع: {activeProject ? activeProject.name : 'الفريق الصباحي العام'}
+                  </h3>
+                  {activeProject?.confidential && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
+                      <Lock size={10} /> مشروع سري
                     </span>
                   )}
-                  {isBusy && !isSpeaking && <Loader2 size={16} className="shrink-0 animate-spin" style={{ color: agent.accent }} />}
+                  <span className="text-[11px] text-muted" dir="ltr">
+                    4 وكلاء · {formatDuration(sessionSec)}
+                  </span>
                 </div>
-
-                {isBusy && (tile.progress || tile.tools.length > 0) && (
-                  <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-                    {tile.progress && <span className="truncate">{tile.progress}</span>}
-                    {tile.tools.map((tool) => (
-                      <span key={tool} className="rounded-full bg-surface2 px-2 py-0.5 font-mono text-[10px]" dir="ltr">
-                        🔧 {tool}
-                      </span>
-                    ))}
-                  </div>
+                {projectBrief && (
+                  <p className="mt-1 line-clamp-1 text-[11px] text-muted">
+                    {projectBrief.gitBranch ? `(${projectBrief.gitBranch}) ` : ''}
+                    {projectBrief.stateSummary || 'المشروع متصل — كل الوكلاء عندهم وصول لملفاته وحالته.'}
+                    {projectBrief.pendingTasks.length > 0 ? ` · ${projectBrief.pendingTasks.length} مهام عالقة` : ''}
+                  </p>
                 )}
-
-                <div className="max-h-44 min-h-[4.5rem] overflow-y-auto rounded-2xl border border-outline/60 bg-bg/65 p-3 text-xs leading-relaxed">
-                  {shownText ? (
-                    <>
-                      <Markdown text={shownText} />
-                      {!isBusy && <FileChips text={shownText} />}
-                    </>
-                  ) : (
-                    <div className="flex h-full items-center justify-between gap-2 text-muted">
-                      <span>جاهز لمشاركتك. اضغط الإجراء السريع أو ناديه بالصوت.</span>
-                    </div>
-                  )}
-                </div>
               </div>
 
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <FolderOpen size={13} className="text-muted" />
+                  <select
+                    aria-label="المشروع النشط"
+                    value={projectId}
+                    onChange={(e) => setProjectId(e.target.value)}
+                    className={inputCls + ' w-auto py-1 text-xs'}
+                  >
+                    <option value="">بدون مشروع (عام)</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                        {p.confidential ? ' 🔒' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <button
                   type="button"
-                  disabled={!!busyAgent || morningBusy}
-                  onClick={() => void runAgentTurn(agent.id, agent.quickPrompt, { displayUserText: `${agent.quickLabel} (${agent.nameAr})` })}
-                  className="flex items-center gap-1 rounded-full border border-outline bg-surface2/70 px-3 py-1 font-medium hover:bg-surface2 disabled:opacity-40"
+                  onClick={() => {
+                    setDraftInstructions(roomCfg.instructions)
+                    setDraftAutoPrep(roomCfg.autoPrepEnabled)
+                    setDraftAutoTime(roomCfg.autoPrepTime)
+                    setPrepModalOpen(true)
+                  }}
+                  className="flex items-center gap-1.5 rounded-full border border-outline bg-bg/70 px-3 py-1 font-medium hover:bg-surface2"
                 >
-                  <Sparkles size={12} style={{ color: agent.accent }} />
-                  {agent.quickLabel}
-                </button>
-                <div className="flex items-center gap-1.5">
-                  {tile.latestText && (
-                    <button
-                      type="button"
-                      onClick={() => (isSpeaking ? stopAudio() : void speakForAgent(agent.id, tile.latestText))}
-                      className="rounded-full border border-outline px-2.5 py-1 text-[11px] hover:bg-surface2"
-                    >
-                      {isSpeaking ? '⏹️ إيقاف' : '🔊 اسمع'}
-                    </button>
+                  <Settings2 size={13} className="text-primary" />
+                  تعليمات الصباح
+                  {roomCfg.autoPrepEnabled && (
+                    <span className="rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] text-success" dir="ltr">
+                      <Clock size={9} className="inline" /> {roomCfg.autoPrepTime}
+                    </span>
                   )}
-                </div>
+                </button>
               </div>
             </div>
-          )
-        })}
-      </div>
 
-      {/* Live Hybrid Meeting Feed */}
-      <div className={cardCls + ' mb-4 p-4'}>
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <div className="text-sm font-semibold">سجل الاجتماع الحيّ ({entries.length})</div>
-          {entries.length > 0 && (
-            <button
-              type="button"
-              disabled={!!busyAgent || morningBusy}
-              onClick={() => {
-                setEntries([])
-                setTiles(emptyTiles())
-                setLastSpeaker(null)
-              }}
-              className="flex items-center gap-1 rounded-full border border-outline px-2.5 py-1 text-xs text-muted hover:text-danger disabled:opacity-40"
+            {(roomCfg.instructions || roomCfg.lastBriefAt) && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-outline/60 pt-2 text-[11px] text-muted">
+                {roomCfg.instructions && (
+                  <span className="truncate">
+                    📋 <strong className="text-fg">تعليمات التحضير:</strong> {roomCfg.instructions}
+                  </span>
+                )}
+                {roomCfg.lastBriefAt && (
+                  <span className="ms-auto shrink-0 text-[10px]">
+                    🕒 آخر تحضير: {new Date(roomCfg.lastBriefAt).toLocaleString('ar', { dateStyle: 'short', timeStyle: 'short' })}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {notice && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2 text-xs ${
+                notice.kind === 'ok' ? 'border-success/40 bg-success/10 text-success' : 'border-danger/40 bg-danger/10 text-danger'
+              }`}
             >
-              <Trash2 size={12} /> تنظيف الغرفة
-            </button>
+              <span>{notice.text}</span>
+              {notice.path && (
+                <button
+                  type="button"
+                  onClick={() => void window.api.files.open(notice.path!)}
+                  className="rounded-full border border-current px-3 py-0.5 font-semibold hover:opacity-80"
+                >
+                  فتح الملف
+                </button>
+              )}
+            </div>
           )}
-        </div>
-        {entries.length === 0 ? (
-          <p className="py-4 text-center text-xs text-muted">
-            اضغط «☀️ ابدأ ملخص الصباح» أو احكي بالمايك («شيكلي على الإيميلات»، «ابحثلي عن…»، «رتبلي أولوياتي اليوم»).
-          </p>
-        ) : (
-          <div className="max-h-60 space-y-2.5 overflow-y-auto pe-1">
-            {entries.map((e) => {
-              const spec = e.speaker === 'user' ? null : getStandupAgent(e.speaker)
-              return (
-                <div
-                  key={e.id}
-                  className={`rounded-2xl border p-3 text-xs ${
-                    e.speaker === 'user' ? 'ms-6 border-primary/30 bg-primary/10' : 'me-6 border-outline/70 bg-bg/70'
+
+          {/* Interleaved Conversational Feed + Router/Handoff Pills */}
+          <div className={cardCls + ' flex min-h-[340px] flex-1 flex-col justify-between p-4'}>
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-outline/60 pb-2 text-xs">
+              <span className="font-semibold text-muted">حوار الفريق المباشر</span>
+              {entries.length > 0 && (
+                <button
+                  type="button"
+                  disabled={!!busyAgent || prepBusy}
+                  onClick={() => {
+                    setEntries([])
+                    setTiles(emptyTiles())
+                    setActions([])
+                    setDoneActions({})
+                    setSessionSec(0)
+                    setLastSpeaker(null)
+                  }}
+                  className="flex items-center gap-1 text-muted hover:text-danger disabled:opacity-40"
+                >
+                  <Trash2 size={12} /> جلسة جديدة
+                </button>
+              )}
+            </div>
+
+            <div className="max-h-[420px] min-h-[260px] flex-1 space-y-3 overflow-y-auto pe-1">
+              {entries.length === 0 && !busyAgent && (
+                <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 text-center text-xs text-muted">
+                  <Sparkles size={22} className="text-secondary" />
+                  <p className="max-w-md leading-relaxed">
+                    اضغط <strong className="text-fg">«☀️ حضّر الاجتماع»</strong> ليشتغل الفريق مع بعض (الإيميلات ← المواعيد ← البحث ← المحرّر) ويجهّزوا الإحاطة والذاكرة المشتركة، أو اضغط <strong className="text-fg">زر الصوت</strong> تحت واحكي معهم فوراً.
+                  </p>
+                </div>
+              )}
+
+              {entries.map((e) => {
+                if (e.kind === 'route' || e.kind === 'handoff') {
+                  return (
+                    <div key={e.id} className="flex justify-center">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-secondary/50 bg-secondary/10 px-3.5 py-1 text-[11px] font-medium text-secondary">
+                        {e.kind === 'handoff' ? '🤝 ' : ''}
+                        {e.text}
+                      </span>
+                    </div>
+                  )
+                }
+
+                if (e.kind === 'user' || e.speaker === 'user') {
+                  return (
+                    <div key={e.id} className="flex flex-col items-start">
+                      <span className="mb-1 text-[10px] text-muted">أنت</span>
+                      <div className="max-w-[85%] rounded-2xl bg-gradient-to-l from-secondary to-primary px-4 py-2.5 text-xs leading-relaxed text-white shadow-sm">
+                        {e.text}
+                      </div>
+                    </div>
+                  )
+                }
+
+                const spec = getStandupAgent(e.speaker)
+                const Icon = AGENT_ICON[e.speaker]
+                const isSpeakingNow = speakingAgent === e.speaker && tiles[e.speaker].latestText === e.text
+                return (
+                  <div key={e.id} className="flex flex-col items-end">
+                    <div className="mb-1 flex items-center gap-2 text-[11px]">
+                      <span className="text-muted">
+                        {new Date(e.at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <span className="font-bold" style={{ color: spec.accent }}>
+                        {spec.nameAr}
+                      </span>
+                      <span className="flex h-5 w-5 items-center justify-center rounded-lg text-white" style={{ backgroundColor: spec.accent }}>
+                        <Icon size={11} />
+                      </span>
+                    </div>
+                    <div
+                      className="max-w-[88%] rounded-2xl border bg-bg/85 px-4 py-3 text-xs leading-relaxed shadow-sm"
+                      style={{ borderColor: isSpeakingNow ? spec.accent : undefined }}
+                    >
+                      <Markdown text={e.text} />
+                      <FileChips text={e.text} />
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-outline/50 pt-1.5 text-[10px] text-muted">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {e.tools?.map((t) => (
+                            <span key={t} className="rounded-full bg-surface2 px-2 py-0.5 font-mono" dir="ltr">
+                              ✓ {t}
+                            </span>
+                          ))}
+                          {!!e.savedMemoryKeys?.length && (
+                            <span className="rounded-full bg-secondary/15 px-2 py-0.5 text-secondary">
+                              ✦ حفظ بالذاكرة: {e.savedMemoryKeys.join('، ')}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => (isSpeakingNow ? stopAudio() : void speakForAgent(spec.id, e.text))}
+                          className="rounded-full border border-outline px-2 py-0.5 hover:bg-surface2 hover:text-fg"
+                        >
+                          {isSpeakingNow ? '⏹️ إيقاف' : '🔊 اسمع'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+
+              {/* Live streaming bubble while active agent works */}
+              {busyAgent && (
+                <div className="flex flex-col items-end">
+                  <div className="mb-1 flex items-center gap-2 text-[11px]">
+                    <span className="font-bold" style={{ color: getStandupAgent(busyAgent).accent }}>
+                      {getStandupAgent(busyAgent).nameAr} · يشتغل الآن
+                    </span>
+                    <Loader2 size={12} className="animate-spin" style={{ color: getStandupAgent(busyAgent).accent }} />
+                  </div>
+                  <div
+                    className="max-w-[88%] rounded-2xl border bg-bg/75 px-4 py-3 text-xs leading-relaxed"
+                    style={{ borderColor: getStandupAgent(busyAgent).accent }}
+                  >
+                    {tiles[busyAgent].streamText ? (
+                      <Markdown text={tiles[busyAgent].streamText} />
+                    ) : (
+                      <span className="text-muted">{tiles[busyAgent].progress || 'عم يجهّز الرد…'}</span>
+                    )}
+                    {tiles[busyAgent].tools.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
+                        {tiles[busyAgent].tools.map((t) => (
+                          <span key={t} className="rounded-full bg-surface2 px-2 py-0.5 font-mono" dir="ltr">
+                            🔧 {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Inline Action Approval Cards */}
+              {actions.length > 0 && (
+                <div className="space-y-2 border-t border-outline/60 pt-2">
+                  {actions.map((act) => {
+                    const statusText = doneActions[act.id]
+                    return (
+                      <div key={act.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-fg">
+                            {act.kind === 'email_draft' ? '✉️ مسودة إيميل جاهزة للموافقة: ' : '📌 مهمة مقترحة: '}
+                            {act.title}
+                          </div>
+                          {act.body && <div className="mt-0.5 line-clamp-2 text-[11px] text-muted">{act.body}</div>}
+                          {statusText && <div className="mt-1 text-[11px] font-semibold text-success">{statusText}</div>}
+                        </div>
+                        {!statusText && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void runActionCard(act)}
+                              className="flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+                            >
+                              <Check size={12} /> {act.kind === 'email_draft' ? 'ابعت الإيميل' : 'أضف للـ Todo'}
+                            </button>
+                            {act.kind === 'email_draft' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPinnedTarget('editor')
+                                  setShowTextDock(true)
+                                  setInput(`عدّل مسودة "${act.title}": `)
+                                }}
+                                className="rounded-full border border-outline bg-surface px-2.5 py-1 text-[11px] hover:bg-surface2"
+                              >
+                                ✏️ عدّل
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setActions((prev) => prev.filter((x) => x.id !== act.id))}
+                              className="rounded-full p-1 text-muted hover:text-danger"
+                              title="تجاهل"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div ref={feedBottomRef} />
+            </div>
+          </div>
+
+          {/* BOTTOM VOICE-FIRST WAVEFORM DOCK */}
+          <div className={cardCls + ' space-y-2.5 p-3'}>
+            <div className="flex items-center justify-between gap-3">
+              {/* Glowing Voice Orb + Live Toggle */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!!busyAgent || prepBusy || transcribing}
+                  onClick={() => void togglePushToTalk()}
+                  title={pttRec ? 'أوقف وأرسل الكلام' : 'اضغط واحكي (Google Fast STT)'}
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-all ${
+                    pttRec
+                      ? 'animate-pulse bg-danger shadow-[0_0_24px_rgba(239,68,68,0.65)]'
+                      : 'bg-gradient-to-br from-secondary to-primary shadow-[0_0_22px_rgba(0,180,216,0.45)] hover:scale-105'
                   }`}
                 >
-                  <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-bold" style={spec ? { color: spec.accent } : undefined}>
-                      {e.speakerName}
-                    </span>
-                    <span className="text-muted">
-                      {new Date(e.at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                  <Markdown text={e.text} />
-                  <FileChips text={e.text} />
+                  {pttRec ? <MicOff size={20} /> : <Mic size={20} />}
+                </button>
+                <button
+                  type="button"
+                  disabled={prepBusy}
+                  onClick={() => void toggleLiveMeeting()}
+                  title="اجتماع حيّ مستمر (استماع ونطق متواصل)"
+                  className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                    livePhase ? 'border-secondary bg-secondary text-white' : 'border-outline bg-bg/70 hover:bg-surface2'
+                  }`}
+                >
+                  <Radio size={13} className={livePhase === 'listen' ? 'animate-pulse' : ''} />
+                  {livePhase ? 'إيقاف الحيّ' : 'حيّ مستمر'}
+                </button>
+              </div>
+
+              {/* Animated Waveform Centerpiece */}
+              <div className="flex min-w-0 flex-1 flex-col items-center justify-center">
+                <div className="flex h-9 items-center justify-center gap-1">
+                  {WAVE_HEIGHTS.map((h, i) => (
+                    <span
+                      key={i}
+                      className={`w-1 rounded-full bg-gradient-to-t from-secondary to-primary transition-all duration-150 ${
+                        isWaveActive ? 'animate-pulse' : 'opacity-45'
+                      }`}
+                      style={{
+                        height: isWaveActive ? `${Math.max(8, Math.min(36, h))}px` : `${Math.max(5, Math.round(h * 0.4))}px`,
+                        animationDelay: `${(i % 6) * 70}ms`
+                      }}
+                    />
+                  ))}
                 </div>
-              )
-            })}
+                <span className="text-[11px] text-muted">
+                  {transcribing
+                    ? '⚡ عم يحلّل صوتك عبر Google / Gemini…'
+                    : pttRec
+                      ? '🎙️ عم يسمعلك — اضغط الزر مرة تانية للإرسال'
+                      : livePhase === 'listen'
+                        ? '🗣️ عم يسمع تلقائياً — احكي مباشرة…'
+                        : activeAgentSpec
+                          ? `${activeAgentSpec.nameAr} ${speakingAgent ? 'عم يحكي…' : 'عم يشتغل…'}`
+                          : 'اضغط للتحدث · أو اكتب رسالة للفريق'}
+                </span>
+              </div>
+
+              {/* Keyboard Toggle + Stop Button */}
+              <div className="flex items-center gap-1.5">
+                {(busyAgent || prepBusy || speakingAgent) && (
+                  <button
+                    type="button"
+                    onClick={cancelAll}
+                    className="flex items-center gap-1 rounded-full bg-danger px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    <Square size={12} /> إيقاف
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowTextDock((v) => !v)}
+                  className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs ${
+                    showTextDock ? 'border-primary/40 bg-primary/15 text-primary' : 'border-outline bg-bg/70 hover:bg-surface2'
+                  }`}
+                >
+                  <Keyboard size={14} /> نص
+                </button>
+              </div>
+            </div>
+
+            {showTextDock && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-outline/60 pt-2">
+                <select
+                  aria-label="توجيه الرسالة لوكيل"
+                  value={pinnedTarget}
+                  onChange={(e) => setPinnedTarget(e.target.value as StandupAgentId | 'auto')}
+                  className={inputCls + ' w-auto py-1.5 text-xs'}
+                >
+                  <option value="auto">🎯 الموجّه التلقائي</option>
+                  {STANDUP_AGENTS.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nameAr}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      void handleSendText(input)
+                    }
+                  }}
+                  placeholder="اكتب طلبك للفريق (مثلاً: جهّزلي ملخص عن عميل كذا وشيك إذا بعت إيميل)…"
+                  className={inputCls + ' min-w-[220px] flex-1 py-1.5 text-xs'}
+                />
+                <button
+                  type="button"
+                  disabled={!input.trim() || !!busyAgent || prepBusy || transcribing}
+                  onClick={() => void handleSendText(input)}
+                  className={primaryBtn + ' flex items-center gap-1 py-1.5 text-xs'}
+                >
+                  <Send size={13} /> إرسال
+                </button>
+              </div>
+            )}
           </div>
-        )}
+        </section>
       </div>
 
-      {/* Bottom Meet-Style Voice + Text Control Dock */}
-      <div className={cardCls + ' flex flex-wrap items-center gap-2 p-3'}>
-        <button
-          type="button"
-          disabled={!!busyAgent || morningBusy || transcribing}
-          onClick={() => void togglePushToTalk()}
-          className={`flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition ${
-            pttRec ? 'bg-danger text-white shadow-sm' : 'border border-outline bg-surface2 hover:bg-outline/30'
-          }`}
+      {/* Morning Instructions & Daily Auto-Prep Modal */}
+      {prepModalOpen && (
+        <Modal
+          title={activeProject ? `تعليمات التحضير الصباحي — ${activeProject.name}` : 'تعليمات التحضير الصباحي (عام)'}
+          onClose={() => setPrepModalOpen(false)}
         >
-          {pttRec ? <MicOff size={15} /> : <Mic size={15} />}
-          {pttRec ? 'أوقف وأرسل' : 'اضغط واحكي'}
-        </button>
-
-        <button
-          type="button"
-          disabled={morningBusy}
-          onClick={() => void toggleLiveMeeting()}
-          className={`flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition ${
-            livePhase ? 'bg-secondary text-white shadow-sm' : 'border border-outline bg-surface2 hover:bg-outline/30'
-          }`}
-        >
-          <Radio size={15} className={livePhase === 'listen' ? 'animate-pulse' : ''} />
-          {livePhase ? 'أنهي الاجتماع الحيّ' : 'اجتماع حيّ مستمر'}
-        </button>
-
-        <select
-          aria-label="توجيه الرسالة لوكيل محدد"
-          value={pinnedTarget}
-          onChange={(e) => setPinnedTarget(e.target.value as StandupAgentId | 'auto')}
-          className={inputCls + ' w-auto py-1.5 text-xs'}
-        >
-          <option value="auto">🎯 توجيه تلقائي</option>
-          {STANDUP_AGENTS.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.nameAr}
-            </option>
-          ))}
-        </select>
-
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              void handleSendText(input)
-            }
-          }}
-          placeholder="اكتب طلبك للفريق (أو احكي بالمايك)…"
-          className={inputCls + ' min-w-[200px] flex-1 py-1.5 text-xs'}
-        />
-
-        {busyAgent || morningBusy ? (
-          <button
-            type="button"
-            onClick={cancelAll}
-            className="flex items-center gap-1 rounded-full bg-danger px-4 py-2 text-xs font-semibold text-white"
-          >
-            <Square size={13} /> إيقاف
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={!input.trim() || transcribing}
-            onClick={() => void handleSendText(input)}
-            className={primaryBtn + ' flex items-center gap-1 py-2 text-xs'}
-          >
-            <Send size={13} /> إرسال
-          </button>
-        )}
-      </div>
+          <div className="space-y-3 text-xs">
+            <p className="text-muted">
+              اكتب شو بدك الفريق يجهّزه تلقائياً كل صبح قبل ما تدخل الاجتماع. رح يتسجّل بالذاكرة المشتركة لكل الوكلاء الأربعة بهالمشروع.
+            </p>
+            <textarea
+              rows={5}
+              value={draftInstructions}
+              onChange={(e) => setDraftInstructions(e.target.value)}
+              placeholder="مثال: افحص إيميلات مجلد Work، قارنها بمواعيد اليوم بالتقويم، وإذا ما وصل رد من العميل خلّي المحرّر يجهّز مسودة متابعة وخطة بديلة."
+              className={inputCls}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline bg-bg/60 p-3">
+              <label className="flex cursor-pointer items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={draftAutoPrep}
+                  onChange={(e) => setDraftAutoPrep(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                تشغيل التحضير التلقائي يومياً بالخلفية
+              </label>
+              <input
+                type="time"
+                dir="ltr"
+                disabled={!draftAutoPrep}
+                value={draftAutoTime}
+                onChange={(e) => setDraftAutoTime(e.target.value)}
+                className={inputCls + ' w-auto py-1 disabled:opacity-40'}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setPrepModalOpen(false)} className={ghostBtn}>
+                إلغاء
+              </button>
+              <button type="button" onClick={() => void savePrepModal()} className={primaryBtn}>
+                حفظ التعليمات
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </PageShell>
   )
 }

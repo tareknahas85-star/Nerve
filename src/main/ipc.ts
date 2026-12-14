@@ -2,6 +2,7 @@ import { ipcMain, type WebContents } from 'electron'
 import { analyzeRequest, looksToolish, type Analysis } from '../core/master'
 import { normalizeOrchestratorMode, type OrchestratorMode } from '../core/orchestrator'
 import { standupPersonaPrompt } from '../core/standup-room'
+import { registerStandupHandlers } from './standup-ipc'
 import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-route'
 import { getSkillsDir } from '../core/paths'
 import { skillCatalog } from '../skills/loader'
@@ -84,6 +85,7 @@ export function registerIpcHandlers(): void {
   registerHealthCheck()
   registerNetHealthHandlers()
   registerLearnHandlers()
+  registerStandupHandlers()
 
   type Hist = { role: 'user' | 'assistant'; content: string }[]
   type LastRun = { userMsg: string; analysis: Analysis; tried: string[]; masterMs: number; history: Hist; projectId: string | null }
@@ -277,6 +279,12 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           }
           const project = projectId ? (listProjects().projects.find((p) => p.id === projectId) ?? null) : null
           setTabProject(project)
+          // Standup agents always route to strong, tool-capable models (and force complex when a project is active or Editor runs).
+          if (o.persona?.startsWith('standup-')) {
+            if (analysis.complexity === 'simple') analysis = { ...analysis, complexity: 'medium' }
+            if (o.persona === 'standup-editor' || project) analysis = { ...analysis, complexity: 'complex' }
+            if (o.persona !== 'standup-editor') analysis = { ...analysis, need_tools: true }
+          }
           const projectCtx = project ? buildProjectContext(project) : undefined
           const mem = memoryPrompt(projectId)
           const mm = masterMemoryPrompt(projectId, userMsg)

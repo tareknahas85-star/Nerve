@@ -66,7 +66,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5">
               <span className="text-base font-bold tracking-tight">Nerve</span>
-              <span className="rounded-full bg-secondary/15 px-2 py-0.5 text-[10px] font-semibold text-secondary">v1.4</span>
+              <span className="rounded-full bg-secondary/15 px-2 py-0.5 text-[10px] font-semibold text-secondary">v1.5</span>
             </div>
             <div className="truncate text-[11px] text-muted">جهازك العصبي الرقمي</div>
           </div>
