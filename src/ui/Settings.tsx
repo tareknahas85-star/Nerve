@@ -79,7 +79,7 @@ function ThemePanel() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-sm font-semibold">المظهر والهوية (Theme)</div>
-          <div className="text-xs text-muted">اختر بين الوضع الفاتح والداكن أو بدّل بين ثيمات نيرف و«ثيم tana lap» بنقرة.</div>
+          <div className="text-xs text-muted">اختر بين الوضع الفاتح والداكن أو بدّل بين ثيمات نيرف و«ثيم tana lab» بنقرة.</div>
         </div>
         <div className="flex items-center gap-1.5 rounded-full border border-outline bg-bg p-1 text-xs">
           <button
@@ -136,7 +136,7 @@ function ThemePanel() {
           }}
         >
           <img src={tanalabMarkLight} alt="" className="h-4 w-4 object-contain" />
-          ثيم tana lap · فاتح
+          ثيم tana lab · فاتح
         </button>
         <button
           type="button"
@@ -147,7 +147,7 @@ function ThemePanel() {
           }}
         >
           <img src={tanalabMarkDark} alt="" className="h-4 w-4 object-contain" />
-          ثيم tana lap · داكن
+          ثيم tana lab · داكن
         </button>
       </div>
     </div>

@@ -119,7 +119,7 @@ function Avatar({ model }: { model?: string; pin?: boolean } = {}): ReactElement
       >
         <img
           src={theme === 'dark' ? tanalabMarkDark : tanalabMarkLight}
-          alt="tana lap"
+          alt="tana lab"
           className="h-[22px] w-[22px] object-contain"
           draggable={false}
         />
