@@ -119,7 +119,7 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
     .slice(0, 1000)
   // 5.17.3: الطلب الصغير (تحية/سؤال قصير/تاريخ/طقس) بدون أدوات: المحلي أولاً، وبعدو أول مجاني شغّال.
   // ما بينطبق على مشروع سري ولا على موديل مختار يدوياً ولا على طلبات الملفات/التنفيذ.
-  if (!go && !project && !picked1 && !buildReq && (!mode || mode.kind === 'free' || mode.kind === 'auto') && !(history.length > 0 && looksToolish(recentUserCtx)) && isTrivialChat(userInput)) {
+  if (!go && !project && !picked1 && !buildReq && !fresh && !needsBrowser(ri) && (!mode || mode.kind === 'free' || mode.kind === 'auto') && !(history.length > 0 && looksToolish(recentUserCtx)) && isTrivialChat(userInput)) {
     const live = await liveContext(userInput)
     const weatherFailed = WEATHER_RE.test(userInput) && isWeatherError(live)
     // بدون أدوات: نشيل تعليمات "استدعِ أداة" (FRESH/LOCATION) لأنها بتضلّل الموديل، والمعلومة الحيّة جاية من البرنامج.
@@ -171,5 +171,5 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
       triedModels: [] as string[]
     }
   }
-  return executeWithFallback(modelsToTry, modelInput(userInput, history), analysis, systemPrompt, toolset, history, { requireTools: (buildReq || go) && !!toolset?.defs.length })
+  return executeWithFallback(modelsToTry, modelInput(userInput, history), analysis, systemPrompt, toolset, history, { requireTools: (buildReq || go || needsBrowser(ri)) && !!toolset?.defs.length })
 }
