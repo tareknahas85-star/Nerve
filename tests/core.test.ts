@@ -2403,3 +2403,33 @@ test('Nerve v1.3.1: تفعيل أدوات المتصفح والويب تلقائ
 
   assert.equal(needsBrowser('ستعمل ادواتك و عندك المتصفح الداخلي او متصفح كروم تبعي'), true)
 })
+
+test('Nerve v1.4.0: غرفة اجتماع الفريق الصوتي — التوجيه الذكي، البيرسونا، وتنسيق المحضر', async () => {
+  const { STANDUP_AGENTS, pickStandupAgent, standupPersonaPrompt, formatStandupTranscript } = await import('../src/core/standup-room')
+
+  assert.equal(STANDUP_AGENTS.length, 4)
+  assert.deepEqual(
+    STANDUP_AGENTS.map((a) => a.id),
+    ['email', 'research', 'meeting', 'editor']
+  )
+  assert.equal(new Set(STANDUP_AGENTS.map((a) => a.persona)).size, 4)
+
+  assert.equal(pickStandupAgent('بدنا نرسل رسالة لمحمد على الإيميل'), 'email')
+  assert.equal(pickStandupAgent('احكيلي إياها', 'email'), 'email')
+  assert.equal(pickStandupAgent('ابعتها', 'email'), 'email')
+  assert.equal(pickStandupAgent('ابحثلي عن أجدد موديلات OpenRouter اليوم'), 'research')
+  assert.equal(pickStandupAgent('شو عندي مواعيد وأولويات اليوم بالتقويم؟'), 'meeting')
+  assert.equal(pickStandupAgent('صيغلي مسودة عرض مرتبة للمشروع'), 'editor')
+
+  assert.match(standupPersonaPrompt('standup-email'), /Email Agent/)
+  assert.match(standupPersonaPrompt('standup-research'), /Researcher/)
+  assert.equal(standupPersonaPrompt('designer'), '')
+
+  const transcript = formatStandupTranscript([
+    { id: '1', speaker: 'user', speakerName: 'أنت', text: 'شيك على الإيميلات', at: 1700000000000 },
+    { id: '2', speaker: 'email', speakerName: 'وكيل الإيميلات', text: 'عندك إيميل مهم من أحمد', at: 1700000010000, tools: ['google-workspace__search_gmail_messages'] }
+  ])
+  assert.match(transcript, /### أنت/)
+  assert.match(transcript, /### وكيل الإيميلات/)
+  assert.match(transcript, /google-workspace__search_gmail_messages/)
+})

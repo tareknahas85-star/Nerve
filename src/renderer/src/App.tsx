@@ -24,6 +24,7 @@ import type { ChatMode, ConversationSummary, ProjectInfo, StoredMessage } from '
 const CreativeStudioPage = lazy(() => import('../../ui/CreativeStudioPage').then((m) => ({ default: m.CreativeStudioPage })))
 const ModelsPage = lazy(() => import('../../ui/ModelsPage').then((m) => ({ default: m.ModelsPage })))
 const ProjectsPage = lazy(() => import('../../ui/ProjectsPage').then((m) => ({ default: m.ProjectsPage })))
+const StandupRoomPage = lazy(() => import('../../ui/StandupRoomPage').then((m) => ({ default: m.StandupRoomPage })))
 const SchedulePage = lazy(() => import('../../ui/SchedulePage').then((m) => ({ default: m.SchedulePage })))
 const TasksReportPage = lazy(() => import('../../ui/TasksReportPage').then((m) => ({ default: m.TasksReportPage })))
 const Settings = lazy(() => import('../../ui/Settings').then((m) => ({ default: m.Settings })))
@@ -65,7 +66,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5">
               <span className="text-base font-bold tracking-tight">Nerve</span>
-              <span className="rounded-full bg-secondary/15 px-2 py-0.5 text-[10px] font-semibold text-secondary">v1.3</span>
+              <span className="rounded-full bg-secondary/15 px-2 py-0.5 text-[10px] font-semibold text-secondary">v1.4</span>
             </div>
             <div className="truncate text-[11px] text-muted">جهازك العصبي الرقمي</div>
           </div>
@@ -755,7 +756,7 @@ function Shell(): ReactElement {
         {activeNav === 'spaces' && (
           <Hub
             title="مساحات العمل"
-            subtitle="مشاريعك، دفترك الذكي، الملاحظات، المهام المجدولة، والترجمة بمكان واحد"
+            subtitle="مشاريعك، اجتماع الفريق الصوتي، دفترك الذكي، الملاحظات، المهام المجدولة، والترجمة بمكان واحد"
             storageKey="nerve.spaces.tab"
             tabs={[
               {
@@ -763,6 +764,7 @@ function Shell(): ReactElement {
                 label: '📁 المشاريع',
                 node: <Suspense fallback={PageFallback}><ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} /></Suspense>
               },
+              { id: 'standup', label: '🎙️ اجتماع الفريق', node: <Suspense fallback={PageFallback}><StandupRoomPage onOpenConv={(id) => void openConv(id)} /></Suspense> },
               { id: 'notebook', label: '📘 الدفتر الذكي', node: <Suspense fallback={PageFallback}><NotebookPage /></Suspense> },
               { id: 'todo', label: '✅ الملاحظات والمهام', node: <Suspense fallback={PageFallback}><TodoPage /></Suspense> },
               { id: 'schedule', label: '⏰ المهام المجدولة', node: <Suspense fallback={PageFallback}><SchedulePage onOpenConv={(id) => void openConv(id)} /></Suspense> },
@@ -793,7 +795,25 @@ function Shell(): ReactElement {
             ]}
           />
         )}
-        <CommandPalette pages={NAV_ITEMS.map((n) => ({ id: n.id, label: n.label }))} convs={convs.map((c) => ({ id: c.id, title: c.title }))} onPage={(id) => setActiveNav(id as Nav)} onOpenConv={(id) => void openConv(id)} onNewChat={() => { newTab(null); setActiveNav('chat') }} />
+        <CommandPalette
+          pages={[...NAV_ITEMS.map((n) => ({ id: n.id, label: n.label })), { id: 'standup', label: '🎙️ غرفة اجتماع الفريق' }]}
+          convs={convs.map((c) => ({ id: c.id, title: c.title }))}
+          onPage={(id) => {
+            if (id === 'standup') {
+              try {
+                localStorage.setItem('nerve.spaces.tab', 'standup')
+              } catch {
+                /* ignore */
+              }
+              window.dispatchEvent(new CustomEvent('nerve:hub-tab', { detail: { key: 'nerve.spaces.tab', id: 'standup' } }))
+              setActiveNav('spaces')
+              return
+            }
+            setActiveNav(id as Nav)
+          }}
+          onOpenConv={(id) => void openConv(id)}
+          onNewChat={() => { newTab(null); setActiveNav('chat') }}
+        />
         <WhatsNew />
         <UpdatePrompt />
       </main>

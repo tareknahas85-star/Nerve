@@ -1,6 +1,7 @@
 import { ipcMain, type WebContents } from 'electron'
 import { analyzeRequest, looksToolish, type Analysis } from '../core/master'
 import { normalizeOrchestratorMode, type OrchestratorMode } from '../core/orchestrator'
+import { standupPersonaPrompt } from '../core/standup-room'
 import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-route'
 import { getSkillsDir } from '../core/paths'
 import { skillCatalog } from '../skills/loader'
@@ -280,11 +281,12 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           const mem = memoryPrompt(projectId)
           const mm = masterMemoryPrompt(projectId, userMsg)
           const personaHint =
-            o.persona === 'designer'
+            standupPersonaPrompt(o.persona) ||
+            (o.persona === 'designer'
               ? 'دور التخصص: أنت الآن تساعد مصمماً وصانع محتوى إبداعي. ركّز على الأفكار البصرية، الألوان، التايبوغرافي، وصياغة البرومبتات الدقيقة.'
               : o.persona === 'architect'
                 ? 'دور التخصص: أنت الآن تساعد مهندساً معمارياً ومصمم ديكور. ركّز على توزيع المساحات، الإضاءة، المواد، تحليل المخططات، وجداول الكميات الواضحة.'
-                : ''
+                : '')
           const extra = [personaHint, projectCtx, mm?.text, mem?.text].filter(Boolean).join('\n\n') || undefined
           const execStart = Date.now()
           resetCouncilTrace()
