@@ -139,10 +139,6 @@ function completionStatus(verdict?: 'PASS' | 'FAIL' | 'UNKNOWN'): string {
 }
 
 /** 5.14.0: سجل تشغيل آلي (من البرنامج مو من الموديل) بيتضاف لآخر رد مهام التنفيذ: مين اشتغل، شو فشل، وليش. */
-// Never jump ahead of free models or personal Google subscription with a paid API model.
-function fastGeminiRoute(models: string[], _userInput: string): string[] {
-  return models
-}
 // وضع بناء مشروع + منفّذ مخصص (من Settings > roles) + شغل فيه أدوات: الموديل المخصص يصير أول واحد.
 // الباقي يبقى كاحتياطي بالترتيب العادي.
 function customExecutorFirst(models: string[], toolset?: Toolset | null): string[] {
@@ -180,7 +176,7 @@ export async function executeWithFallback(
   opts: { requireTools?: boolean; escalate?: boolean; costGate?: CostGate } = {}
 ): Promise<FallbackResult> {
   // 5.17.8: بناء مشروع مع أدوات تحكم بالجهاز: موديلات apinex المجانية ما بتنفّذ بثقة، ما بننزّل مهمة تنفيذ عليها. إذا ما بقي غيرها نوقف برسالة واضحة.
-  let list = customExecutorFirst(fastGeminiRoute(models, userInput), toolset)
+  let list = customExecutorFirst(models, toolset)
   const isEng = (m: string): boolean => (m === GEMINI_CLI || m.startsWith('cli:gemini:')) ? hasAgySubscription() : (isCliModel(m) || isAgentEngine(m))
   // 5.21.17: منفّذ مختار بإيدك + المايسترو مطفي: بيشتغل هو وحدو. إذا فشل بنوقف ونقلك السبب، بدون تحويل صامت لموديل تاني.
   {

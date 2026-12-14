@@ -299,13 +299,14 @@ async function probe(url: string, pick: (j: any) => string[]): Promise<string[] 
 }
 
 export async function detectLocalModels(): Promise<LocalRuntime[]> {
-  let [ollama, lmstudio, jan, llamacpp, vllm] = await Promise.all([
+  const [initialOllama, lmstudio, jan, llamacpp, vllm] = await Promise.all([
     probe('http://127.0.0.1:11434/api/tags', (j) => (j.models ?? []).map((m: { name: string }) => m.name)),
     probe('http://127.0.0.1:1234/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id)),
     probe('http://127.0.0.1:1337/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id)),
     probe('http://127.0.0.1:8080/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id)),
     probe('http://127.0.0.1:8000/v1/models', (j) => (j.data ?? []).map((m: { id: string }) => m.id))
   ])
+  let ollama = initialOllama
   if (!ollama && (await ensureOllama().catch(() => false))) {
     ollama = await probe('http://127.0.0.1:11434/api/tags', (j) => (j.models ?? []).map((m: { name: string }) => m.name))
   }

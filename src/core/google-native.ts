@@ -185,7 +185,7 @@ export const googleNativeFetch: typeof fetch = async (input, init) => {
     const { text, calls } = readParts(cand, 0)
     return json(200, {
       id, object: 'chat.completion', created, model,
-      choices: [{ index: 0, finish_reason: finish(cand?.finishReason, calls.length > 0), message: { role: 'assistant', content: text || (calls.length ? null : ''), ...(calls.length ? { tool_calls: calls.map(({ index: _i, ...c }) => c) } : {}) } }],
+      choices: [{ index: 0, finish_reason: finish(cand?.finishReason, calls.length > 0), message: { role: 'assistant', content: text || (calls.length ? null : ''), ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: c.type, function: c.function })) } : {}) } }],
       usage: usageOf(j.usageMetadata)
     })
   }

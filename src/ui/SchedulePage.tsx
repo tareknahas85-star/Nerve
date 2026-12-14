@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { askConfirm } from './components/confirm'
 import { Clock, Loader2, Play, Plus, Trash2 } from 'lucide-react'
 import type { ProjectInfo, ScheduleInfo } from '../preload/index.d'
@@ -17,7 +17,7 @@ function when(t: ScheduleInfo): string {
   return `كل يوم الساعة ${t.time}${zone}`
 }
 
-export function SchedulePage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}) {
+export function SchedulePage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}): ReactElement {
   const [tasks, setTasks] = useState<ScheduleInfo[]>([])
   const [running, setRunning] = useState<string[]>([])
   const [projects, setProjects] = useState<ProjectInfo[]>([])
@@ -31,11 +31,24 @@ export function SchedulePage({ onOpenConv }: { onOpenConv?: (id: string) => void
     setRunning(r.running)
   }, [])
   useEffect(() => {
-    void load()
-    void window.api.projects.list().then((d) => setProjects(d.projects))
-    const t = setInterval(() => void load(), 4000)
-    return () => clearInterval(t)
-  }, [load])
+    let alive = true
+    const sync = (): void => {
+      void window.api.schedules.list().then((r) => {
+        if (!alive) return
+        setTasks(r.tasks)
+        setRunning(r.running)
+      })
+    }
+    sync()
+    void window.api.projects.list().then((d) => {
+      if (alive) setProjects(d.projects)
+    })
+    const t = setInterval(sync, 4000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [])
 
   const save = async (): Promise<void> => {
     if (form.kind === 'once' && !form.runAt) return setError('اختار التاريخ والوقت')

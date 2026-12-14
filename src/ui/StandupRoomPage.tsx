@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import {
   Check,
   Clock,
@@ -43,6 +43,7 @@ import {
 import { Chip, Modal, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 import { Markdown } from './Markdown'
 import { FileChips } from './FileChips'
+import { captureVoiceUtterance } from './voice-capture'
 
 const AGENT_ICON: Record<StandupAgentId, typeof Mail> = {
   email: Mail,
@@ -98,7 +99,7 @@ function formatDuration(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}) {
+export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}): ReactElement {
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [projectId, setProjectId] = useState<string>('')
   const [projectBrief, setProjectBrief] = useState<ProjectBriefView | null>(null)
@@ -136,16 +137,19 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const activeProject = useMemo(() => projects.find((p) => p.id === projectId) ?? null, [projects, projectId])
 
   const entriesRef = useRef<StandupEntry[]>(entries)
-  entriesRef.current = entries
   const lastSpeakerRef = useRef<StandupAgentId | null>(lastSpeaker)
-  lastSpeakerRef.current = lastSpeaker
   const roomCfgRef = useRef<StandupProjectConfig>(roomCfg)
-  roomCfgRef.current = roomCfg
   const briefRef = useRef<ProjectBriefView | null>(projectBrief)
-  briefRef.current = projectBrief
   const tilesRef = useRef(tiles)
-  tilesRef.current = tiles
   const mountedRef = useRef(true)
+
+  useEffect(() => {
+    entriesRef.current = entries
+    lastSpeakerRef.current = lastSpeaker
+    roomCfgRef.current = roomCfg
+    briefRef.current = projectBrief
+    tilesRef.current = tiles
+  })
 
   const pttRef = useRef<MediaRecorder | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -180,17 +184,18 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         setRoomCfg(cfg)
       })
       .catch(() => undefined)
-    if (projectId) {
-      void window.api.projects
-        .brief(projectId)
-        .then((b) => {
-          if (!alive || !mountedRef.current) return
-          setProjectBrief(b)
-        })
-        .catch(() => setProjectBrief(null))
-    } else {
-      setProjectBrief(null)
+    if (!projectId) {
+      return () => {
+        alive = false
+      }
     }
+    void window.api.projects
+      .brief(projectId)
+      .then((b) => {
+        if (!alive || !mountedRef.current) return
+        setProjectBrief(b)
+      })
+      .catch(() => setProjectBrief(null))
     return () => {
       alive = false
     }
@@ -362,140 +367,145 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
   const invokeSingleAgent = useCallback(
     async (
-      agentId: StandupAgentId,
-      promptText: string,
+      startAgentId: StandupAgentId,
+      startPromptText: string,
       opts?: { hop?: number; speakOverride?: boolean; recentHuddleOverride?: { by: string; text: string }[] }
     ): Promise<{ cleanText: string; canceled: boolean }> => {
-      const spec = getStandupAgent(agentId)
-      const tabId = `standup-${agentId}`
-      const hop = opts?.hop ?? 0
+      let agentId = startAgentId
+      let promptText = startPromptText
+      let recentOverride = opts?.recentHuddleOverride
+      let lastCleanReply = ''
 
-      stopAudio()
-      setLastSpeaker(agentId)
-      setBusyAgent(agentId)
-      busyTabRef.current = tabId
-      liveToolsRef.current[agentId] = []
-      setTiles((prev) => ({
-        ...prev,
-        [agentId]: { ...prev[agentId], streamText: '', progress: 'عم يفكّر وينفّذ…', tools: [] }
-      }))
+      for (let hop = opts?.hop ?? 0; hop <= 2; hop++) {
+        const spec = getStandupAgent(agentId)
+        const tabId = `standup-${agentId}`
 
-      const recentHuddle =
-        opts?.recentHuddleOverride ??
-        entriesRef.current
-          .filter((e) => e.kind !== 'route' && e.kind !== 'handoff')
-          .slice(-4)
-          .map((e) => ({ by: e.speakerName, text: e.text }))
-
-      const board = buildSharedBoardContext({
-        projectBriefText: projectBriefContextText(),
-        instructions: roomCfgRef.current.instructions,
-        lastBrief: roomCfgRef.current.lastBrief,
-        memories: roomCfgRef.current.memories,
-        recentHuddle
-      })
-
-      const fullPrompt = board ? `${board}\n\nالطلب الحالي:\n${promptText}` : promptText
-
-      const historyForModel = entriesRef.current
-        .filter((e) => e.kind === 'user' || e.kind === 'agent')
-        .slice(-6)
-        .map((e) => ({
-          role: (e.speaker === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
-          content: e.speaker === 'user' ? e.text : `[${e.speakerName}]: ${e.text}`
+        stopAudio()
+        setLastSpeaker(agentId)
+        setBusyAgent(agentId)
+        busyTabRef.current = tabId
+        liveToolsRef.current[agentId] = []
+        setTiles((prev) => ({
+          ...prev,
+          [agentId]: { ...prev[agentId], streamText: '', progress: 'عم يفكّر وينفّذ…', tools: [] }
         }))
 
-      let cleanReply = ''
-      let handoffTo: { to: StandupAgentId; task: string } | null = null
-      let canceled = false
+        const recentHuddle =
+          recentOverride ??
+          entriesRef.current
+            .filter((e) => e.kind !== 'route' && e.kind !== 'handoff')
+            .slice(-4)
+            .map((e) => ({ by: e.speakerName, text: e.text }))
+        recentOverride = undefined
 
-      try {
-        const res = await window.api.chat(fullPrompt, historyForModel, {
-          tabId,
-          projectId: projectId || null,
-          mode: runMode === 'free' ? { kind: 'free' } : { kind: 'auto' },
-          orchestrator: 'auto',
-          persona: spec.persona
+        const board = buildSharedBoardContext({
+          projectBriefText: projectBriefContextText(),
+          instructions: roomCfgRef.current.instructions,
+          lastBrief: roomCfgRef.current.lastBrief,
+          memories: roomCfgRef.current.memories,
+          recentHuddle
         })
-        if (!mountedRef.current) return { cleanText: '', canceled: true }
-        if (res.cancelled) {
-          setTiles((prev) => ({ ...prev, [agentId]: { ...prev[agentId], streamText: '', progress: '' } }))
-          return { cleanText: '', canceled: true }
-        }
-        const raw = res.content?.trim() || 'ما وصل رد واضح، جرّب تعيد السؤال.'
-        const parsed = parseStandupDirectives(raw, agentId)
-        cleanReply = parsed.cleanText || raw
-        handoffTo = parsed.handoff
 
-        const usedTools = [...liveToolsRef.current[agentId]]
-        const savedKeys = await persistMemories(parsed.memories, spec.nameAr)
+        const fullPrompt = board ? `${board}\n\nالطلب الحالي:\n${promptText}` : promptText
 
-        if (parsed.actions.length) {
-          setActions((prev) => [...prev, ...parsed.actions].slice(-8))
-        }
+        const historyForModel = entriesRef.current
+          .filter((e) => e.kind === 'user' || e.kind === 'agent')
+          .slice(-6)
+          .map((e) => ({
+            role: (e.speaker === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+            content: e.speaker === 'user' ? e.text : `[${e.speakerName}]: ${e.text}`
+          }))
 
-        setTiles((prev) => ({
-          ...prev,
-          [agentId]: {
-            latestText: cleanReply,
-            streamText: '',
-            progress: '',
-            tools: usedTools,
-            updatedAt: Date.now()
+        let cleanReply = ''
+        let handoffTo: { to: StandupAgentId; task: string } | null = null
+
+        try {
+          const res = await window.api.chat(fullPrompt, historyForModel, {
+            tabId,
+            projectId: projectId || null,
+            mode: runMode === 'free' ? { kind: 'free' } : { kind: 'auto' },
+            orchestrator: 'auto',
+            persona: spec.persona
+          })
+          if (!mountedRef.current) return { cleanText: lastCleanReply, canceled: true }
+          if (res.cancelled) {
+            setTiles((prev) => ({ ...prev, [agentId]: { ...prev[agentId], streamText: '', progress: '' } }))
+            return { cleanText: lastCleanReply, canceled: true }
           }
-        }))
+          const raw = res.content?.trim() || 'ما وصل رد واضح، جرّب تعيد السؤال.'
+          const parsed = parseStandupDirectives(raw, agentId)
+          cleanReply = parsed.cleanText || raw
+          handoffTo = parsed.handoff
 
-        const agentEntry: StandupEntry = {
-          id: 'a-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-          kind: 'agent',
-          speaker: agentId,
-          speakerName: spec.nameAr,
-          text: cleanReply,
-          at: Date.now(),
-          tools: usedTools,
-          savedMemoryKeys: savedKeys
-        }
-        setEntries((prev) => [...prev, agentEntry])
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e)
-        cleanReply = '❌ ' + msg
-        setTiles((prev) => ({
-          ...prev,
-          [agentId]: { ...prev[agentId], latestText: cleanReply, streamText: '', progress: '' }
-        }))
-      } finally {
-        if (busyTabRef.current === tabId) busyTabRef.current = null
-        if (mountedRef.current) setBusyAgent(null)
-      }
+          const usedTools = [...liveToolsRef.current[agentId]]
+          const savedKeys = await persistMemories(parsed.memories, spec.nameAr)
 
-      if (cleanReply && !canceled && (opts?.speakOverride ?? autoSpeak) && mountedRef.current) {
-        if (liveOnRef.current) setLivePhase('speak')
-        await speakForAgent(agentId, cleanReply)
-      }
+          if (parsed.actions.length) {
+            setActions((prev) => [...prev, ...parsed.actions].slice(-8))
+          }
 
-      // Autonomous Agent-to-Agent Handoff (max 2 hops per user turn)
-      if (!canceled && handoffTo && hop < 2 && mountedRef.current) {
-        const nextSpec = getStandupAgent(handoffTo.to)
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: 'h-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
-            kind: 'handoff',
+          setTiles((prev) => ({
+            ...prev,
+            [agentId]: {
+              latestText: cleanReply,
+              streamText: '',
+              progress: '',
+              tools: usedTools,
+              updatedAt: Date.now()
+            }
+          }))
+
+          const agentEntry: StandupEntry = {
+            id: 'a-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            kind: 'agent',
             speaker: agentId,
-            toSpeaker: handoffTo!.to,
             speakerName: spec.nameAr,
-            text: `${spec.nameAr} ← سلّم ${nextSpec.nameAr}: «${handoffTo!.task}»`,
-            at: Date.now()
+            text: cleanReply,
+            at: Date.now(),
+            tools: usedTools,
+            savedMemoryKeys: savedKeys
           }
-        ])
-        await invokeSingleAgent(
-          handoffTo.to,
-          `زميلك ${spec.nameAr} سلّمك هالمهمة بناءً على رده السابق:\n${handoffTo.task}`,
-          { hop: hop + 1, speakOverride: opts?.speakOverride }
-        )
+          entriesRef.current = [...entriesRef.current, agentEntry]
+          setEntries((prev) => [...prev, agentEntry])
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e)
+          cleanReply = '❌ ' + msg
+          setTiles((prev) => ({
+            ...prev,
+            [agentId]: { ...prev[agentId], latestText: cleanReply, streamText: '', progress: '' }
+          }))
+        } finally {
+          if (busyTabRef.current === tabId) busyTabRef.current = null
+          if (mountedRef.current) setBusyAgent(null)
+        }
+
+        lastCleanReply = cleanReply
+        if (cleanReply && (opts?.speakOverride ?? autoSpeak) && mountedRef.current) {
+          if (liveOnRef.current) setLivePhase('speak')
+          await speakForAgent(agentId, cleanReply)
+        }
+
+        if (!handoffTo || hop >= 2 || !mountedRef.current) break
+
+        const nextSpec = getStandupAgent(handoffTo.to)
+        const handoffEntry: StandupEntry = {
+          id: 'h-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          kind: 'handoff',
+          speaker: agentId,
+          toSpeaker: handoffTo.to,
+          speakerName: spec.nameAr,
+          text: `${spec.nameAr} ← سلّم ${nextSpec.nameAr}: «${handoffTo.task}»`,
+          at: Date.now()
+        }
+        entriesRef.current = [...entriesRef.current, handoffEntry]
+        setEntries((prev) => [...prev, handoffEntry])
+
+        agentId = handoffTo.to
+        promptText = `زميلك ${spec.nameAr} سلّمك هالمهمة بناءً على رده السابق:\n${handoffTo.task}`
+        recentOverride = [{ by: spec.nameAr, text: cleanReply }]
       }
 
-      return { cleanText: cleanReply, canceled }
+      return { cleanText: lastCleanReply, canceled: false }
     },
     [autoSpeak, persistMemories, projectBriefContextText, projectId, runMode, speakForAgent, stopAudio]
   )
@@ -689,68 +699,6 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     }
   }
 
-  const listenOnce = async (): Promise<string> => {
-    const stream = liveStreamRef.current
-    if (!stream) return ''
-    const ctx = new AudioContext()
-    const an = ctx.createAnalyser()
-    an.fftSize = 1024
-    ctx.createMediaStreamSource(stream).connect(an)
-    const buf = new Float32Array(an.fftSize)
-    const level = (): number => {
-      an.getFloatTimeDomainData(buf)
-      let sum = 0
-      for (const v of buf) sum += v * v
-      return Math.sqrt(sum / buf.length)
-    }
-    const mr = new MediaRecorder(stream)
-    const chunks: Blob[] = []
-    mr.ondataavailable = (e) => {
-      if (e.data.size) chunks.push(e.data)
-    }
-    mr.start(250)
-    const t0 = Date.now()
-    let floor = 0
-    let n = 0
-    let voiced = 0
-    let speechAt = 0
-    let lastVoice = 0
-    while (liveOnRef.current && mountedRef.current) {
-      await new Promise((r) => setTimeout(r, 60))
-      const lvl = level()
-      const now = Date.now()
-      if (now - t0 < 400) {
-        floor = (floor * n + lvl) / (n + 1)
-        n++
-        continue
-      }
-      const thr = Math.max(0.02, floor * 2.5)
-      if (lvl > thr) {
-        voiced += 60
-        lastVoice = now
-        if (!speechAt && voiced >= 180) speechAt = now
-      } else if (!speechAt) {
-        voiced = 0
-      }
-      if (speechAt && now - lastVoice > 1250) break
-      if (speechAt && now - speechAt > 45000) break
-      if (!speechAt && now - t0 > 25000) break
-    }
-    await new Promise<void>((r) => {
-      mr.onstop = () => r()
-      try {
-        mr.stop()
-      } catch {
-        r()
-      }
-    })
-    void ctx.close()
-    if (!speechAt || !liveOnRef.current || !chunks.length) return ''
-    const blob = new Blob(chunks, { type: 'audio/webm' })
-    const res = await window.api.voice.transcribe(await blob.arrayBuffer())
-    return res.ok ? (res.text ?? '').trim() : ''
-  }
-
   const toggleLiveMeeting = async (): Promise<void> => {
     if (liveOnRef.current) {
       stopLive()
@@ -768,9 +716,13 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     liveOnRef.current = true
     void window.api.voice.warm()
     setNotice(null)
-    while (liveOnRef.current && mountedRef.current) {
+    while (liveOnRef.current && mountedRef.current && liveStreamRef.current) {
       setLivePhase('listen')
-      const txt = await listenOnce()
+      const txt = await captureVoiceUtterance(liveStreamRef.current, () => liveOnRef.current && mountedRef.current, {
+        silenceMs: 1250,
+        maxSpeechMs: 45000,
+        maxWaitMs: 25000
+      })
       if (!liveOnRef.current || !mountedRef.current) break
       if (txt.length < 3) continue
       setLivePhase('think')
@@ -1164,7 +1116,11 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   <select
                     aria-label="المشروع النشط"
                     value={projectId}
-                    onChange={(e) => setProjectId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value
+                      setProjectId(nextId)
+                      if (!nextId) setProjectBrief(null)
+                    }}
                     className={inputCls + ' w-auto py-1 text-xs'}
                   >
                     <option value="">بدون مشروع (عام)</option>

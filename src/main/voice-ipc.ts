@@ -22,7 +22,8 @@ export function vlog(msg: string): void {
 
 async function edgeTts(text: string, voice: string, out: string): Promise<string> {
   let last = ''
-  for (const py of ['python', 'py']) {
+  const pyList = process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python']
+  for (const py of pyList) {
     const args = (py === 'py' ? ['-3'] : []).concat(['-m', 'edge_tts', '--voice', voice, '--rate=' + SPEECH_RATE, '--text', text, '--write-media', out])
     let r = await run(py, args, 60000)
     if (!r.ok && /NoAudioReceived/i.test(r.err)) { await new Promise((res) => setTimeout(res, 700)); r = await run(py, args, 60000) }
@@ -37,6 +38,9 @@ async function edgeTts(text: string, voice: string, out: string): Promise<string
 }
 
 async function windowsVoice(text: string, out: string): Promise<string> {
+  if (process.platform !== 'win32') {
+    return 'لتشغيل الصوت الاحتياطي على لينكس ثبّت edge-tts (pip install edge-tts) أو سجّل بحساب Google لـ Gemini TTS'
+  }
   const ps = `Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $v=$s.GetInstalledVoices()|Where-Object{$_.VoiceInfo.Culture.Name -like '${/[؀-ۿ]/.test(text) ? 'ar*' : 'en*'}'}|Select-Object -First 1; if($v){$s.SelectVoice($v.VoiceInfo.Name)} elseif($env:TRL_AR -eq '1'){ throw 'ما في صوت عربي مثبّت بويندوز' }; $s.SetOutputToWaveFile($env:TRL_OUT); $s.Speak($env:TRL_TEXT); $s.Dispose()`
   return new Promise((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { timeout: 60000, windowsHide: true, env: { ...process.env, TRL_OUT: out, TRL_TEXT: text, TRL_AR: /[\u0600-\u06FF]/.test(text) ? '1' : '0' } }, (e) => resolve(e ? e.message : ''))
