@@ -53,6 +53,7 @@ import path from 'path'
 import {
   createSkill,
   deleteSkill,
+  invalidateSkillCatalog,
   isValidSkillName,
   listSkillDetails,
   loadSkill
@@ -110,7 +111,9 @@ import {
 } from '../core/workspace'
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-const skillView = (s: NonNullable<Awaited<ReturnType<typeof loadSkill>>>) => ({
+const skillView = (
+  s: NonNullable<Awaited<ReturnType<typeof loadSkill>>>
+): { name: string; description: string; content: string; enabled: boolean } => ({
   name: s.name,
   description: s.description,
   content: s.content,
@@ -163,10 +166,17 @@ export function registerManagementHandlers(): void {
   })
   ipcMain.handle('skills:lint', (_e, content: unknown) => (typeof content === 'string' ? lintSkill(content.slice(0, 200000)) : []))
   ipcMain.handle('skills:delete', async (_e, name: unknown) => isValidSkillName(name) && deleteSkill(name))
-  ipcMain.handle('skills:toggle', (_e, name: unknown) => (isValidSkillName(name) ? toggleIn('disabledSkills', name) : null))
-  ipcMain.handle('skills:importExternal', (_e, src: unknown) =>
-    importExternalSkills(src === 'claude' || src === 'chatgpt' || src === 'gemini' ? src : 'all')
-  )
+  ipcMain.handle('skills:toggle', (_e, name: unknown) => {
+    if (!isValidSkillName(name)) return null
+    const next = toggleIn('disabledSkills', name)
+    invalidateSkillCatalog()
+    return next
+  })
+  ipcMain.handle('skills:importExternal', async (_e, src: unknown) => {
+    const r = await importExternalSkills(src === 'claude' || src === 'chatgpt' || src === 'gemini' ? src : 'all')
+    invalidateSkillCatalog()
+    return r
+  })
 
   // ---- MCP
   ipcMain.handle('mcp:list', async () => {

@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { askConfirm } from './components/confirm'
 import { Download, KeyRound, Loader2, Plug, Plus, Sparkles, Trash2 } from 'lucide-react'
 import type { MCPServerInfo } from '../preload/index.d'
+import { MCP_CATEGORIES, auditMcpServers, classifyMcpCategory, type McpCategoryId } from '../core/catalog-organizer'
 import { CheckBadge, CheckButton, CheckPanel, useFullCheck } from './FullCheck'
 import { Empty, Modal, PageShell, Toggle, ghostBtn, inputCls, primaryBtn } from './components/ui'
+
+const MCP_CAT_LABEL = new Map(MCP_CATEGORIES.map((c) => [c.id, c.label]))
 
 function parseEnv(text: string): Record<string, string> {
   const env: Record<string, string> = {}
@@ -14,9 +17,14 @@ function parseEnv(text: string): Record<string, string> {
   return env
 }
 
-export function MCPPage() {
+export function MCPPage(): ReactElement {
   const chk = useFullCheck('mcp')
   const [servers, setServers] = useState<MCPServerInfo[]>([])
+  const [q, setQ] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'on' | 'off'>('all')
+  const [category, setCategory] = useState<'all' | McpCategoryId>('all')
+  const [showAudit, setShowAudit] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState({ name: '', command: '', args: '', env: '' })
   const [error, setError] = useState('')
@@ -63,10 +71,74 @@ export function MCPPage() {
   }
   const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({})
 
-  const load = useCallback(() => window.api.mcp.list().then(setServers), [])
+  const load = useCallback((): Promise<void> => window.api.mcp.list().then(setServers), [])
   useEffect(() => {
-    load()
-  }, [load])
+    let alive = true
+    void window.api.mcp.list().then((list) => {
+      if (alive) setServers(list)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const catOf = useMemo(
+    () => new Map(servers.map((s) => [s.name, classifyMcpCategory(s.name, s.command, s.args ?? [])])),
+    [servers]
+  )
+
+  const catCounts = useMemo(() => {
+    const counts: Record<McpCategoryId, number> = {
+      accounts: 0,
+      cloud: 0,
+      device: 0,
+      web: 0,
+      media: 0,
+      agents: 0,
+      other: 0
+    }
+    for (const s of servers) {
+      counts[catOf.get(s.name) ?? 'other'] += 1
+    }
+    return counts
+  }, [servers, catOf])
+
+  const mcpAudit = useMemo(() => auditMcpServers(servers), [servers])
+  const enabledDupes = mcpAudit.nameDuplicates.filter((d) => d.enabled)
+  const mcpAuditCount = enabledDupes.length + mcpAudit.overlapsWithNerve.length
+
+  const shownServers = useMemo(
+    () =>
+      servers.filter((s) => {
+        const isOn = s.enabled !== false
+        if (statusFilter === 'on' && !isOn) return false
+        if (statusFilter === 'off' && isOn) return false
+        if (category !== 'all' && catOf.get(s.name) !== category) return false
+        const n = q.trim().toLowerCase()
+        if (!n) return true
+        return `${s.name} ${s.command} ${(s.args ?? []).join(' ')}`.toLowerCase().includes(n)
+      }),
+    [servers, statusFilter, category, catOf, q]
+  )
+
+  const onMcpCount = servers.filter((s) => s.enabled !== false).length
+
+  const setMcpEnabledBatch = async (names: string[], target: boolean, confirmText: string): Promise<void> => {
+    const byName = new Map(servers.map((s) => [s.name, s]))
+    const list = names.filter((nm) => {
+      const item = byName.get(nm)
+      return item && (item.enabled !== false) !== target
+    })
+    if (!list.length) return
+    if (!(await askConfirm(confirmText, { danger: false }))) return
+    setBulkBusy(true)
+    try {
+      for (const nm of list) await window.api.mcp.toggle(nm)
+      await load()
+    } finally {
+      setBulkBusy(false)
+    }
+  }
 
   const add = async (): Promise<void> => {
     const r = await window.api.mcp.add({
@@ -142,8 +214,168 @@ export function MCPPage() {
         actionLabel={(item) => ((item.state === 'skip' || item.state === 'fail') && /OAuth|تسجيل دخول/.test(item.message) ? '🔑 سجّل دخول' : null)}
         onItemAction={(id) => void loginServer(id)}
       />
+      {servers.length > 0 && (
+        <div className="mb-4 space-y-2.5">
+          <input className={inputCls} placeholder="دوّر على سيرفر MCP بالاسم أو الأمر…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {([['all', `الكل (${servers.length})`], ['on', `مفعّل (${onMcpCount})`], ['off', `معطّل (${servers.length - onMcpCount})`]] as const).map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setStatusFilter(id)}
+                className={'rounded-full px-3 py-1 ' + (statusFilter === id ? 'bg-primary text-white' : 'border border-outline hover:bg-surface2')}
+              >
+                {label}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => setShowAudit((v) => !v)}
+              className={
+                'flex items-center gap-1 rounded-full border px-3 py-1 font-medium transition ' +
+                (mcpAuditCount > 0 ? 'border-warning/50 bg-warning/15 text-warning hover:bg-warning/20' : 'border-outline text-muted hover:bg-surface2')
+              }
+            >
+              <Sparkles size={12} /> كشف المكرر والمتداخل ({mcpAuditCount})
+            </button>
+
+            <span className="ms-auto flex items-center gap-1">
+              <button
+                className={ghostBtn + ' !py-1 text-xs'}
+                disabled={bulkBusy}
+                onClick={() =>
+                  void setMcpEnabledBatch(
+                    shownServers.map((s) => s.name),
+                    true,
+                    `تفعيل ${shownServers.filter((s) => s.enabled === false).length} سيرفر MCP ظاهر؟`
+                  )
+                }
+              >
+                فعّل يلي ظاهر ({shownServers.length})
+              </button>
+              <button
+                className={ghostBtn + ' !py-1 text-xs'}
+                disabled={bulkBusy}
+                onClick={() =>
+                  void setMcpEnabledBatch(
+                    shownServers.map((s) => s.name),
+                    false,
+                    `تعطيل ${shownServers.filter((s) => s.enabled !== false).length} سيرفر MCP ظاهر؟`
+                  )
+                }
+              >
+                عطّل يلي ظاهر ({shownServers.length})
+              </button>
+            </span>
+          </div>
+
+          {/* MCP Category Pills */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setCategory('all')}
+              className={'rounded-full px-2.5 py-1 transition ' + (category === 'all' ? 'bg-secondary text-white font-medium' : 'border border-outline bg-surface hover:bg-surface2')}
+            >
+              كل المجموعات ({servers.length})
+            </button>
+            {MCP_CATEGORIES.filter((c) => catCounts[c.id] > 0).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCategory(c.id)}
+                className={
+                  'rounded-full px-2.5 py-1 transition ' +
+                  (category === c.id ? 'bg-secondary text-white font-medium' : 'border border-outline bg-surface hover:bg-surface2')
+                }
+              >
+                {c.label} ({catCounts[c.id]})
+              </button>
+            ))}
+          </div>
+
+          {showAudit && (
+            <div className="space-y-3 rounded-card border border-outline bg-surface p-4 text-xs shadow-card">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold">🧹 فحص السيرفرات المكرّرة والمتداخلة مع قدرات Nerve</div>
+                <button type="button" className="text-muted hover:text-fg" onClick={() => setShowAudit(false)}>
+                  إخفاء
+                </button>
+              </div>
+              {mcpAuditCount === 0 ? (
+                <p className="text-success">✓ ممتاز! ما في سيرفرات مفعّلة مكرّرة أو متداخلة مع أدوات Nerve.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {enabledDupes.length > 0 && (
+                    <div className="rounded-xl border border-warning/35 bg-warning/10 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-warning">♻️ سيرفرات مكرّرة بالاسم ومفعّلة ({enabledDupes.length})</span>
+                        <button
+                          type="button"
+                          disabled={bulkBusy}
+                          onClick={() =>
+                            void setMcpEnabledBatch(
+                              enabledDupes.map((d) => d.name),
+                              false,
+                              `تعطيل ${enabledDupes.length} سيرفر مكرّر؟ (بدون حذف)`
+                            )
+                          }
+                          className="rounded-full border border-outline bg-surface px-3 py-1 text-[11px] font-semibold hover:bg-surface2"
+                        >
+                          ⏸️ تعطيل المكرّر
+                        </button>
+                      </div>
+                      <div className="mt-1.5 space-y-0.5 text-[11px] text-muted">
+                        {enabledDupes.map((d) => (
+                          <div key={d.name}>
+                            <span dir="ltr" className="font-mono text-fg">{d.name}</span> ← مكرّر لـ <span dir="ltr" className="font-mono">{d.duplicateOf}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {mcpAudit.overlapsWithNerve.length > 0 && (
+                    <div className="rounded-xl border border-outline bg-bg/70 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold">🔀 سيرفرات مفعّلة متداخلة مع أدوات Nerve المدمجة ({mcpAudit.overlapsWithNerve.length})</div>
+                          <div className="text-[11px] text-muted">Nerve فيه تحكّم بالجهاز ومتصفح وبحث وتفريغ صوت مدمجين؛ تعطيل المتداخل يخفف الذاكرة بدون حذف.</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={bulkBusy}
+                          onClick={() =>
+                            void setMcpEnabledBatch(
+                              mcpAudit.overlapsWithNerve.map((o) => o.name),
+                              false,
+                              `تعطيل ${mcpAudit.overlapsWithNerve.length} سيرفر متداخل مع أدوات Nerve المدمجة؟`
+                            )
+                          }
+                          className={primaryBtn + ' !py-1 text-[11px]'}
+                        >
+                          ⏸️ تعطيل المتداخل ({mcpAudit.overlapsWithNerve.length})
+                        </button>
+                      </div>
+                      <div className="mt-2 space-y-1 text-[11px] text-muted">
+                        {mcpAudit.overlapsWithNerve.map((o) => (
+                          <div key={o.name}>
+                            • <span dir="ltr" className="font-mono text-fg">{o.name}</span>: {o.reason}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {servers.length === 0 ? (
         <Empty text="ما في سيرفرات MCP - ضيف واحد" />
+      ) : shownServers.length === 0 ? (
+        <Empty text="ما في سيرفرات بتطابق بحثك أو هالمجموعة." />
       ) : (
         <div className="rounded-card border border-outline">
           <table className="w-full table-fixed text-sm">
@@ -164,11 +396,17 @@ export function MCPPage() {
               </tr>
             </thead>
             <tbody>
-              {servers.map((s) => {
+              {shownServers.map((s) => {
                 const r = results[s.name]
+                const cat = catOf.get(s.name) ?? 'other'
                 return (
                   <tr key={s.name} className="border-t border-outline">
-                    <td className="break-words px-4 py-3 font-medium">{s.name}</td>
+                    <td className="break-words px-4 py-3 font-medium">
+                      <div>{s.name}</div>
+                      <span className="mt-1 inline-block rounded-full border border-outline bg-bg/70 px-2 py-0.5 text-[10px] font-normal text-muted">
+                        {MCP_CAT_LABEL.get(cat)}
+                      </span>
+                    </td>
                     <td dir="ltr" className="truncate px-4 py-3 text-start font-mono text-xs" title={s.command}>{s.command}</td>
                     <td dir="ltr" className="truncate px-4 py-3 text-start font-mono text-xs" title={(s.args ?? []).join(' ')}>{(s.args ?? []).join(' ')}</td>
                     <td className="px-4 py-3">
