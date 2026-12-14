@@ -2492,3 +2492,55 @@ test('Nerve v1.5.1: استخراج مسارات الملفات لويندوز و
     '/home/tarek/Documents/minutes.docx'
   ])
 })
+
+test('Nerve v1.5.2: فرز السكيلز وسيرفرات MCP وكشف المكرر والمتداخل وكاش الفهرس', async () => {
+  const { classifySkillCategory, auditSkills, classifyMcpCategory, auditMcpServers } = await import('../src/core/catalog-organizer')
+  const { createSkill, deleteSkill, skillCatalog, invalidateSkillCatalog } = await import('../src/skills/loader')
+
+  assert.equal(classifySkillCategory('source-command-sparc-coder'), 'legacy')
+  assert.equal(classifySkillCategory('adobe-cleanup-audio'), 'design')
+  assert.equal(classifySkillCategory('wix-app'), 'web')
+  assert.equal(classifySkillCategory('ncbi-gene'), 'science')
+  assert.equal(classifySkillCategory('github-code-review'), 'coding')
+  assert.equal(classifySkillCategory('officecli-docx'), 'office')
+
+  const skAudit = auditSkills([
+    { name: 'https-bad-link', description: 'bad', content: '# broken', enabled: true },
+    { name: 'code-helper', description: 'Code helper', content: '# Code Helper\nReview pull requests carefully and check edge cases thoroughly.', enabled: true },
+    { name: 'source-command-code-helper', description: 'Code helper', content: '# Code Helper\nReview pull requests carefully and check edge cases thoroughly.', enabled: true }
+  ])
+  assert.deepEqual(skAudit.broken.map((b) => b.name), ['https-bad-link'])
+  assert.equal(skAudit.duplicates.length, 1)
+  assert.equal(skAudit.duplicates[0].name, 'source-command-code-helper')
+  assert.equal(skAudit.duplicates[0].duplicateOf, 'code-helper')
+  assert.deepEqual(skAudit.noisyEnabled.map((n) => n.name), ['source-command-code-helper'])
+
+  assert.equal(classifyMcpCategory('google-workspace'), 'accounts')
+  assert.equal(classifyMcpCategory('cloudflare'), 'cloud')
+  assert.equal(classifyMcpCategory('desktopcommander'), 'device')
+  assert.equal(classifyMcpCategory('live-search'), 'web')
+  assert.equal(classifyMcpCategory('whisper-transcribe'), 'media')
+
+  const mcpAudit = auditMcpServers([
+    { name: 'desktop-commander', command: 'npx', args: [], enabled: false },
+    { name: 'desktopcommander', command: 'npx', args: [], enabled: true },
+    { name: 'io.github.CursorTouch/Windows-MCP', command: 'uvx', args: [], enabled: true },
+    { name: 'google-workspace', command: 'uvx', args: [], enabled: true },
+    { name: 'github', command: 'npx', args: [], enabled: true }
+  ])
+  assert.equal(mcpAudit.nameDuplicates.length, 1)
+  assert.equal(mcpAudit.nameDuplicates[0].name, 'desktopcommander')
+  assert.deepEqual(
+    mcpAudit.overlapsWithNerve.map((o) => o.name).sort(),
+    ['desktopcommander', 'io.github.CursorTouch/Windows-MCP']
+  )
+
+  process.env.TRL_TEST_DATA = tmp()
+  invalidateSkillCatalog()
+  await createSkill('v152-temp-skill', '---\ndescription: temp cache test skill\n---\n# Temp\nTest body content.')
+  const cat1 = await skillCatalog()
+  assert.ok(cat1.some((c) => c.name === 'v152-temp-skill'))
+  await deleteSkill('v152-temp-skill')
+  const cat2 = await skillCatalog()
+  assert.equal(cat2.some((c) => c.name === 'v152-temp-skill'), false)
+})

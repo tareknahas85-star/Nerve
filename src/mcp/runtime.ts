@@ -34,7 +34,8 @@ export function stripManagedMcpParams<T extends { properties?: Record<string, un
   return next
 }
 import type OpenAI from 'openai'
-import { listSkills, loadSkill } from '../skills/loader'
+import { loadSkill, skillCatalog } from '../skills/loader'
+import { relevantSkillsForPrompt } from '../core/master'
 import { hasMcpRemoteToken, loadMCPConfig, isRemoteLoginServer, spawnMcpChild, type MCPServer } from './client'
 import { readFile, listFiles } from '../tools/file-tools'
 import { readState } from '../core/state'
@@ -452,21 +453,24 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
     })
   }
 
-  // Skills: the model can list and load any enabled skill, like Claude does.
+  // Skills: the model loads matching enabled skills on demand (top 15 relevant shown to avoid bloating prompts with 700+ names).
   try {
-    const names = await listSkills()
-    if (names.length) {
+    const catalog = await skillCatalog()
+    if (catalog.length) {
+      const matched = relevantSkillsForPrompt(catalog, userInput, 15)
+      const previewNames = (matched.length ? matched : catalog.slice(0, 15)).map((s) => s.name)
+      const moreNote = catalog.length > previewNames.length ? ` (+${catalog.length - previewNames.length} more; pass exact name if requested)` : ''
       defs.push({
         type: 'function',
         function: {
           name: 'use_skill',
-          description: 'Load the instructions of a skill and follow them. Available skills: ' + names.join(', ') + '. Load the matching one before doing a task it covers.',
+          description: 'Load the instructions of a skill and follow them. Relevant enabled skills: ' + previewNames.join(', ') + moreNote + '. Load the matching one before doing a task it covers.',
           parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }
         }
       })
       handlers.set('use_skill', async (a) => {
         const sk = await loadSkill(String(a.name ?? ''))
-        if (!sk || !sk.enabled) return 'Error: skill not found or disabled. Available: ' + names.join(', ')
+        if (!sk || !sk.enabled) return 'Error: skill not found or disabled. Relevant enabled skills: ' + previewNames.join(', ')
         const rawSkill = sk.content.slice(0, 12000)
         if (/^(gmail|gdrive|gcalendar|google[-_]?workspace)$/i.test(sk.name)) {
           const gAcc = getAccounts()

@@ -46,6 +46,13 @@ export async function listSkillDetails(): Promise<Skill[]> {
   return all.filter((s): s is Skill => s !== null)
 }
 
+let catalogCache: { dir: string; disabledKey: string; at: number; items: { name: string; description: string }[] } | null = null
+const CATALOG_TTL_MS = 60_000
+
+export function invalidateSkillCatalog(): void {
+  catalogCache = null
+}
+
 export async function createSkill(name: string, content: string): Promise<Skill> {
   if (!isValidSkillName(name)) throw new Error('اسم السكيل لازم يكون حروف إنجليزية/أرقام/ - / _ بس')
   if (!content.trim()) throw new Error('محتوى السكيل فاضي')
@@ -58,12 +65,14 @@ export async function createSkill(name: string, content: string): Promise<Skill>
   }
   await fs.mkdir(dir, { recursive: true })
   await fs.writeFile(path.join(dir, 'SKILL.md'), content, 'utf-8')
+  invalidateSkillCatalog()
   return (await loadSkill(name)) as Skill
 }
 
 export async function deleteSkill(name: string): Promise<boolean> {
   if (!isValidSkillName(name)) return false
   await fs.rm(path.join(getSkillsDir(), name), { recursive: true, force: true })
+  invalidateSkillCatalog()
   return true
 }
 
@@ -90,8 +99,16 @@ function frontDescription(content: string): string {
 }
 
 export async function skillCatalog(): Promise<{ name: string; description: string }[]> {
+  const dir = getSkillsDir()
+  const disabledKey = readState().disabledSkills.join('|')
+  const now = Date.now()
+  if (catalogCache && catalogCache.dir === dir && catalogCache.disabledKey === disabledKey && now - catalogCache.at < CATALOG_TTL_MS) {
+    return catalogCache.items
+  }
   const all = await listSkillDetails()
-  return all
+  const items = all
     .filter((s) => s.enabled && !BUILTIN_SKILLS.has(s.name))
     .map((s) => ({ name: s.name, description: frontDescription(s.content) }))
+  catalogCache = { dir, disabledKey, at: now, items }
+  return items
 }
