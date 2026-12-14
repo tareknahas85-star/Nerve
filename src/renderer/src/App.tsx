@@ -65,7 +65,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5">
               <span className="text-base font-bold tracking-tight">Nerve</span>
-              <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">v1.2</span>
+              <span className="rounded-full bg-secondary/15 px-2 py-0.5 text-[10px] font-semibold text-secondary">v1.3</span>
             </div>
             <div className="truncate text-[11px] text-muted">جهازك العصبي الرقمي</div>
           </div>
@@ -519,8 +519,8 @@ function Shell(): ReactElement {
   }, [toggleSidebar])
 
   return (
-    <div className="flex h-screen w-full bg-bg text-fg" style={{ paddingLeft: sidePanel.open ? sidePanel.width : 0 }}>
-      <aside className={`flex shrink-0 flex-col overflow-y-auto border-e border-outline bg-surface transition-[width] duration-200 ${collapsed ? 'w-[68px] items-center p-2' : 'w-[272px] p-3'}`}>
+    <div className="flex h-screen w-full bg-transparent text-fg" style={{ paddingLeft: sidePanel.open ? sidePanel.width : 0 }}>
+      <aside className={`m-2.5 me-0 flex shrink-0 flex-col overflow-y-auto rounded-card border border-outline/90 bg-surface/95 shadow-card backdrop-blur-sm transition-[width] duration-200 ${collapsed ? 'w-[68px] items-center p-2' : 'w-[276px] p-3.5'}`}>
         <div className={`mb-3 flex w-full items-center ${collapsed ? 'flex-col gap-2' : 'justify-between gap-1'}`}>
           <AboutBadge collapsed={collapsed} onSetup={() => setWizard(true)} />
           <button
@@ -541,8 +541,8 @@ function Shell(): ReactElement {
               title={label}
               className={
                 collapsed
-                  ? `flex h-10 w-10 items-center justify-center rounded-xl transition ${activeNav === id ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'}`
-                  : `flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${activeNav === id ? 'bg-primary/15 font-medium text-primary' : 'hover:bg-surface2'}`
+                  ? `flex h-10 w-10 items-center justify-center rounded-full transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 text-primary shadow-sm' : 'text-muted hover:bg-surface2 hover:text-fg'}`
+                  : `flex w-full items-center gap-3 rounded-full px-3.5 py-2 text-sm transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 font-semibold text-primary shadow-sm' : 'text-fg/90 hover:bg-surface2'}`
               }
             >
               <Icon size={18} className="shrink-0" />
@@ -560,11 +560,11 @@ function Shell(): ReactElement {
           </div>
         ) : (
         <div className="mt-3 flex min-h-[15rem] flex-1 flex-col border-t border-outline pt-3">
-          <button onClick={() => newTab(null)} className="mb-2 flex items-center justify-between rounded-full border border-outline px-4 py-2 text-sm hover:bg-surface2">
+          <button onClick={() => newTab(null)} className="mb-2 flex items-center justify-between rounded-full border border-outline bg-surface2/70 px-4 py-2 text-sm transition hover:border-secondary/60 hover:bg-surface2">
             <span>محادثة جديدة</span>
             <Plus size={16} />
           </button>
-          <div className="mb-2 flex items-center gap-2 rounded-full border border-outline px-3 py-1.5">
+          <div className="mb-2 flex items-center gap-2 rounded-full border border-outline bg-bg/50 px-3 py-1.5">
             <Search size={14} className="shrink-0 text-muted" />
             <input
               value={query}

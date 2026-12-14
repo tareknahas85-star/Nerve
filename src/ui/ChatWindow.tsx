@@ -1603,7 +1603,7 @@ export function ChatWindow({
                   </div>
                 ) : (
                   <>
-                    <div className="whitespace-pre-wrap rounded-3xl rounded-te-md bg-bubble px-4 py-3">{msg.content}</div>
+                    <div className="whitespace-pre-wrap rounded-[22px] rounded-te-md border border-outline/60 bg-bubble px-4 py-3 shadow-sm">{msg.content}</div>
                     <div className="flex items-center justify-end gap-1.5">
                       {!loading && (
                         <button
@@ -1627,7 +1627,7 @@ export function ChatWindow({
             ) : (
               <div key={i} className="flex gap-3">
                 <Avatar model={msg.meta ? parseMeta(msg.meta).model : undefined} pin={msg.pin} />
-                <div className="min-w-0 flex-1 rounded-card border border-outline bg-surface p-4 shadow-card">
+                <div className="min-w-0 flex-1 rounded-card border border-outline/90 bg-surface/95 p-5 shadow-card">
                   {(() => {
                     const mm = parseMediaMsg(msg.content)
                     return mm ? (
@@ -1872,8 +1872,8 @@ export function ChatWindow({
         )}
         <div
           className={
-            'mx-auto flex max-w-3xl flex-col rounded-3xl border bg-surface px-3 py-2 shadow-card focus-within:border-primary focus-within:shadow-glow ' +
-            (dragOver ? 'border-primary' : 'border-outline')
+            'mx-auto flex max-w-3xl flex-col rounded-[26px] border bg-surface/95 px-3.5 py-2.5 shadow-card backdrop-blur-sm transition focus-within:border-secondary/60 focus-within:shadow-glow ' +
+            (dragOver ? 'border-primary' : 'border-outline/90')
           }
         >
           {atts.length > 0 && (

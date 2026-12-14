@@ -10,31 +10,37 @@ const fmtElapsed = (sec: number): string => {
 function ActiveDots(): ReactElement {
   return (
     <span className="grid h-4 w-4 shrink-0 grid-cols-2 place-items-center gap-[2px] p-[2px]" aria-hidden="true">
-      <span className="h-[4px] w-[4px] animate-pulse rounded-full bg-fg" style={{ animationDelay: '0ms' }} />
-      <span className="h-[4px] w-[4px] animate-pulse rounded-full bg-muted" style={{ animationDelay: '150ms' }} />
-      <span className="h-[4px] w-[4px] animate-pulse rounded-full bg-muted" style={{ animationDelay: '300ms' }} />
-      <span className="h-[4px] w-[4px] animate-pulse rounded-full bg-fg" style={{ animationDelay: '450ms' }} />
+      <span className="h-[4px] w-[4px] animate-pulse rounded-full bg-primary" style={{ animationDelay: '0ms' }} />
+      <span className="h-[4px] w-[4px] animate-pulse rounded-full bg-highlight" style={{ animationDelay: '150ms' }} />
+      <span className="h-[4px] w-[4px] animate-pulse rounded-full bg-secondary" style={{ animationDelay: '300ms' }} />
+      <span className="h-[4px] w-[4px] animate-pulse rounded-full bg-primary" style={{ animationDelay: '450ms' }} />
     </span>
   )
 }
 
-function StepIcon({ status }: { status: PlanStepInfo['status'] }): ReactElement {
+function StepNode({ status }: { status: PlanStepInfo['status'] }): ReactElement {
   if (status === 'done') {
     return (
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-muted/50 text-muted">
-        <Check size={10} strokeWidth={2.5} />
+      <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-secondary bg-secondary/20 text-secondary shadow-glowSecondary">
+        <Check size={14} strokeWidth={2.75} />
       </span>
     )
   }
-  if (status === 'in_progress') return <ActiveDots />
+  if (status === 'in_progress') {
+    return (
+      <span className="relative z-10 flex h-8 w-8 shrink-0 animate-pulse items-center justify-center rounded-full border-2 border-primary bg-primary/20 text-primary shadow-glow">
+        <ActiveDots />
+      </span>
+    )
+  }
   if (status === 'failed') {
     return (
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-danger/60 text-danger">
-        <X size={10} strokeWidth={2.5} />
+      <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-danger bg-danger/20 text-danger">
+        <X size={14} strokeWidth={2.75} />
       </span>
     )
   }
-  return <span className="mx-[1px] h-3.5 w-3.5 shrink-0 rounded-full border border-muted/35" />
+  return <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-outline bg-surface2 text-muted" />
 }
 
 export function LiveStepCard({
@@ -52,33 +58,61 @@ export function LiveStepCard({
   onToggleDetails: () => void
   hasDetails: boolean
 }): ReactElement {
+  const doneCount = steps.filter((s) => s.status === 'done').length
+  const activeCount = steps.filter((s) => s.status === 'in_progress').length
+  const pct = steps.length ? Math.min(100, Math.round(((doneCount + activeCount * 0.5) / steps.length) * 100)) : 0
+
   return (
-    <div className="w-full max-w-2xl">
+    <div className="w-full max-w-3xl">
       {steps.length > 0 && (
         <div
           data-testid="live-step-card"
-          className="rounded-2xl border border-outline bg-surface px-4 py-3.5 shadow-card"
+          className="rounded-card border border-secondary/35 bg-surface/95 px-5 py-4 shadow-card backdrop-blur-sm"
         >
-          <div className="space-y-2">
-            {steps.map((step, i) => (
-              <div key={i} className="flex items-center gap-3 text-[13px] leading-snug">
-                <StepIcon status={step.status} />
-                <span
-                  dir="auto"
-                  className={
-                    step.status === 'in_progress'
-                      ? 'font-semibold text-fg'
-                      : step.status === 'failed'
-                        ? 'text-danger'
-                        : step.status === 'done'
-                          ? 'text-fg/80'
-                          : 'text-muted'
-                  }
-                >
-                  {step.title}
-                </span>
-              </div>
-            ))}
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-secondary shadow-glowSecondary" />
+              <span dir="ltr" className="tracking-wide text-fg">
+                Live Orchestrator
+              </span>
+            </div>
+            <span className="rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-primary">
+              {pct}%
+            </span>
+          </div>
+
+          <div className="relative">
+            {steps.length > 1 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-4 hidden h-1 w-full rounded-full sm:block"
+                style={{
+                  background: 'linear-gradient(to left, rgb(var(--secondary) / 0.55), rgb(var(--highlight) / 0.55), rgb(var(--primary) / 0.55))'
+                }}
+              />
+            )}
+            <div className="grid grid-cols-2 gap-3 sm:flex sm:items-start sm:justify-between">
+              {steps.map((step, i) => (
+                <div key={i} className="flex flex-1 flex-col items-center gap-2 text-center">
+                  <StepNode status={step.status} />
+                  <span
+                    dir="auto"
+                    className={
+                      'line-clamp-2 text-[12px] leading-snug ' +
+                      (step.status === 'in_progress'
+                        ? 'font-semibold text-fg'
+                        : step.status === 'failed'
+                          ? 'text-danger'
+                          : step.status === 'done'
+                            ? 'text-fg/90'
+                            : 'text-muted')
+                    }
+                  >
+                    {step.title}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

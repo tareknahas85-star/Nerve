@@ -11,9 +11,35 @@ const csvCell = (v: string | number): string => '"' + String(v).replace(/"/g, '"
 
 function Stat({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
   return (
-    <div className="rounded-card border border-outline bg-surface p-3 text-center shadow-card">
+    <div className="rounded-card border border-outline/90 bg-surface/95 p-3.5 text-center shadow-card">
       <div className={'text-xl font-semibold ' + (tone ?? '')}>{value}</div>
       <div className="mt-0.5 text-[11px] text-muted">{label}</div>
+    </div>
+  )
+}
+
+function RadialRing({ pct }: { pct: number }) {
+  const clamped = Math.min(100, Math.max(0, Math.round(pct)))
+  const r = 18
+  const c = 2 * Math.PI * r
+  const off = c - (clamped / 100) * c
+  return (
+    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 44 44" className="h-12 w-12 -rotate-90">
+        <circle cx="22" cy="22" r={r} fill="none" stroke="rgb(var(--surface2))" strokeWidth="4.5" />
+        <circle
+          cx="22"
+          cy="22"
+          r={r}
+          fill="none"
+          stroke="rgb(var(--secondary))"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={off}
+        />
+      </svg>
+      <span className="absolute text-[10px] font-bold tabular-nums text-fg">{clamped}%</span>
     </div>
   )
 }
@@ -138,7 +164,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         {note && <div className="text-[11px] text-muted">{note}</div>}
 
         {quota && (
-          <div className="space-y-3 rounded-card border border-outline bg-surface p-4 shadow-card">
+          <div className="space-y-3.5 rounded-card border border-outline/90 bg-surface/95 p-5 shadow-card backdrop-blur-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold">لوحة الحصص والمفاتيح الموحّدة</h3>
@@ -161,59 +187,67 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               )}
             </div>
 
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl border border-outline bg-bg p-3 text-xs">
-                <div className="flex items-center justify-between font-medium">
-                  <span>المجاني اليومي (OpenRouter)</span>
-                  <span className={quota.free.limited ? 'text-danger' : 'text-success'}>{quota.free.limited ? 'محدود' : 'متاح'}</span>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-outline/80 bg-bg/75 p-3.5 text-xs">
+                <div className="min-w-0">
+                  <div className="font-medium text-muted">المجاني اليومي (OpenRouter)</div>
+                  <div className="mt-1 text-base font-bold tabular-nums">
+                    {quota.free.count} / {quota.free.limit}
+                  </div>
+                  <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] ${quota.free.limited ? 'bg-danger/15 text-danger' : 'bg-secondary/15 text-secondary'}`}>
+                    {quota.free.limited ? 'محدود' : 'متاح'}
+                  </span>
                 </div>
-                <div className="mt-1.5 text-base font-semibold">
-                  {quota.free.count} / {quota.free.limit}
-                </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface2">
-                  <div className="h-full bg-primary" style={{ width: Math.min(100, Math.round((quota.free.count / Math.max(1, quota.free.limit)) * 100)) + '%' }} />
-                </div>
+                <RadialRing pct={(quota.free.count / Math.max(1, quota.free.limit)) * 100} />
               </div>
 
-              <div className="rounded-xl border border-outline bg-bg p-3 text-xs">
+              <div className="rounded-2xl border border-outline/80 bg-bg/75 p-3.5 text-xs">
                 <div className="flex items-center justify-between font-medium">
-                  <span>اشتراك Claude (أسبوعي)</span>
-                  <span className={quota.subscriptions.claude.loggedIn ? 'text-success' : 'text-muted'}>
+                  <span>اشتراك Claude</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] ${quota.subscriptions.claude.loggedIn ? 'border border-secondary/30 bg-secondary/15 text-secondary' : 'bg-surface2 text-muted'}`}>
                     {quota.subscriptions.claude.loggedIn ? 'متصل ✓' : 'غير متصل'}
                   </span>
                 </div>
-                <div className="mt-1.5 text-base font-semibold">
+                <div className="mt-1.5 text-base font-bold tabular-nums">
                   {quota.subscriptions.claude.usage.runs} طلب · {Math.round(quota.subscriptions.claude.usage.minutes)} د
                 </div>
                 {quota.subscriptions.claude.usage.pct !== null && (
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface2">
-                    <div className="h-full bg-primary" style={{ width: Math.min(100, Math.round(quota.subscriptions.claude.usage.pct)) + '%' }} />
+                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface2">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: Math.min(100, Math.round(quota.subscriptions.claude.usage.pct)) + '%',
+                        background: 'linear-gradient(to left, rgb(var(--primary)), rgb(var(--highlight)))'
+                      }}
+                    />
                   </div>
                 )}
               </div>
 
-              <div className="rounded-xl border border-outline bg-bg p-3 text-xs">
+              <div className="rounded-2xl border border-outline/80 bg-bg/75 p-3.5 text-xs">
                 <div className="flex items-center justify-between font-medium">
-                  <span>Google Gemini (اليوم)</span>
-                  <span className={quota.subscriptions.gemini.loggedIn ? 'text-success' : 'text-muted'}>
+                  <span>Google Gemini</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] ${quota.subscriptions.gemini.loggedIn ? 'border border-secondary/30 bg-secondary/15 text-secondary' : 'bg-surface2 text-muted'}`}>
                     {quota.subscriptions.gemini.loggedIn ? 'متصل ✓' : 'غير متصل'}
                   </span>
                 </div>
-                <div className="mt-1.5 text-base font-semibold">
+                <div className="mt-1.5 text-base font-bold tabular-nums">
                   {quota.subscriptions.gemini.runsToday} طلب · {Math.round(quota.subscriptions.gemini.minutesToday)} د
                 </div>
+                <div className="mt-1 text-[10px] text-muted">استخدام اليوم</div>
               </div>
 
-              <div className="rounded-xl border border-outline bg-bg p-3 text-xs">
+              <div className="rounded-2xl border border-outline/80 bg-bg/75 p-3.5 text-xs">
                 <div className="flex items-center justify-between font-medium">
-                  <span>ChatGPT / Codex (اليوم)</span>
-                  <span className={quota.subscriptions.codex.loggedIn ? 'text-success' : 'text-muted'}>
+                  <span>ChatGPT / Codex</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] ${quota.subscriptions.codex.loggedIn ? 'border border-secondary/30 bg-secondary/15 text-secondary' : 'bg-surface2 text-muted'}`}>
                     {quota.subscriptions.codex.loggedIn ? 'متصل ✓' : 'غير متصل'}
                   </span>
                 </div>
-                <div className="mt-1.5 text-base font-semibold">
+                <div className="mt-1.5 text-base font-bold tabular-nums">
                   {quota.subscriptions.codex.runsToday} طلب · {Math.round(quota.subscriptions.codex.minutesToday)} د
                 </div>
+                <div className="mt-1 text-[10px] text-muted">استخدام اليوم</div>
               </div>
             </div>
 
@@ -223,7 +257,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   key={k.id}
                   className={
                     'rounded-full border px-2.5 py-1 ' +
-                    (k.configured ? 'border-success/40 bg-success/10 text-success' : 'border-outline bg-bg text-muted')
+                    (k.configured ? 'border-secondary/35 bg-secondary/10 text-secondary' : 'border-outline bg-bg text-muted')
                   }
                 >
                   {k.label}: {k.configured ? '✓ مفعّل' : 'غير مضاف'}
