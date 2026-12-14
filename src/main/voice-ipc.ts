@@ -5,6 +5,8 @@ import fsp from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { transcribeLive, warmWhisper } from './whisper-live'
+import { geminiTranscribe } from './media'
+import { geminiSpeak } from './gemini-tts'
 import { cleanForSpeech, pickVoice, splitSegments, VOICE_AR, VOICE_EN, SPEECH_RATE } from '../core/voice'
 
 // Read-aloud: edge-tts (free, no key; needs internet) with the Syrian voice; falls back to the Windows voice when it can't run.
@@ -51,8 +53,8 @@ async function arVoice(): Promise<string> {
 }
 
 // Arabic and English runs are spoken by separate voices and glued together (mp3 frames concatenate fine).
-async function edgeSegments(text: string, out: string): Promise<string> {
-  const ar = await arVoice()
+async function edgeSegments(text: string, out: string, arOverride?: string): Promise<string> {
+  const ar = arOverride || (await arVoice())
   const segs = splitSegments(text)
   if (!segs.length) return 'ما في نص يتقرأ'
   // all segments are synthesized in parallel (each is a separate edge-tts call), then glued in order
@@ -148,22 +150,45 @@ export function registerVoiceIpc(): void {
     const f = path.join(os.tmpdir(), 'trl-stt-' + Date.now() + '.webm')
     try {
       await fsp.writeFile(f, bytes)
+      // Google account / Gemini Flash first (~1-1.5s & strong Shami/English accuracy); local Whisper remains automatic fallback.
+      const gm = await geminiTranscribe(f).catch(() => null)
+      if (gm?.text) return { ok: true, text: gm.text, via: gm.via }
       const r = await transcribeLive(f)
-      return r.error ? { ok: false, error: r.error } : { ok: true, text: r.text ?? '' }
+      return r.error ? { ok: false, error: r.error } : { ok: true, text: r.text ?? '', via: 'Whisper محلي' }
     } finally {
       fsp.rm(f, { force: true }).catch(() => undefined)
     }
   })
-  ipcMain.handle('voice:speak', async (_e, raw: unknown) => {
+  ipcMain.handle('voice:speak', async (_e, raw: unknown, rawOpts?: unknown) => {
     if (typeof raw !== 'string') return { ok: false, error: 'نص مو صالح' }
     const text = cleanForSpeech(raw)
     if (!text) return { ok: false, error: 'ما في نص يتقرأ' }
+    const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as {
+      geminiVoice?: unknown
+      edgeVoice?: unknown
+      style?: unknown
+      preferGemini?: unknown
+    }
+    const geminiVoice = typeof opts.geminiVoice === 'string' && /^[A-Za-z]{2,24}$/.test(opts.geminiVoice) ? opts.geminiVoice : undefined
+    const edgeVoice = typeof opts.edgeVoice === 'string' && /^ar-[A-Z]{2}-[A-Za-z]+Neural$/.test(opts.edgeVoice) ? opts.edgeVoice : undefined
+    const style = typeof opts.style === 'string' && opts.style.trim() ? opts.style.trim().slice(0, 240) : undefined
+    const preferGemini = opts.preferGemini === true || !!geminiVoice
+
+    if (preferGemini) {
+      try {
+        const wav = await geminiSpeak(text, { voice: geminiVoice, style, maxRetries: 1 })
+        return { ok: true, url: `data:audio/wav;base64,${wav.toString('base64')}`, note: '' }
+      } catch (e) {
+        vlog('gemini voice:speak fallback: ' + (e instanceof Error ? e.message : String(e)))
+      }
+    }
+
     const base = path.join(os.tmpdir(), 'trl-tts-' + Date.now())
     let file = base + '.mp3'
     let mime = 'audio/mpeg'
     let note = ''
     try {
-      const err = pickVoice(text) === VOICE_EN ? await edgeTts(text, VOICE_EN, file) : await edgeSegments(text, file)
+      const err = pickVoice(text) === VOICE_EN && !edgeVoice ? await edgeTts(text, VOICE_EN, file) : await edgeSegments(text, file, edgeVoice)
       if (err) {
         note = 'الصوت الشامي ما اشتغل (' + err.split('\n').filter(Boolean).slice(-1)[0]?.slice(0, 90) + ') فاستعملت صوت ويندوز'
         file = base + '.wav'

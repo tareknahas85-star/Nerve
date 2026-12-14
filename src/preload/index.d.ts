@@ -57,6 +57,16 @@ export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode
 export type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
 export type ProjectMemoryInfo = { id: string; name: string; path: string; summary: string; tech: string[]; ports: number[]; decisions: string[]; updatedAt: number }
 export type MasterMemoryView = { projects: ProjectMemoryInfo[]; general: { text: string; at: number }[]; conflicts: { kind: string; detail: string }[] }
+export type StandupMemoryFact = { id: string; key: string; value: string; by: string; at: number }
+export type StandupProjectConfig = {
+  instructions: string
+  autoPrepEnabled: boolean
+  autoPrepTime: string
+  scheduleId?: string
+  memories: StandupMemoryFact[]
+  lastBrief?: string
+  lastBriefAt?: number
+}
 export type ProjectInfo = { id: string; name: string; path: string; confidential?: boolean }
 export type ScheduleInfo = {
   id: string
@@ -418,12 +428,20 @@ declare global {
       onEvent: (cb: (ev: { type: string; [k: string]: unknown }) => void) => () => void
     }
     voice: {
-      speak: (text: string) => Promise<{ ok: boolean; url?: string; note?: string; error?: string }>
+      speak: (
+        text: string,
+        opts?: { geminiVoice?: string; edgeVoice?: string; style?: string; preferGemini?: boolean }
+      ) => Promise<{ ok: boolean; url?: string; note?: string; error?: string }>
       suaadStart: (text: string) => Promise<{ ok: boolean; id?: string; url?: string; done?: boolean; error?: string }>
       suaadNext: (id: string) => Promise<{ ok: boolean; id?: string; url?: string; done?: boolean; error?: string }>
       suaadStop: (id: string) => Promise<boolean>
-      transcribe: (data: ArrayBuffer) => Promise<{ ok: boolean; text?: string; error?: string }>
+      transcribe: (data: ArrayBuffer) => Promise<{ ok: boolean; text?: string; via?: string; error?: string }>
       warm: () => Promise<boolean>
+    }
+    standup: {
+      getConfig: (projectId?: string | null) => Promise<StandupProjectConfig>
+      saveConfig: (projectId: string | null, patch: Partial<StandupProjectConfig>) => Promise<StandupProjectConfig>
+      appendState: (projectId: string, markdownSection: string) => Promise<{ ok: boolean; path?: string; error?: string }>
     }
     nb: {
       list: () => Promise<{ id: string; title: string; at: number; sources: number; notes: number }[]>

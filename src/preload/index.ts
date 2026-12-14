@@ -466,12 +466,20 @@ const api = {
     },
   },
   voice: {
-    speak: (text: string): Promise<{ ok: boolean; url?: string; note?: string; error?: string }> => ipcRenderer.invoke('voice:speak', text),
+    speak: (
+      text: string,
+      opts?: { geminiVoice?: string; edgeVoice?: string; style?: string; preferGemini?: boolean }
+    ): Promise<{ ok: boolean; url?: string; note?: string; error?: string }> => ipcRenderer.invoke('voice:speak', text, opts),
     suaadStart: (text: string): Promise<SpeechPartResult> => ipcRenderer.invoke('voice:suaadStart', text),
     suaadNext: (id: string): Promise<SpeechPartResult> => ipcRenderer.invoke('voice:suaadNext', id),
     suaadStop: (id: string): Promise<boolean> => ipcRenderer.invoke('voice:suaadStop', id),
-    transcribe: (data: ArrayBuffer): Promise<{ ok: boolean; text?: string; error?: string }> => ipcRenderer.invoke('voice:transcribe', data),
+    transcribe: (data: ArrayBuffer): Promise<{ ok: boolean; text?: string; via?: string; error?: string }> => ipcRenderer.invoke('voice:transcribe', data),
     warm: (): Promise<boolean> => ipcRenderer.invoke('voice:warm')
+  },
+  standup: {
+    getConfig: (projectId?: string | null) => ipcRenderer.invoke('standup:getConfig', projectId ?? null),
+    saveConfig: (projectId: string | null, patch: unknown) => ipcRenderer.invoke('standup:saveConfig', projectId ?? null, patch),
+    appendState: (projectId: string, markdownSection: string) => ipcRenderer.invoke('standup:appendState', projectId, markdownSection)
   },
   nb: {
     list: (): Promise<{ id: string; title: string; at: number; sources: number; notes: number }[]> => ipcRenderer.invoke('nb:list'),
