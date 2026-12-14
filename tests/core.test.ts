@@ -2390,3 +2390,16 @@ test('Nerve v1.2.16: meeting minutes DOCX/MD export, project quick brief, and mo
   assert.equal(h2.blocked.length, 0)
   assert.equal(h2.limited.length, 0)
 })
+
+test('Nerve v1.3.1: تفعيل أدوات المتصفح والويب تلقائياً على الطلبات الشامية العامية', async () => {
+  const { needsBrowser, needsFreshInfo } = await import('../src/core/guidance')
+  const { looksToolish, smartFallbackAnalysis } = await import('../src/core/master')
+
+  const openRouterPrompt = 'فوت على اوبن راوتر و شفلي اجدد النمازج المجانية الجديدة يلي موجودة'
+  assert.equal(needsBrowser(openRouterPrompt), true)
+  assert.equal(needsFreshInfo(openRouterPrompt), true)
+  assert.equal(looksToolish(openRouterPrompt), true)
+  assert.equal(smartFallbackAnalysis(openRouterPrompt).need_tools, true)
+
+  assert.equal(needsBrowser('ستعمل ادواتك و عندك المتصفح الداخلي او متصفح كروم تبعي'), true)
+})

@@ -519,9 +519,9 @@ function Shell(): ReactElement {
   }, [toggleSidebar])
 
   return (
-    <div className="flex h-screen w-full bg-transparent text-fg" style={{ paddingLeft: sidePanel.open ? sidePanel.width : 0 }}>
-      <aside className={`m-2.5 me-0 flex shrink-0 flex-col overflow-y-auto rounded-card border border-outline/90 bg-surface/95 shadow-card backdrop-blur-sm transition-[width] duration-200 ${collapsed ? 'w-[68px] items-center p-2' : 'w-[276px] p-3.5'}`}>
-        <div className={`mb-3 flex w-full items-center ${collapsed ? 'flex-col gap-2' : 'justify-between gap-1'}`}>
+    <div className="flex h-screen w-full gap-2.5 overflow-hidden bg-transparent p-2.5 text-fg" style={sidePanel.open ? { paddingLeft: sidePanel.width + 10 } : undefined}>
+      <aside className={`flex shrink-0 flex-col overflow-hidden rounded-card border border-outline/90 bg-surface/95 shadow-card backdrop-blur-sm transition-[width] duration-200 ${collapsed ? 'w-[64px] items-center px-1.5 py-2' : 'w-[276px] p-3.5'}`}>
+        <div className={`shrink-0 flex w-full items-center ${collapsed ? 'mb-2 flex-col gap-1.5' : 'mb-3 justify-between gap-1'}`}>
           <AboutBadge collapsed={collapsed} onSetup={() => setWizard(true)} />
           <button
             onClick={toggleSidebar}
@@ -533,7 +533,8 @@ function Shell(): ReactElement {
           </button>
         </div>
 
-        <nav className={`w-full ${collapsed ? 'flex flex-col items-center space-y-1' : 'space-y-1'}`}>
+        <div className={`flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden ${collapsed ? 'items-center' : ''}`}>
+        <nav className={`w-full shrink-0 ${collapsed ? 'flex flex-col items-center space-y-1' : 'space-y-1'}`}>
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -541,7 +542,7 @@ function Shell(): ReactElement {
               title={label}
               className={
                 collapsed
-                  ? `flex h-10 w-10 items-center justify-center rounded-full transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 text-primary shadow-sm' : 'text-muted hover:bg-surface2 hover:text-fg'}`
+                  ? `flex h-9 w-9 items-center justify-center rounded-full transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 text-primary shadow-sm' : 'text-muted hover:bg-surface2 hover:text-fg'}`
                   : `flex w-full items-center gap-3 rounded-full px-3.5 py-2 text-sm transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 font-semibold text-primary shadow-sm' : 'text-fg/90 hover:bg-surface2'}`
               }
             >
@@ -552,14 +553,13 @@ function Shell(): ReactElement {
         </nav>
 
         {collapsed ? (
-          <div className="mt-3 flex w-full flex-1 flex-col items-center gap-2 border-t border-outline pt-3">
-            <button onClick={() => newTab(null)} title="محادثة جديدة" aria-label="محادثة جديدة" className="flex h-10 w-10 items-center justify-center rounded-xl border border-outline hover:bg-surface2">
+          <div className="mt-1.5 flex w-full shrink-0 flex-col items-center gap-1 border-t border-outline pt-1.5">
+            <button onClick={() => newTab(null)} title="محادثة جديدة" aria-label="محادثة جديدة" className="flex h-9 w-9 items-center justify-center rounded-xl border border-outline hover:bg-surface2">
               <Plus size={16} />
             </button>
-            <div className="flex-1" />
           </div>
         ) : (
-        <div className="mt-3 flex min-h-[15rem] flex-1 flex-col border-t border-outline pt-3">
+        <div className="mt-3 flex min-h-[10rem] flex-1 flex-col border-t border-outline pt-3">
           <button onClick={() => newTab(null)} className="mb-2 flex items-center justify-between rounded-full border border-outline bg-surface2/70 px-4 py-2 text-sm transition hover:border-secondary/60 hover:bg-surface2">
             <span>محادثة جديدة</span>
             <Plus size={16} />
@@ -641,30 +641,31 @@ function Shell(): ReactElement {
           </div>
         </div>
         )}
+        </div>
 
-        {flash && !collapsed && <div className="mt-2 rounded-xl bg-primary/15 px-3 py-2 text-xs text-primary">{flash}</div>}
-        <div className={`mt-2 flex items-center border-t border-outline pt-2 ${collapsed ? 'flex-col gap-1.5' : 'w-full justify-around'}`} title={uname}>
-          <button onClick={toggleTheme} title={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'} aria-label={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'} className="flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2">
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+        {flash && !collapsed && <div className="mt-2 shrink-0 rounded-xl bg-primary/15 px-3 py-2 text-xs text-primary">{flash}</div>}
+        <div className={`mt-2 shrink-0 flex items-center border-t border-outline/70 pt-1.5 ${collapsed ? 'flex-col gap-1' : 'w-full justify-around'}`} title={uname}>
+          <button onClick={toggleTheme} title={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'} aria-label={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'} className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'}`}>
+            {theme === 'dark' ? <Sun size={collapsed ? 15 : 17} /> : <Moon size={collapsed ? 15 : 17} />}
           </button>
           <button
             onClick={togglePalette}
             title={`الثيم: ${currentPalette.label} (اضغط للتبديل)`}
             aria-label={`الثيم: ${currentPalette.label}`}
-            className={'flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2 ' + (palette !== 'nerve' ? 'bg-surface2' : '')}
+            className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'} ` + (palette !== 'nerve' ? 'bg-surface2' : '')}
           >
             {palette === 'tanalab' ? (
-              <img src={theme === 'dark' ? tanalabMarkDark : tanalabMarkLight} alt="" className="h-[20px] w-[20px] object-contain" />
+              <img src={theme === 'dark' ? tanalabMarkDark : tanalabMarkLight} alt="" className={collapsed ? 'h-[18px] w-[18px] object-contain' : 'h-[20px] w-[20px] object-contain'} />
             ) : palette === 'syrian' ? (
-              <img src={syriaEagle} alt="" className="h-[19px] w-[19px] object-contain" />
+              <img src={syriaEagle} alt="" className={collapsed ? 'h-[17px] w-[17px] object-contain' : 'h-[19px] w-[19px] object-contain'} />
             ) : (
               <span className="relative flex items-center justify-center">
-                <PaletteIcon size={17} style={{ color: currentPalette.color }} />
+                <PaletteIcon size={collapsed ? 15 : 17} style={{ color: currentPalette.color }} />
               </span>
             )}
           </button>
-          <button onClick={() => void toggleSidePanel()} title="المتصفح الجانبي وAI Dock" aria-label="المتصفح الجانبي" aria-pressed={sidePanel.open} className={'flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2 ' + (sidePanel.open ? 'bg-surface2 text-primary' : '')}>
-            <Globe size={17} />
+          <button onClick={() => void toggleSidePanel()} title="المتصفح الجانبي وAI Dock" aria-label="المتصفح الجانبي" aria-pressed={sidePanel.open} className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'} ` + (sidePanel.open ? 'bg-surface2 text-primary' : '')}>
+            <Globe size={collapsed ? 15 : 17} />
           </button>
           <button
             onClick={() => {
@@ -679,26 +680,26 @@ function Shell(): ReactElement {
             }}
             title={sound ? 'صوت التنبيه: شغال' : 'صوت التنبيه: مطفي'}
             aria-label={sound ? 'صوت التنبيه: شغال' : 'صوت التنبيه: مطفي'}
-            className="flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2"
+            className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'}`}
           >
-            {sound ? <Bell size={17} /> : <BellOff size={17} />}
+            {sound ? <Bell size={collapsed ? 15 : 17} /> : <BellOff size={collapsed ? 15 : 17} />}
           </button>
           <button
             onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))}
             title="لوحة الأوامر السريعة (Ctrl+K)"
             aria-label="لوحة الأوامر السريعة"
-            className="flex h-8 w-8 items-center justify-center rounded-xl hover:bg-surface2"
+            className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'}`}
           >
-            <Command size={16} />
+            <Command size={collapsed ? 14 : 16} />
           </button>
         </div>
       </aside>
 
       {sidePanel.open && <SideBrowserPanel width={sidePanel.width} onWidthChange={(w) => setSidePanel((p) => ({ ...p, width: w }))} onClose={closeSidePanel} />}
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-card border border-outline/90 bg-bg/85 shadow-card backdrop-blur-sm">
 
         {activeNav === 'chat' && (
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-outline bg-surface px-2 pt-2" role="tablist">
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-outline/70 bg-surface/80 px-3 py-1.5" role="tablist">
           {tabs.map((t) => {
             const on = t.id === activeTabId && activeNav === 'chat'
             return (
@@ -708,8 +709,8 @@ function Shell(): ReactElement {
                 aria-selected={on}
                 onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }}
                 onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closeTab(t.id) } }}
-                className={`group flex max-w-[200px] shrink-0 items-center gap-1.5 rounded-t-xl border border-b-0 px-3 py-1.5 text-xs ${
-                  on ? 'border-outline bg-bg font-medium text-fg' : 'border-transparent text-muted hover:bg-surface2'
+                className={`group flex max-w-[200px] shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${
+                  on ? 'border-primary/40 bg-primary/15 font-medium text-primary shadow-sm' : 'border-transparent bg-transparent text-muted hover:bg-surface2 hover:text-fg'
                 }`}
               >
                 <button onClick={() => focusTab(t.id)} className="flex min-w-0 items-center gap-1.5">
@@ -725,7 +726,7 @@ function Shell(): ReactElement {
               </div>
             )
           })}
-          <button aria-label="تبويب جديد" title="محادثة جديدة" onClick={() => newTab(null)} className="mb-1 shrink-0 rounded-full p-1.5 text-muted hover:bg-surface2">
+          <button aria-label="تبويب جديد" title="محادثة جديدة" onClick={() => newTab(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg">
             <Plus size={14} />
           </button>
         </div>
@@ -764,7 +765,7 @@ function Shell(): ReactElement {
               },
               { id: 'notebook', label: '📘 الدفتر الذكي', node: <Suspense fallback={PageFallback}><NotebookPage /></Suspense> },
               { id: 'todo', label: '✅ الملاحظات والمهام', node: <Suspense fallback={PageFallback}><TodoPage /></Suspense> },
-              { id: 'schedule', label: '⏰ المهام المجدولة', node: <Suspense fallback={PageFallback}><SchedulePage /></Suspense> },
+              { id: 'schedule', label: '⏰ المهام المجدولة', node: <Suspense fallback={PageFallback}><SchedulePage onOpenConv={(id) => void openConv(id)} /></Suspense> },
               { id: 'translate', label: '🌐 الترجمة الفورية', node: <Suspense fallback={PageFallback}><TranslatePage /></Suspense> }
             ]}
           />

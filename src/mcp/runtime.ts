@@ -609,6 +609,11 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   // Offer a small core; find_tool unlocks the rest (built-in and MCP) on demand.
   if (opts.lean) {
     const CORE = new Set(['pc_run', 'pc_read_file', 'pc_write_file', 'pc_list_dir', 'pc_job_start', 'pc_job_status', 'pc_job_log', 'pc_job_stop', 'readFile', 'listFiles', 'web_search', 'web_fetch', 'weather_forecast', 'file_search', 'pc_lessons', 'github_repo_install', 'github_repo_list', 'find_tool'])
+    if (needsBrowser(mcpQuery)) {
+      for (const b of ['browser_open', 'browser_read', 'browser_elements', 'browser_click', 'browser_type', 'browser_close']) {
+        CORE.add(b)
+      }
+    }
     const keepPersonalServer = new Set<string>()
     if (wantsGoogleWorkspace) keepPersonalServer.add('google-workspace')
     if (DOMAIN_SERVER_MATCH[1][1].test(mcpQuery)) keepPersonalServer.add('ms365')

@@ -3,6 +3,8 @@ import { askConfirm } from './components/confirm'
 import { Clock, Loader2, Play, Plus, Trash2 } from 'lucide-react'
 import type { ProjectInfo, ScheduleInfo } from '../preload/index.d'
 import { Chip, Empty, Modal, PageShell, Toggle, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
+import { Markdown } from './Markdown'
+import { FileChips } from './FileChips'
 
 const DAYS = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت']
 const blank = { name: '', prompt: '', projectId: '', mode: 'auto' as 'auto' | 'free', kind: 'daily' as ScheduleInfo['kind'], time: '12:00', days: [] as number[], everyMin: 60, tz: '', runAt: '' }
@@ -15,7 +17,7 @@ function when(t: ScheduleInfo): string {
   return `كل يوم الساعة ${t.time}${zone}`
 }
 
-export function SchedulePage() {
+export function SchedulePage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}) {
   const [tasks, setTasks] = useState<ScheduleInfo[]>([])
   const [running, setRunning] = useState<string[]>([])
   const [projects, setProjects] = useState<ProjectInfo[]>([])
@@ -114,7 +116,29 @@ export function SchedulePage() {
                   </div>
                 </div>
                 {open === t.id && (
-                  <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-surface2 p-3 text-xs">{t.lastResult || 'ما في نتيجة بعد. (النتائج كمان بتنحفظ كمحادثة بقائمة المحادثات)'}</pre>
+                  <div className="mt-3 rounded-2xl border border-outline/70 bg-bg/70 p-4">
+                    {t.lastResult ? (
+                      <>
+                        <div className="max-h-96 overflow-auto text-sm leading-relaxed text-fg">
+                          <Markdown text={t.lastResult} />
+                        </div>
+                        <FileChips text={t.lastResult} />
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted">ما في نتيجة بعد. (النتائج كمان بتنحفظ كمحادثة بقائمة المحادثات)</p>
+                    )}
+                    {t.lastConversationId && onOpenConv && (
+                      <div className="mt-3 flex justify-end border-t border-outline/60 pt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenConv(t.lastConversationId!)}
+                          className="rounded-full border border-primary/35 bg-primary/15 px-3.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-white"
+                        >
+                          💬 فتح المحادثة الكاملة
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )
