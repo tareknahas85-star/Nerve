@@ -39,7 +39,7 @@ export function parseToolCalls(text: string): { calls: ParsedCall[]; bad: boolea
   const re = /<tool_call>\s*([\s\S]*?)\s*(?:<\/tool_call>|$)/gi
   let m: RegExpExecArray | null
   while ((m = re.exec(text))) {
-    let raw = m[1].trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+    const raw = m[1].trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
     try {
       const j = JSON.parse(raw)
       const name = String(j.name ?? j.tool ?? '')

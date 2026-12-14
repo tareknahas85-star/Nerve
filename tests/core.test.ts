@@ -2480,3 +2480,15 @@ test('Nerve v1.5.0: أصوات شامية مميّزة للوكلاء الأرب
   assert.match(emailPrompt, /editor/)
   assert.match(emailPrompt, /\[\[HANDOFF:/)
 })
+
+test('Nerve v1.5.1: استخراج مسارات الملفات لويندوز ولينكس معاً', async () => {
+  const { extractFilePaths } = await import('../src/core/file-paths')
+  const sample =
+    'الملف جاهز بـ `C:\\Temp\\openrouter_free_models.md` وكذلك على أوبونتو في ' +
+    '/home/tarek/Documents/minutes.docx و `/tmp/report.md`.'
+  assert.deepEqual(extractFilePaths(sample), [
+    'C:\\Temp\\openrouter_free_models.md',
+    '/tmp/report.md',
+    '/home/tarek/Documents/minutes.docx'
+  ])
+})

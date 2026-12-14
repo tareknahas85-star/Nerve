@@ -114,7 +114,7 @@ const WIN_BLOCK = /(user account control|windows security|credential|windows hel
 
 // Desktop confirmation dialog with 5-min unattended timeout.
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
-async function boxOrPhone(win: BrowserWindow | undefined, opts: Electron.MessageBoxOptions, _info: { title: string; detail: string; danger: boolean }): Promise<{ response: number } | { phoneOk: boolean }> {
+async function boxOrPhone(win: BrowserWindow | undefined, opts: Electron.MessageBoxOptions): Promise<{ response: number } | { phoneOk: boolean }> {
   const ac = new AbortController()
   const o2 = { ...opts, signal: ac.signal }
   const box = (win ? dialog.showMessageBox(win, o2) : dialog.showMessageBox(o2)).then((r) => ({ response: r.response }))
@@ -162,7 +162,7 @@ async function confirmAlways(title: string, detail: string, voiceOk = false): Pr
     cancelId: 0,
     noLink: true
   }
-  const r = await boxOrPhone(win, opts, { title, detail, danger: true })
+  const r = await boxOrPhone(win, opts)
   if ('phoneOk' in r) return r.phoneOk
   if (r.response === 2 && canAlways) {
     writeCfg({ alwaysAllow: [...new Set([...alwaysAllowList(), akey])] })
@@ -191,7 +191,7 @@ async function ask(title: string, detail: string): Promise<boolean> {
     cancelId: 3,
     noLink: true
   }
-  const r = await timedWait(() => boxOrPhone(win, opts, { title, detail, danger: false }))
+  const r = await timedWait(() => boxOrPhone(win, opts))
   if ('phoneOk' in r) return r.phoneOk
   if (r.response === 1) sessionAllowAll = true
   if (r.response === 2) writeCfg({ autoApprove: true })
@@ -212,7 +212,7 @@ export async function askPaidKey(title: string, detail: string): Promise<boolean
     cancelId: 0,
     noLink: true
   }
-  const r = await timedWait(() => boxOrPhone(win, opts, { title, detail, danger: true }))
+  const r = await timedWait(() => boxOrPhone(win, opts))
   if ('phoneOk' in r) return r.phoneOk
   return r.response === 1
 }
