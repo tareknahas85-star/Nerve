@@ -2,32 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Nerve Neural Cyan Theme (default — matches the Nerve logo). RGB triplets for Tailwind alpha support. */
+/* Nerve Ocean (OCI) + Material Design 3 Theme (default). RGB triplets for Tailwind alpha support. */
 :root {
-  --bg: 243 248 253;
+  --bg: 242 246 252;
   --surface: 255 255 255;
-  --surface2: 229 240 250;
-  --outline: 203 221 238;
-  --fg: 10 22 40;
-  --muted: 88 110 138;
-  --primary: 2 132 199;
+  --surface2: 232 240 250;
+  --outline: 214 226 242;
+  --fg: 11 25 44;
+  --muted: 91 113 146;
+  --primary: 241 90 36;
+  --secondary: 0 150 180;
+  --highlight: 224 138 60;
   --success: 22 163 74;
-  --warning: 217 119 6;
+  --warning: 224 138 60;
   --danger: 220 38 38;
-  --bubble: 218 239 252;
+  --bubble: 255 241 234;
 }
 :root.dark {
-  --bg: 2 8 28;
-  --surface: 7 15 38;
-  --surface2: 13 24 54;
-  --outline: 24 44 86;
-  --fg: 235 246 255;
-  --muted: 134 162 196;
-  --primary: 0 200 255;
+  --bg: 11 25 44;
+  --surface: 17 34 59;
+  --surface2: 22 43 74;
+  --outline: 30 53 90;
+  --fg: 230 237 247;
+  --muted: 148 168 199;
+  --primary: 241 90 36;
+  --secondary: 0 180 216;
+  --highlight: 244 162 97;
   --success: 34 197 94;
-  --warning: 251 191 36;
+  --warning: 244 162 97;
   --danger: 248 113 113;
-  --bubble: 10 42 76;
+  --bubble: 20 46 82;
 }
 
 @layer base {
@@ -39,7 +43,10 @@
   }
   body {
     overflow: hidden;
-    background: rgb(var(--bg));
+    background:
+      radial-gradient(circle at 12% 0%, rgb(var(--secondary) / 0.08), transparent 42%),
+      radial-gradient(circle at 88% 100%, rgb(var(--primary) / 0.06), transparent 40%),
+      rgb(var(--bg));
     color: rgb(var(--fg));
     font-family: Roboto, 'Noto Sans Arabic', 'Segoe UI', Tahoma, system-ui, sans-serif;
     font-size: 14.5px;
@@ -96,6 +103,8 @@
   --fg: 22 22 22;
   --muted: 94 88 75;
   --primary: 5 66 57;
+  --secondary: 47 107 79;
+  --highlight: 164 134 72;
   --success: 47 107 79;
   --warning: 125 104 60;
   --danger: 107 31 42;
@@ -109,6 +118,8 @@
   --fg: 237 235 224;
   --muted: 185 167 121;
   --primary: 66 129 119;
+  --secondary: 111 179 159;
+  --highlight: 212 190 133;
   --success: 111 179 159;
   --warning: 212 190 133;
   --danger: 224 112 126;
@@ -123,6 +134,8 @@
   --fg: 17 24 39;
   --muted: 100 116 139;
   --primary: 79 70 229;
+  --secondary: 14 165 233;
+  --highlight: 217 119 6;
   --success: 22 163 74;
   --warning: 217 119 6;
   --danger: 220 38 38;
@@ -136,6 +149,8 @@
   --fg: 241 245 249;
   --muted: 148 163 184;
   --primary: 112 117 255;
+  --secondary: 56 189 248;
+  --highlight: 251 191 36;
   --success: 52 211 153;
   --warning: 251 191 36;
   --danger: 248 113 113;
@@ -154,6 +169,8 @@
   --fg: 41 29 18;
   --muted: 120 100 78;
   --primary: 217 119 6;
+  --secondary: 13 148 136;
+  --highlight: 180 83 9;
   --success: 21 128 61;
   --warning: 180 83 9;
   --danger: 185 28 28;
@@ -167,6 +184,8 @@
   --fg: 247 240 230;
   --muted: 178 158 134;
   --primary: 245 158 11;
+  --secondary: 45 212 191;
+  --highlight: 251 191 36;
   --success: 74 222 128;
   --warning: 251 191 36;
   --danger: 248 113 113;
@@ -182,6 +201,8 @@
   --fg: 15 34 45;
   --muted: 78 109 124;
   --primary: 8 145 178;
+  --secondary: 14 165 233;
+  --highlight: 217 119 6;
   --success: 13 148 136;
   --warning: 217 119 6;
   --danger: 225 29 72;
@@ -195,6 +216,8 @@
   --fg: 232 245 251;
   --muted: 134 170 189;
   --primary: 34 211 238;
+  --secondary: 56 189 248;
+  --highlight: 251 191 36;
   --success: 45 212 191;
   --warning: 251 191 36;
   --danger: 251 113 133;
@@ -243,6 +266,8 @@
   --fg: 17 18 22;          /* #111216 */
   --muted: 94 98 112;      /* #5E6270 */
   --primary: 215 25 46;    /* #D7192E */
+  --secondary: 31 95 224;  /* #1F5FE0 */
+  --highlight: 217 119 6;
   --tl-blue: 31 95 224;    /* #1F5FE0 */
   --success: 22 163 74;
   --warning: 217 119 6;
@@ -257,6 +282,8 @@
   --fg: 244 244 246;       /* #F4F4F6 */
   --muted: 154 154 168;    /* #9A9AA8 */
   --primary: 255 46 67;    /* #FF2E43 */
+  --secondary: 61 123 255; /* #3D7BFF */
+  --highlight: 251 191 36;
   --tl-blue: 61 123 255;   /* #3D7BFF */
   --success: 52 211 153;
   --warning: 251 191 36;
@@ -270,9 +297,6 @@
 :root.tanalab pre,
 :root.tanalab .font-mono {
   font-family: 'JetBrains Mono', Consolas, monospace;
-}
-:root.tanalab .rounded-card {
-  border-radius: 12px;
 }
 :root.tanalab a:not([class*='bg-']) {
   color: rgb(var(--tl-blue));

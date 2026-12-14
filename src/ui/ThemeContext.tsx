@@ -5,7 +5,7 @@ export type Theme = 'light' | 'dark'
 export type Palette = 'nerve' | 'tanalab' | 'obsidian' | 'syrian' | 'amber'
 
 export const PALETTES: { id: Palette; label: string; color: string }[] = [
-  { id: 'nerve', label: 'السيان العصبي (Nerve)', color: '#00c8ff' },
+  { id: 'nerve', label: 'Nerve Ocean (الرئيسي)', color: '#F15A24' },
   { id: 'tanalab', label: 'ثيم tana lap', color: '#FF2E43' },
   { id: 'obsidian', label: 'أوبسيديان بنفسجي', color: '#6366f1' },
   { id: 'syrian', label: 'الهوية السورية', color: '#054239' },

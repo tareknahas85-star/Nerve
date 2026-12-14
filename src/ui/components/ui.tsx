@@ -44,11 +44,11 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
 }
 
 export const inputCls =
-  'w-full rounded-xl border border-outline bg-surface2 p-3 text-sm outline-none placeholder:text-muted focus:border-primary focus:shadow-glow'
+  'w-full rounded-2xl border border-outline bg-surface2/80 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-muted focus:border-secondary focus:shadow-glow'
 export const primaryBtn =
-  'whitespace-nowrap rounded-full bg-primary px-5 py-2 text-sm font-medium text-white shadow-card hover:opacity-90 disabled:opacity-40'
-export const ghostBtn = 'rounded-full px-3 py-2 text-sm hover:bg-surface2 disabled:opacity-40'
-export const cardCls = 'rounded-card border border-outline bg-surface p-4 shadow-card'
+  'whitespace-nowrap rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white shadow-card transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40'
+export const ghostBtn = 'rounded-full px-3.5 py-2 text-sm transition hover:bg-surface2 disabled:opacity-40'
+export const cardCls = 'rounded-card border border-outline/90 bg-surface/95 p-5 shadow-card backdrop-blur-sm transition-colors'
 
 // A page placed inside a hub (tabs) must not draw its own title / scroll area again.
 export const EmbedCtx = createContext(false)
@@ -81,12 +81,15 @@ export function PageShell({ title, subtitle, action, children }: { title: string
 
 export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: readonly { id: T; label: string }[]; value: T; onChange: (id: T) => void }) {
   return (
-    <div className="mb-4 flex flex-wrap gap-2">
+    <div className="mb-5 inline-flex flex-wrap gap-1.5 rounded-full border border-outline bg-surface p-1.5 shadow-card">
       {tabs.map((t) => (
         <button
           key={t.id}
           onClick={() => onChange(t.id)}
-          className={'rounded-full px-4 py-1.5 text-sm ' + (value === t.id ? 'bg-primary text-white' : 'border border-outline hover:bg-surface2')}
+          className={
+            'rounded-full px-4 py-1.5 text-sm transition ' +
+            (value === t.id ? 'bg-primary font-medium text-white shadow-sm' : 'text-muted hover:bg-surface2 hover:text-fg')
+          }
         >
           {t.label}
         </button>
@@ -151,8 +154,8 @@ export function Empty({ text }: { text: string }) {
 
 export const TIER_LABEL: Record<string, { label: string; cls: string }> = {
   TIER_1_FREE: { label: 'مجاني', cls: 'bg-success/15 text-success' },
-  TIER_2_CHEAP: { label: 'رخيص', cls: 'bg-primary/15 text-primary' },
-  TIER_3_EXPENSIVE: { label: 'قوي', cls: 'bg-warning/20 text-warning' }
+  TIER_2_CHEAP: { label: 'رخيص', cls: 'bg-secondary/15 text-secondary' },
+  TIER_3_EXPENSIVE: { label: 'قوي', cls: 'bg-highlight/20 text-highlight' }
 }
 
 export function Chip({ children, cls = 'bg-surface2 text-muted' }: { children: ReactNode; cls?: string }) {
