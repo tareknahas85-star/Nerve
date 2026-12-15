@@ -10,7 +10,9 @@ import {
   MessageSquarePlus,
   Mic,
   MicOff,
+  Pause,
   Pin,
+  Play,
   Plus,
   Radio,
   Send,
@@ -57,6 +59,8 @@ import { StandupConfigModal } from './standup/StandupConfigModal'
 export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}): ReactElement {
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [projectId, setProjectId] = useState<string>('')
+  const [scopePicked, setScopePicked] = useState(false)
+  const [activeProjectHintId, setActiveProjectHintId] = useState('')
   const [projectBrief, setProjectBrief] = useState<ProjectBriefView | null>(null)
   const [roomCfg, setRoomCfg] = useState<StandupProjectConfig>(defaultRoomCfg)
 
@@ -73,6 +77,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const [busySec, setBusySec] = useState(0)
   const [speakingAgent, setSpeakingAgent] = useState<StandupAgentId | null>(null)
   const [speechLoading, setSpeechLoading] = useState(false)
+  const [audioPaused, setAudioPaused] = useState(false)
   const [waveBars, setWaveBars] = useState<number[]>(() => WAVE_HEIGHTS.map((h) => Math.max(5, Math.round(h * 0.35))))
   const [prepBusy, setPrepBusy] = useState(false)
   const [briefingVoiceBusy, setBriefingVoiceBusy] = useState(false)
@@ -110,11 +115,13 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   })
 
   const pttRef = useRef<MediaRecorder | null>(null)
+  const pttAbortedRef = useRef(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const waveCtxRef = useRef<AudioContext | null>(null)
   const waveRafRef = useRef<number>(0)
   const speechTokenRef = useRef(0)
   const briefingTokenRef = useRef(0)
+  const runTokenRef = useRef(0)
   const cancelAudioRef = useRef<(() => void) | null>(null)
   const liveOnRef = useRef(false)
   const liveStreamRef = useRef<MediaStream | null>(null)
@@ -129,7 +136,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       .then((r) => {
         if (!mountedRef.current) return
         setProjects(r.projects)
-        if (r.activeId) setProjectId(r.activeId)
+        if (r.activeId) setActiveProjectHintId(r.activeId)
       })
       .catch(() => undefined)
   }, [])
@@ -228,11 +235,35 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     cancel?.()
     stopWaveMeter()
     if (mountedRef.current) {
+      setAudioPaused(false)
       setSpeechLoading(false)
       setSpeakingAgent(null)
       setBriefingVoiceBusy(false)
     }
   }, [stopWaveMeter])
+
+  const togglePause = useCallback((): void => {
+    const a = audioRef.current
+    if (!a) return
+    if (a.paused) {
+      void a.play().catch(() => undefined)
+      setAudioPaused(false)
+    } else {
+      try {
+        a.pause()
+        setAudioPaused(true)
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [])
+
+  const selectScope = useCallback((nextId: string): void => {
+    setProjectId(nextId)
+    if (!nextId) setProjectBrief(null)
+    setScopePicked(true)
+    setNotice(null)
+  }, [])
 
   const stopLive = useCallback(() => {
     liveOnRef.current = false
@@ -354,6 +385,12 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             const bins = new Uint8Array(analyser.frequencyBinCount)
             const tick = (): void => {
               if (finished || !mountedRef.current || myToken !== speechTokenRef.current) return
+              if (a.paused) {
+                setWaveBars(calmWave)
+                localRaf = window.requestAnimationFrame(tick)
+                waveRafRef.current = localRaf
+                return
+              }
               analyser!.getByteFrequencyData(bins)
               let avg = 0
               const count = Math.min(16, bins.length)
@@ -375,7 +412,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             waveRafRef.current = localRaf
           } else {
             localInterval = window.setInterval(() => {
-              if (!finished) updateWaveFromLevel(0.55)
+              if (!finished) {
+                if (a.paused) setWaveBars(calmWave)
+                else updateWaveFromLevel(0.55)
+              }
             }, 90)
           }
 
@@ -385,7 +425,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         void startMeterAndPlay()
       })
     },
-    [updateWaveFromLevel]
+    [calmWave, updateWaveFromLevel]
   )
 
   const speakForAgent = useCallback(
@@ -410,7 +450,6 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         window.api.voice.speak(chunk, {
           geminiVoice: spec.geminiVoice,
           edgeVoice: spec.edgeVoice,
-          style: spec.voiceStyle,
           preferGemini: true
         })
 
@@ -490,12 +529,14 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       startPromptText: string,
       opts?: { hop?: number; speakOverride?: boolean; recentHuddleOverride?: { by: string; text: string }[] }
     ): Promise<{ cleanText: string; canceled: boolean }> => {
+      const myRun = runTokenRef.current
       let agentId = startAgentId
       let promptText = startPromptText
       let recentOverride = opts?.recentHuddleOverride
       let lastCleanReply = ''
 
       for (let hop = opts?.hop ?? 0; hop <= 2; hop++) {
+        if (!mountedRef.current || runTokenRef.current !== myRun) return { cleanText: lastCleanReply, canceled: true }
         const spec = getStandupAgent(agentId)
         const tabId = `standup-${agentId}`
 
@@ -618,13 +659,14 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           if (mountedRef.current) setBusyAgent(null)
         }
 
+        if (!mountedRef.current || runTokenRef.current !== myRun) return { cleanText: lastCleanReply, canceled: true }
         lastCleanReply = cleanReply
-        if (cleanReply && (opts?.speakOverride ?? autoSpeak) && mountedRef.current) {
+        if (cleanReply && (opts?.speakOverride ?? autoSpeak) && mountedRef.current && runTokenRef.current === myRun) {
           if (liveOnRef.current) setLivePhase('speak')
           await speakForAgent(agentId, cleanReply)
         }
 
-        if (!handoffTo || hop >= 2 || !mountedRef.current) break
+        if (!handoffTo || hop >= 2 || !mountedRef.current || runTokenRef.current !== myRun) break
 
         const nextSpec = getStandupAgent(handoffTo.to)
         const handoffEntry: StandupEntry = {
@@ -646,13 +688,13 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
       return { cleanText: lastCleanReply, canceled: false }
     },
-    [autoSpeak, persistMemories, projectBriefContextText, projectId, runMode, speakForAgent, stopAudio]
+    [autoSpeak, persistMemories, projectBriefContextText, projectId, runMode, scopePicked, speakForAgent, stopAudio]
   )
 
   const handleSendText = useCallback(
     async (raw: string, displayOverride?: string): Promise<void> => {
       const clean = raw.trim()
-      if (!clean || busyAgent || prepBusy) return
+      if (!clean || busyAgent || prepBusy || !scopePicked) return
       const target = pinnedTarget === 'auto' ? pickStandupAgent(clean, lastSpeakerRef.current) : pinnedTarget
       const targetSpec = getStandupAgent(target)
       setInput('')
@@ -689,7 +731,8 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
   // Coordinated 4-Agent Pre-Meeting Prep Pipeline
   const runCoordinatedPrep = async (): Promise<void> => {
-    if (busyAgent || prepBusy) return
+    if (busyAgent || prepBusy || !scopePicked) return
+    const myRun = runTokenRef.current
     setPrepBusy(true)
     setNotice(null)
     try {
@@ -701,6 +744,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       } catch {
         /* todos optional */
       }
+      if (!mountedRef.current || runTokenRef.current !== myRun) return
 
       const now = Date.now()
       setEntries((prev) => [
@@ -720,7 +764,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         getStandupAgent('email').morningPrompt + ' اكتب خلاصة دقيقة على لوحة الفريق واستخدم [[MEMORY:...]] لأي موعد أو عميل مهم.',
         { hop: 2, speakOverride: false }
       )
-      if (!mountedRef.current || emailRes.canceled) return
+      if (!mountedRef.current || emailRes.canceled || runTokenRef.current !== myRun) return
 
       const meetRes = await invokeSingleAgent(
         'meeting',
@@ -731,7 +775,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           recentHuddleOverride: [{ by: 'وكيل الإيميلات', text: emailRes.cleanText }]
         }
       )
-      if (!mountedRef.current || meetRes.canceled) return
+      if (!mountedRef.current || meetRes.canceled || runTokenRef.current !== myRun) return
 
       const resRes = await invokeSingleAgent(
         'research',
@@ -745,7 +789,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           ]
         }
       )
-      if (!mountedRef.current || resRes.canceled) return
+      if (!mountedRef.current || resRes.canceled || runTokenRef.current !== myRun) return
 
       const edRes = await invokeSingleAgent(
         'editor',
@@ -760,7 +804,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           ]
         }
       )
-      if (!mountedRef.current || edRes.canceled) return
+      if (!mountedRef.current || edRes.canceled || runTokenRef.current !== myRun) return
 
       const digest = [
         `• الإيميلات: ${emailRes.cleanText.slice(0, 260)}`,
@@ -804,11 +848,14 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
   const togglePushToTalk = async (): Promise<void> => {
     if (pttRef.current) {
+      pttAbortedRef.current = false
       pttRef.current.stop()
       return
     }
+    if (!scopePicked) return
     if (liveOnRef.current) stopLive()
     stopAudio() // barge-in!
+    pttAbortedRef.current = false
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       const mr = new MediaRecorder(stream)
@@ -845,6 +892,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           setPttRec(false)
           setWaveBars(calmWave)
         }
+        if (pttAbortedRef.current) {
+          pttAbortedRef.current = false
+          return
+        }
         if (!chunks.length) return
         let txt = ''
         if (mountedRef.current) setTranscribing(true)
@@ -875,6 +926,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       stopAudio()
       return
     }
+    if (!scopePicked) return
     if (pttRef.current) pttRef.current.stop()
     stopAudio()
     try {
@@ -1009,14 +1061,27 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   }
 
   const cancelAll = (): void => {
-    if (busyTabRef.current) void window.api.cancelChat(busyTabRef.current)
+    runTokenRef.current += 1
+    if (pttRef.current) {
+      pttAbortedRef.current = true
+      try {
+        pttRef.current.stop()
+      } catch {
+        /* ignore */
+      }
+    }
+    if (busyTabRef.current) void window.api.cancelChat(busyTabRef.current).catch(() => undefined)
     stopAudio()
     stopLive()
     setBusyAgent(null)
     setPrepBusy(false)
+    setTranscribing(false)
+    setAudioPaused(false)
+    setNotice({ kind: 'ok', text: '⏹️ تم إيقاف كل العمليات والصوت الجارية.' })
   }
 
-  const isWaveActive = pttRec || livePhase === 'listen' || (!!speakingAgent && !speechLoading)
+  const isAnythingActive = !!busyAgent || prepBusy || !!speakingAgent || speechLoading || pttRec || !!livePhase || transcribing || briefingVoiceBusy
+  const isWaveActive = pttRec || livePhase === 'listen' || (!!speakingAgent && !speechLoading && !audioPaused)
   const activeAgentSpec = speakingAgent ? getStandupAgent(speakingAgent) : busyAgent ? getStandupAgent(busyAgent) : null
   const memInputCls = inputCls.replace(/\bw-full\b/g, '').trim()
 
@@ -1028,13 +1093,38 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip cls={pttRec || livePhase === 'listen' ? 'bg-danger/15 text-danger' : 'bg-secondary/15 text-secondary'}>
             <span className={`h-2 w-2 rounded-full ${isWaveActive || !!busyAgent ? 'animate-pulse bg-current' : 'bg-current'}`} />
-            {pttRec || livePhase === 'listen' ? 'مباشر · عم يسمع' : speakingAgent ? `يتكلم: ${getStandupAgent(speakingAgent).nameAr}` : busyAgent ? `يشتغل: ${getStandupAgent(busyAgent).nameAr}` : 'مباشر'}
+            {pttRec || livePhase === 'listen' ? 'مباشر · عم يسمع' : audioPaused && speakingAgent ? `متوقف مؤقتاً: ${getStandupAgent(speakingAgent).nameAr}` : speakingAgent ? `يتكلم: ${getStandupAgent(speakingAgent).nameAr}` : busyAgent ? `يشتغل: ${getStandupAgent(busyAgent).nameAr}` : 'مباشر'}
           </Chip>
+          {speakingAgent && !speechLoading && (
+            <button
+              type="button"
+              onClick={togglePause}
+              className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}
+              title={audioPaused ? 'متابعة الصوت' : 'إيقاف الصوت مؤقتاً'}
+            >
+              {audioPaused ? <Play size={13} /> : <Pause size={13} />}
+              {audioPaused ? 'متابعة' : 'إيقاف مؤقت'}
+            </button>
+          )}
           <button
             type="button"
-            disabled={!!busyAgent || prepBusy}
+            disabled={!isAnythingActive}
+            onClick={cancelAll}
+            title="وقف كل شي عم يصير الآن (وكلاء + تحضير + صوت + مايك)"
+            className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+              isAnythingActive
+                ? 'border-danger bg-danger text-white shadow-sm hover:opacity-90'
+                : 'border-outline text-muted opacity-50'
+            }`}
+          >
+            <Square size={12} /> وقف الكل
+          </button>
+          <button
+            type="button"
+            disabled={!scopePicked || !!busyAgent || prepBusy}
             onClick={() => void runCoordinatedPrep()}
             className={primaryBtn + ' flex items-center gap-1.5 py-1.5 text-xs'}
+            title={!scopePicked ? 'اختر المشروع أو اجتماع عام أولاً' : undefined}
           >
             {prepBusy ? <Loader2 size={14} className="animate-spin" /> : <Sun size={14} />}
             حضّر الاجتماع
@@ -1123,9 +1213,9 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                       </button>
                       <button
                         type="button"
-                        disabled={!!busyAgent || prepBusy}
+                        disabled={!scopePicked || !!busyAgent || prepBusy}
                         onClick={() => void handleSendText(agent.quickPrompt, `${agent.quickLabel} (${agent.nameAr})`)}
-                        title={agent.quickLabel}
+                        title={!scopePicked ? 'اختر المشروع أو اجتماع عام أولاً' : agent.quickLabel}
                         className="rounded-full p-1 text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"
                       >
                         <Sparkles size={13} style={{ color: agent.accent }} />
@@ -1263,7 +1353,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm font-bold">
-                    اجتماع: {activeProject ? activeProject.name : 'الفريق الصباحي العام'}
+                    {!scopePicked ? 'غرفة اجتماع الفريق — اختر السياق' : `اجتماع: ${activeProject ? activeProject.name : 'الفريق الصباحي العام'}`}
                   </h3>
                   {activeProject?.confidential && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
@@ -1288,14 +1378,15 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   <FolderOpen size={13} className="text-muted" />
                   <select
                     aria-label="المشروع النشط"
-                    value={projectId}
+                    value={scopePicked ? projectId : '__unset__'}
                     onChange={(e) => {
                       const nextId = e.target.value
-                      setProjectId(nextId)
-                      if (!nextId) setProjectBrief(null)
+                      if (nextId === '__unset__') return
+                      selectScope(nextId)
                     }}
                     className={inputCls + ' w-auto py-1 text-xs'}
                   >
+                    {!scopePicked && <option value="__unset__">— اختر المشروع أو عام —</option>}
                     <option value="">بدون مشروع (عام)</option>
                     {projects.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -1377,6 +1468,8 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                     setDoneActions({})
                     setSessionSec(0)
                     setLastSpeaker(null)
+                    setScopePicked(false)
+                    setNotice(null)
                   }}
                   className="flex items-center gap-1 text-muted hover:text-danger disabled:opacity-40"
                 >
@@ -1386,7 +1479,55 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             </div>
 
             <div className="max-h-[420px] min-h-[260px] flex-1 space-y-3 overflow-y-auto pe-1">
-              {entries.length === 0 && !busyAgent && (
+              {entries.length === 0 && !busyAgent && !scopePicked && (
+                <div className="flex h-full min-h-[230px] flex-col items-center justify-center gap-4 px-2 py-4 text-center">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-secondary to-primary text-white shadow-card">
+                    <Users size={20} />
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="text-sm font-bold text-fg">اختر سياق الاجتماع قبل ما نبلّش</h4>
+                    <p className="max-w-md text-xs leading-relaxed text-muted">
+                      حدّد مشروع معيّن أو افتح اجتماع عام بدون مشروع حتى ما ينبعت أي طلب بالغلط لمشروع تاني.
+                    </p>
+                  </div>
+                  <div className="flex w-full max-w-lg flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => selectScope('')}
+                      className="flex items-center gap-2 rounded-2xl border border-secondary/50 bg-secondary/10 px-4 py-2.5 text-xs font-semibold text-secondary transition hover:bg-secondary/20"
+                    >
+                      🌐 اجتماع عام (بدون مشروع)
+                    </button>
+                    {projects.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => selectScope(p.id)}
+                        className={`flex items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition hover:bg-surface2 ${
+                          p.id === activeProjectHintId
+                            ? 'border-primary/50 bg-primary/10 text-primary'
+                            : 'border-outline bg-bg/75 text-fg'
+                        }`}
+                      >
+                        <FolderOpen size={13} />
+                        <span>{p.name}</span>
+                        {p.confidential && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning">
+                            <Lock size={9} /> سري
+                          </span>
+                        )}
+                        {p.id === activeProjectHintId && (
+                          <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">
+                            نشط بالمحادثة
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {entries.length === 0 && !busyAgent && scopePicked && (
                 <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 text-center text-xs text-muted">
                   <Sparkles size={22} className="text-secondary" />
                   <p className="max-w-md leading-relaxed">
@@ -1581,19 +1722,23 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 })}
               </div>
               <span className="max-w-full truncate text-[11px] text-muted">
-                {transcribing
-                  ? '⚡ عم يحلّل صوتك عبر Google / Gemini…'
-                  : pttRec
-                    ? '🎙️ عم يسمعلك — اضغط الزر مرة تانية للإرسال'
-                    : livePhase === 'listen'
-                      ? '🗣️ عم يسمع تلقائياً — احكي مباشرة…'
-                      : speechLoading && activeAgentSpec
-                        ? `⏳ ${activeAgentSpec.nameAr} عم يجهّز الصوت…`
-                        : speakingAgent && activeAgentSpec
-                          ? `🔊 ${activeAgentSpec.nameAr} عم يحكي…`
-                          : busyAgent && activeAgentSpec
-                            ? `⚙️ ${activeAgentSpec.nameAr} عم يشتغل…`
-                            : 'اضغط للتحدث · أو اكتب رسالة للفريق'}
+                {!scopePicked
+                  ? '👆 اختر المشروع أو اجتماع عام فوق أولاً'
+                  : transcribing
+                    ? '⚡ عم يحلّل صوتك عبر Google / Gemini…'
+                    : pttRec
+                      ? '🎙️ عم يسمعلك — اضغط الزر مرة تانية للإرسال'
+                      : livePhase === 'listen'
+                        ? '🗣️ عم يسمع تلقائياً — احكي مباشرة…'
+                        : audioPaused && activeAgentSpec
+                          ? `⏸️ الصوت متوقف مؤقتاً (${activeAgentSpec.nameAr})`
+                          : speechLoading && activeAgentSpec
+                            ? `⏳ ${activeAgentSpec.nameAr} عم يجهّز الصوت…`
+                            : speakingAgent && activeAgentSpec
+                              ? `🔊 ${activeAgentSpec.nameAr} عم يحكي…`
+                              : busyAgent && activeAgentSpec
+                                ? `⚙️ ${activeAgentSpec.nameAr} عم يشتغل…`
+                                : 'اضغط للتحدث · أو اكتب رسالة للفريق'}
               </span>
             </div>
 
@@ -1602,10 +1747,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={!!busyAgent || prepBusy || transcribing}
+                  disabled={(!pttRec && !scopePicked) || !!busyAgent || prepBusy || transcribing}
                   onClick={() => void togglePushToTalk()}
-                  title={pttRec ? 'أوقف وأرسل الكلام' : 'اضغط واحكي (Google Fast STT)'}
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-all ${
+                  title={!scopePicked ? 'اختر المشروع أو اجتماع عام أولاً' : pttRec ? 'أوقف وأرسل الكلام' : 'اضغط واحكي (Google Fast STT)'}
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-all disabled:opacity-40 ${
                     pttRec
                       ? 'animate-pulse bg-danger shadow-[0_0_24px_rgba(239,68,68,0.65)]'
                       : 'bg-gradient-to-br from-secondary to-primary shadow-[0_0_20px_rgba(0,180,216,0.4)] hover:scale-105'
@@ -1615,10 +1760,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 </button>
                 <button
                   type="button"
-                  disabled={prepBusy}
+                  disabled={(!livePhase && !scopePicked) || prepBusy}
                   onClick={() => void toggleLiveMeeting()}
-                  title="اجتماع حيّ مستمر (استماع ونطق متواصل)"
-                  className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                  title={!scopePicked ? 'اختر المشروع أو اجتماع عام أولاً' : 'اجتماع حيّ مستمر (استماع ونطق متواصل)'}
+                  className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-40 ${
                     livePhase ? 'border-secondary bg-secondary text-white' : 'border-outline bg-bg/70 hover:bg-surface2'
                   }`}
                 >
@@ -1628,13 +1773,23 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               </div>
 
               <div className="flex items-center gap-1.5">
-                {(busyAgent || prepBusy || speakingAgent) && (
+                {speakingAgent && !speechLoading && (
+                  <button
+                    type="button"
+                    onClick={togglePause}
+                    className="flex items-center gap-1 rounded-full border border-outline bg-bg/70 px-3 py-1.5 text-xs font-semibold hover:bg-surface2"
+                  >
+                    {audioPaused ? <Play size={12} /> : <Pause size={12} />}
+                    {audioPaused ? 'متابعة' : 'إيقاف مؤقت'}
+                  </button>
+                )}
+                {isAnythingActive && (
                   <button
                     type="button"
                     onClick={cancelAll}
-                    className="flex items-center gap-1 rounded-full bg-danger px-3 py-1.5 text-xs font-semibold text-white"
+                    className="flex items-center gap-1 rounded-full bg-danger px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-90"
                   >
-                    <Square size={12} /> إيقاف
+                    <Square size={12} /> وقف الكل
                   </button>
                 )}
                 <button
@@ -1678,7 +1833,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 />
                 <button
                   type="button"
-                  disabled={!input.trim() || !!busyAgent || prepBusy || transcribing}
+                  disabled={!scopePicked || !input.trim() || !!busyAgent || prepBusy || transcribing}
                   onClick={() => void handleSendText(input)}
                   className={primaryBtn + ' flex items-center gap-1 py-1.5 text-xs'}
                 >
