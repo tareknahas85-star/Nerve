@@ -2634,3 +2634,42 @@ test('Nerve v1.6.1: تنظيف أسماء الحجر وأدوات المحادث
   assert.equal(fromToml[0].command, 'node')
   assert.equal(fromToml[0].env?.MODE, 'ro')
 })
+
+test('Nerve v1.6.2: تفكيك وحدات fallback وipc وstandup-ui-helpers والحفاظ على التوافق', async () => {
+  const { attemptFailure, capabilityBlock } = await import('../src/core/fallback-helpers')
+  const { cleanHistory, createConcurrencyGate } = await import('../src/main/ipc-chat-helpers')
+  const { agentFromTabId, formatDuration, emptyTiles } = await import('../src/ui/standup/standup-ui-helpers')
+
+  assert.equal(attemptFailure([{ key: 'a', out: 'Error: x' }, { key: 'b', out: 'Error: y' }, { key: 'c', out: 'Error: z' }], false, '', ''), 'آخر 3 أدوات فشلت متتالية')
+  assert.equal(attemptFailure([{ key: 'a', out: 'المستخدم رفض' }], true, '', ''), '')
+  assert.match(capabilityBlock('m', null, true, false), /rejected tool calling/)
+
+  const cleaned = cleanHistory([
+    { role: 'assistant', content: 'stray leading assistant' },
+    { role: 'user', content: 'Error: ignore' },
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: 'hello' }
+  ])
+  assert.deepEqual(cleaned, [
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: 'hello' }
+  ])
+
+  const gate = createConcurrencyGate(1)
+  await gate.acquire()
+  let entered = false
+  const second = gate.acquire().then(() => {
+    entered = true
+  })
+  await Promise.resolve()
+  assert.equal(entered, false)
+  gate.release()
+  await second
+  assert.equal(entered, true)
+  gate.release()
+
+  assert.equal(agentFromTabId('standup-email'), 'email')
+  assert.equal(agentFromTabId('chat-1'), null)
+  assert.equal(formatDuration(125), '02:05')
+  assert.deepEqual(Object.keys(emptyTiles()).sort(), ['editor', 'email', 'meeting', 'research'])
+})

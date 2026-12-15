@@ -1,5 +1,13 @@
 # سجل التغييرات / Changelog
 
+## 1.6.2
+
+- **إعادة هيكلة وتفكيك الملفات الكبيرة (`Architecture Modularization`)**:
+  - **تفكيك [fallback.ts](src/core/fallback.ts)**: فصل تدفّق الاستجابات والانتظار (`src/core/fallback-stream.ts`) ومساعدات الصدق والأدوات والحسابات (`src/core/fallback-helpers.ts`).
+  - **تفكيك [control.ts](src/computer/control.ts)**: فصل إعدادات التحكم والصلاحيات (`src/computer/control-config.ts`) ومُنفّذ الأوامر والعمليات (`src/computer/process-runner.ts`) مع إبقاء كافة التصديريات والحماية الأمنية كاملة.
+  - **تفكيك [ipc.ts](src/main/ipc.ts)**: نقل إدارة المفاتيح وتنظيف السجل وقائمة الموديلات وبوابة التوازي (`createConcurrencyGate`) إلى `src/main/ipc-chat-helpers.ts`.
+  - **تفكيك [ModelsPage.tsx](src/ui/ModelsPage.tsx) و[StandupRoomPage.tsx](src/ui/StandupRoomPage.tsx)**: فصل لوحات المزوّدين وحساب Google وOllama وقطع السعر (`src/ui/models/`), وفصل مساعدات غرفة الاجتماع ونافذة إعدادات التحضير الصباحي (`src/ui/standup/`).
+
 ## 1.6.1
 
 - **تصفير أخطاء `ESLint` وإضافة بوابة فحص للـ `CI` وتفكيك وحدات المحادثة**:
