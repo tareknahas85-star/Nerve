@@ -69,6 +69,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const [doneActions, setDoneActions] = useState<Record<string, string>>({})
 
   const [busyAgent, setBusyAgent] = useState<StandupAgentId | null>(null)
+  const [busySec, setBusySec] = useState(0)
   const [speakingAgent, setSpeakingAgent] = useState<StandupAgentId | null>(null)
   const [prepBusy, setPrepBusy] = useState(false)
   const [briefingVoiceBusy, setBriefingVoiceBusy] = useState(false)
@@ -113,6 +114,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const liveOnRef = useRef(false)
   const liveStreamRef = useRef<MediaStream | null>(null)
   const busyTabRef = useRef<string | null>(null)
+  const handleSendTextRef = useRef<(raw: string, displayOverride?: string) => Promise<void>>(async () => undefined)
   const liveToolsRef = useRef<Record<StandupAgentId, string[]>>({ email: [], research: [], meeting: [], editor: [] })
   const feedBottomRef = useRef<HTMLDivElement>(null)
 
@@ -161,6 +163,17 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     const id = window.setInterval(() => setSessionSec((s) => s + 1), 1000)
     return () => window.clearInterval(id)
   }, [entries.length, busyAgent, prepBusy])
+
+  // Active agent elapsed timer while streaming/thinking
+  useEffect(() => {
+    if (!busyAgent) return
+    const t0 = Date.now()
+    const id = window.setInterval(() => setBusySec(Math.floor((Date.now() - t0) / 1000)), 1000)
+    return () => {
+      window.clearInterval(id)
+      setBusySec(0)
+    }
+  }, [busyAgent])
 
   // Keep feed scrolled smoothly
   useEffect(() => {
@@ -378,11 +391,21 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             tabId,
             projectId: projectId || null,
             mode: runMode === 'free' ? { kind: 'free' } : { kind: 'auto' },
-            orchestrator: 'auto',
+            orchestrator: 'off',
             persona: spec.persona
           })
           if (!mountedRef.current) return { cleanText: lastCleanReply, canceled: true }
           if (res.cancelled) {
+            const stopEntry: StandupEntry = {
+              id: 'stop-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+              kind: 'route',
+              speaker: agentId,
+              speakerName: spec.nameAr,
+              text: `⏹️ تم إيقاف رد ${spec.nameAr}`,
+              at: Date.now()
+            }
+            entriesRef.current = [...entriesRef.current, stopEntry]
+            setEntries((prev) => [...prev, stopEntry])
             setTiles((prev) => ({ ...prev, [agentId]: { ...prev[agentId], streamText: '', progress: '' } }))
             return { cleanText: lastCleanReply, canceled: true }
           }
@@ -423,11 +446,21 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           setEntries((prev) => [...prev, agentEntry])
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e)
-          cleanReply = '❌ ' + msg
+          cleanReply = '❌ تعذّر الرد: ' + msg
           setTiles((prev) => ({
             ...prev,
             [agentId]: { ...prev[agentId], latestText: cleanReply, streamText: '', progress: '' }
           }))
+          const errEntry: StandupEntry = {
+            id: 'err-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+            kind: 'agent',
+            speaker: agentId,
+            speakerName: spec.nameAr,
+            text: cleanReply,
+            at: Date.now()
+          }
+          entriesRef.current = [...entriesRef.current, errEntry]
+          if (mountedRef.current) setEntries((prev) => [...prev, errEntry])
         } finally {
           if (busyTabRef.current === tabId) busyTabRef.current = null
           if (mountedRef.current) setBusyAgent(null)
@@ -489,12 +522,18 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         text: pinnedTarget === 'auto' ? `الموجّه ← حوّل الطلب إلى ${targetSpec.nameAr}` : `توجيه مباشر ← ${targetSpec.nameAr}`,
         at: now
       }
-      setEntries((prev) => [...prev, userEntry, routeEntry])
+      const nextEntries = [...entriesRef.current, userEntry, routeEntry]
+      entriesRef.current = nextEntries
+      setEntries(nextEntries)
 
       await invokeSingleAgent(target, clean)
     },
     [busyAgent, invokeSingleAgent, pinnedTarget, prepBusy]
   )
+
+  useEffect(() => {
+    handleSendTextRef.current = handleSendText
+  }, [handleSendText])
 
   // Coordinated 4-Agent Pre-Meeting Prep Pipeline
   const runCoordinatedPrep = async (): Promise<void> => {
@@ -630,19 +669,19 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         pttRef.current = null
         if (mountedRef.current) setPttRec(false)
         if (!chunks.length) return
+        let txt = ''
         if (mountedRef.current) setTranscribing(true)
         try {
           const blob = new Blob(chunks, { type: 'audio/webm' })
           const r = await window.api.voice.transcribe(await blob.arrayBuffer())
-          const txt = r.ok ? (r.text ?? '').trim() : ''
-          if (!txt) {
+          txt = r.ok ? (r.text ?? '').trim() : ''
+          if (!txt && mountedRef.current) {
             setNotice({ kind: 'err', text: r.error || 'ما قدر يسمع كلام واضح، جرّب تاني.' })
-            return
           }
-          await handleSendText(txt)
         } finally {
           if (mountedRef.current) setTranscribing(false)
         }
+        if (txt) await handleSendText(txt)
       }
       pttRef.current = mr
       mr.start()
@@ -680,7 +719,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       if (!liveOnRef.current || !mountedRef.current) break
       if (txt.length < 3) continue
       setLivePhase('think')
-      await handleSendText(txt)
+      await handleSendTextRef.current(txt)
     }
     if (mountedRef.current) setLivePhase('')
   }
@@ -1252,7 +1291,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 <div className="flex flex-col items-end">
                   <div className="mb-1 flex items-center gap-2 text-[11px]">
                     <span className="font-bold" style={{ color: getStandupAgent(busyAgent).accent }}>
-                      {getStandupAgent(busyAgent).nameAr} · يشتغل الآن
+                      {getStandupAgent(busyAgent).nameAr} · يشتغل الآن{busySec > 0 ? ` (${busySec}ث)` : ''}
                     </span>
                     <Loader2 size={12} className="animate-spin" style={{ color: getStandupAgent(busyAgent).accent }} />
                   </div>

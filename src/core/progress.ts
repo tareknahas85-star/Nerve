@@ -104,6 +104,9 @@ export const emitSteps = (steps: PlanStep[], source: 'seed' | 'live' = 'live'): 
 }
 export const getSteps = (): PlanStep[] => als.getStore()?.steps ?? []
 
+export const currentTabId = (): string => als.getStore()?.tabId ?? ''
+export const isStandupRun = (): boolean => currentTabId().startsWith('standup-')
+
 export const advanceStepsToStage = (stage: 'review' | 'repair' | 'done'): void => {
   const c = als.getStore()
   if (!c?.steps?.length) return

@@ -1,7 +1,7 @@
 import { ipcMain, type WebContents } from 'electron'
 import { analyzeRequest, looksToolish, type Analysis } from '../core/master'
 import { normalizeOrchestratorMode, type OrchestratorMode } from '../core/orchestrator'
-import { standupPersonaPrompt } from '../core/standup-room'
+import { extractStandupUserAsk, standupNeedsTools, standupPersonaPrompt } from '../core/standup-room'
 import { registerStandupHandlers } from './standup-ipc'
 import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-route'
 import { getSkillsDir } from '../core/paths'
@@ -207,11 +207,12 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           }
           const project = projectId ? (listProjects().projects.find((p) => p.id === projectId) ?? null) : null
           setTabProject(project)
-          // Standup agents always route to strong, tool-capable models (and force complex when a project is active or Editor runs).
+          // Standup agents route based on the user's current ask only (not STATE.md), staying conversational unless tools are asked for.
           if (o.persona?.startsWith('standup-')) {
+            const rawAsk = extractStandupUserAsk(userMsg)
+            const wantsTools = standupNeedsTools(o.persona, rawAsk)
             if (analysis.complexity === 'simple') analysis = { ...analysis, complexity: 'medium' }
-            if (o.persona === 'standup-editor' || project) analysis = { ...analysis, complexity: 'complex' }
-            if (o.persona !== 'standup-editor') analysis = { ...analysis, need_tools: true }
+            analysis = { ...analysis, need_tools: wantsTools }
           }
           const projectCtx = project ? buildProjectContext(project) : undefined
           const mem = memoryPrompt(projectId)
