@@ -1,5 +1,14 @@
 # سجل التغييرات / Changelog
 
+## 1.6.7
+
+- **تسريع ردود غرفة الاجتماع + إبقاء الغرفة محفوظة بين التبويبات + أصوات Gemini الشامية + فتح محتوى Gmail**:
+  - **تخطّي تعليق `cli:gemini` (3 دقائق)** ([fallback.ts](src/core/fallback.ts)): تقديم `cli:claude` و`cli:codex` السريعين على `cli:gemini` (`agy`) في غرفة الاجتماع وتقليص مهلة CLI بالغرفة إلى `55` ثانية.
+  - **تضمين أدوات قراءة محتوى Gmail والتقويم دائماً** ([runtime.ts](src/mcp/runtime.ts)): إبقاء `google-workspace__get_gmail_message_content` و`get_gmail_messages_content_batch` و`get_gmail_thread_content` و`get_events` ضمن مجموعة `lean` حتى ما يكتفي الوكيل بالـ snippets.
+  - **إصلاح توجيه «أفوت على الميتينغ»** ([standup-room.ts](src/core/standup-room.ts)): تقييد مطابقة `فوت على` في `RESEARCH_RE` بصفحات الويب وإضافة `ميتينغ/ميتنج` لـ `MEETING_RE`.
+  - **عدم تصفير غرفة الاجتماع عند الانتقال لتبويب آخر** ([ui.tsx](src/ui/components/ui.tsx), [App.tsx](src/renderer/src/App.tsx)): إبقاء تبويب `standup` حيّاً (`keepAlive`) بالخلفية بدل إعادة تصفير الحوار والعداد.
+  - **تفعيل أصوات Gemini الشامية الطبيعية لكل الوكلاء بالغرفة** ([StandupRoomPage.tsx](src/ui/StandupRoomPage.tsx), [voice-ipc.ts](src/main/voice-ipc.ts)) مع مهلة `22` ثانية وتبريد `90` ثانية فقط.
+
 ## 1.6.6
 
 - **منع سقوط المهام المجدولة والأدوات الكثيرة على موديلات Ollama المحلية الصغيرة (`<= 6B`)**:

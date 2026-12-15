@@ -181,11 +181,12 @@ export function registerVoiceIpc(): void {
 
     if (preferGemini && Date.now() >= geminiTtsDownUntil) {
       try {
-        const wav = await geminiSpeak(text, { voice: geminiVoice, style, maxRetries: 0, timeoutMs: 12000 })
+        const wav = await geminiSpeak(text, { voice: geminiVoice, style, maxRetries: 0, timeoutMs: 22000 })
+        geminiTtsDownUntil = 0
         return { ok: true, url: `data:audio/wav;base64,${wav.toString('base64')}`, note: '' }
       } catch (e) {
-        geminiTtsDownUntil = Date.now() + 5 * 60 * 1000
-        vlog('gemini voice:speak fallback (5m cooldown): ' + (e instanceof Error ? e.message : String(e)))
+        geminiTtsDownUntil = Date.now() + 90 * 1000
+        vlog('gemini voice:speak fallback (90s cooldown): ' + (e instanceof Error ? e.message : String(e)))
       }
     }
 

@@ -557,8 +557,26 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
         'Call google-workspace__search_gmail_messages (e.g. query "label:Work"), google-workspace__get_gmail_message_content, google-workspace__get_gmail_messages_content_batch, or google-workspace__list_gmail_labels directly.'
     )
   }
+  const GOOGLE_CORE_READ = new Set([
+    'google-workspace__search_gmail_messages',
+    'google-workspace__get_gmail_message_content',
+    'google-workspace__get_gmail_messages_content_batch',
+    'google-workspace__get_gmail_thread_content',
+    'google-workspace__get_events',
+    'google-workspace__list_calendars'
+  ])
+  const selectedMcp = [...scored.map((x) => x.t)]
+  if (wantsGoogleWorkspace || selectedMcp.some((t) => t.server === 'google-workspace')) {
+    const seenMcp = new Set(selectedMcp.map((t) => t.fullName))
+    for (const t of mcp) {
+      if (GOOGLE_CORE_READ.has(t.fullName) && !seenMcp.has(t.fullName) && !disabled.includes(t.fullName) && !HARD_BLOCK.test(t.name)) {
+        seenMcp.add(t.fullName)
+        selectedMcp.push(t)
+      }
+    }
+  }
   const byName = new Map<string, McpToolInfo>()
-  for (const { t } of scored) {
+  for (const t of selectedMcp) {
     byName.set(t.fullName, t)
     // The Google account email is filled in automatically, so the model is not asked for it.
     const schema = stripManagedMcpParams(t.server, acc.googleEmail, t.schema)
@@ -621,7 +639,10 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
     const keepPersonalServer = new Set<string>()
     if (wantsGoogleWorkspace) keepPersonalServer.add('google-workspace')
     if (DOMAIN_SERVER_MATCH[1][1].test(mcpQuery)) keepPersonalServer.add('ms365')
-    const keptPersonalNames = new Set(scored.filter((x) => keepPersonalServer.has(x.t.server)).slice(0, 6).map((x) => x.t.fullName))
+    const keptPersonalNames = new Set([
+      ...scored.filter((x) => keepPersonalServer.has(x.t.server)).slice(0, 6).map((x) => x.t.fullName),
+      ...(keepPersonalServer.has('google-workspace') ? [...byName.keys()].filter((fn) => GOOGLE_CORE_READ.has(fn)) : [])
+    ])
     const held = new Map<string, OpenAI.Chat.ChatCompletionTool>()
     for (let i = defs.length - 1; i >= 0; i--) {
       const fn = (defs[i] as { function?: { name?: string; description?: string } }).function

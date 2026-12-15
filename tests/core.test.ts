@@ -2789,3 +2789,9 @@ test('Nerve v1.6.6: منع نزول المهام ذات الأدوات الكث�
   assert.equal(isSmallForHeavyTools('qwen3:8b', true, 55), false)
   assert.equal(isSmallForHeavyTools('qwen3:14b', true, 55), false)
 })
+
+test('Nerve v1.6.7: توجيه أسئلة الميتينغ لمساعد الاجتماعات بدل الباحث', async () => {
+  const { pickStandupAgent } = await import('../src/core/standup-room')
+  assert.equal(pickStandupAgent('الاجتماع هلا تقريبا بعد 45 دقيقة شو الشي الي ناقصني من داتا اعرفها قبل ما أفوت على الميتينغ؟'), 'meeting')
+  assert.equal(pickStandupAgent('فوت على موقع openrouter وشوف الموديلات الجديدة'), 'research')
+})

@@ -411,7 +411,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           geminiVoice: spec.geminiVoice,
           edgeVoice: spec.edgeVoice,
           style: spec.voiceStyle,
-          preferGemini: !activeProject?.confidential
+          preferGemini: true
         })
 
       let notedFallback = false
@@ -445,7 +445,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         }
       }
     },
-    [activeProject?.confidential, calmWave, playAudioUrl, stopAudio]
+    [calmWave, playAudioUrl, stopAudio]
   )
 
   const persistMemories = useCallback(

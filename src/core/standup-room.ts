@@ -89,10 +89,10 @@ const EMAIL_RE =
   /إيميل|ايميل|إيميلات|ايميلات|بريد|جيميل|جي\s*ميل|اوتلوك|أوتلوك|رسالة\s+(ل|إلى|الى)|ابعت\s+ل|أرسل\s+ل|رد\s+على|صندوق\s+الوارد|\b(email|emails|gmail|outlook|inbox|reply|send\s+mail)\b/i
 
 const RESEARCH_RE =
-  /ابحث|بحث|دوّر|دور|فوت\s+على|ادخل\s+على|موقع|رابط|متصفح|أخبار|اخبار|أجدد|اجدد|أحدث|احدث|سعر|أسعار|اسعار|اوبن\s+راوتر|\b(search|research|web|browse|openrouter|news|latest|price)\b|https?:\/\//i
+  /ابحث|بحث|دوّر|دور|(?:فوت|ادخل)\s+على\s+(?:النت|الإنترنت|الانترنت|الويب|موقع|صفحة|الرابط|رابط|اوبن|جوجل|غوغل|جيت\s*هاب|غيت\s*هاب)|موقع|رابط|متصفح|أخبار|اخبار|أجدد|اجدد|أحدث|احدث|سعر|أسعار|اسعار|اوبن\s+راوتر|\b(search|research|web|browse|openrouter|news|latest|price)\b|https?:\/\//i
 
 const MEETING_RE =
-  /موعد|مواعيد|تقويم|كلندر|اجتماع|اجتماعات|مهام|مهمة|أولويات|اولويات|تذكير|محضر|جدول\s+اليوم|\b(calendar|meeting|schedule|todo|tasks|standup|minutes|agenda)\b/i
+  /موعد|مواعيد|تقويم|كلندر|اجتماع|اجتماعات|ميتينغ|ميتنغ|ميتنج|ميتنق|مهام|مهمة|أولويات|اولويات|تذكير|محضر|جدول\s+اليوم|\b(calendar|meeting|schedule|todo|tasks|standup|minutes|agenda)\b/i
 
 const EDITOR_RE =
   /صيغ|صياغة|اكتب|عدّل|عدل|حسّن|حسن|مسودة|ترجم|مقال|مستند|عرض|كود|ملف|برمجة|تعديل|\b(edit|editor|draft|write|rewrite|polish|translate|code|doc|document)\b/i
@@ -111,6 +111,7 @@ export function pickStandupAgent(input: string, lastSpeaker?: StandupAgentId | n
     return lastSpeaker
   }
   if (EMAIL_RE.test(clean)) return 'email'
+  if (MEETING_RE.test(clean) && !/https?:\/\/|ابحث|متصفح|موقع|رابط|\b(search|browse)\b/i.test(clean)) return 'meeting'
   if (RESEARCH_RE.test(clean)) return 'research'
   if (MEETING_RE.test(clean)) return 'meeting'
   if (EDITOR_RE.test(clean)) return 'editor'
