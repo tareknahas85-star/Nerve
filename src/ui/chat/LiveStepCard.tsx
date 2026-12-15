@@ -61,13 +61,14 @@ export function LiveStepCard({
   const doneCount = steps.filter((s) => s.status === 'done').length
   const activeCount = steps.filter((s) => s.status === 'in_progress').length
   const pct = steps.length ? Math.min(100, Math.round(((doneCount + activeCount * 0.5) / steps.length) * 100)) : 0
+  const singleRow = steps.length <= 4
 
   return (
     <div className="w-full max-w-3xl">
       {steps.length > 0 && (
         <div
           data-testid="live-step-card"
-          className="rounded-card border border-secondary/35 bg-surface/95 px-5 py-4 shadow-card backdrop-blur-sm"
+          className="overflow-hidden rounded-card border border-secondary/35 bg-surface/95 px-5 py-4 shadow-card backdrop-blur-sm"
         >
           <div className="mb-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold">
@@ -82,23 +83,24 @@ export function LiveStepCard({
           </div>
 
           <div className="relative">
-            {steps.length > 1 && (
+            {steps.length > 1 && singleRow && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute top-4 hidden h-1 w-full rounded-full sm:block"
+                className="pointer-events-none absolute inset-x-6 top-4 hidden h-1 rounded-full sm:block"
                 style={{
                   background: 'linear-gradient(to left, rgb(var(--secondary) / 0.55), rgb(var(--highlight) / 0.55), rgb(var(--primary) / 0.55))'
                 }}
               />
             )}
-            <div className="grid grid-cols-2 gap-3 sm:flex sm:items-start sm:justify-between">
+            <div className={singleRow ? 'grid grid-cols-2 gap-3 sm:flex sm:items-start sm:justify-between' : 'grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 md:grid-cols-4'}>
               {steps.map((step, i) => (
-                <div key={i} className="flex flex-1 flex-col items-center gap-2 text-center">
+                <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
                   <StepNode status={step.status} />
                   <span
                     dir="auto"
+                    title={step.title}
                     className={
-                      'line-clamp-2 text-[12px] leading-snug ' +
+                      'line-clamp-2 w-full break-words [overflow-wrap:anywhere] text-[12px] leading-snug ' +
                       (step.status === 'in_progress'
                         ? 'font-semibold text-fg'
                         : step.status === 'failed'

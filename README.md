@@ -36,7 +36,11 @@
 آخر إصدارات التثبيت الرسمية متوفرة في [GitHub Releases](https://github.com/tareknahas85-star/Nerve/releases/latest):
 
 - **ويندوز (`Windows x64`)**: نزّل وشغّل `Nerve-<version>-setup.exe` (يدعم التحديث التلقائي من داخل الإعدادات).
-- **أوبونتو / ديبيان (`.deb`)**:
+- **أوبونتو / لينكس (أمر واحد بالتيرمينال من GitHub)**:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/tareknahas85-star/Nerve/master/scripts/install-linux.sh | bash
+  ```
+- **أوبونتو / ديبيان (`.deb` يدوي)**:
   ```bash
   sudo apt install ./Nerve-*-linux.deb
   ```
