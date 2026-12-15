@@ -66,7 +66,7 @@ export function getTierForAnalysis(analysis: Analysis): string[] {
 
 export async function fetchFreeModels(): Promise<string[]> {
   try {
-    const res = await fetch(hostOf('openrouter') + '/models')
+    const res = await fetch(hostOf('openrouter') + '/models', { signal: AbortSignal.timeout(15000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const json = (await res.json()) as { data?: { id: string }[] }
     return (json.data ?? []).map((m) => m.id).filter((id) => id.endsWith(':free'))

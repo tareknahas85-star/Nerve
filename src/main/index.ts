@@ -30,7 +30,13 @@ if (process.platform === 'linux' && process.env.APPIMAGE) {
   app.commandLine.appendSwitch('no-sandbox')
 }
 
-setupUserData()
+// Acquire single-instance lock before setupUserData() so a second launch exits before touching userData.
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) {
+  app.quit()
+} else {
+  setupUserData()
+}
 
 let mainWin: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -155,7 +161,7 @@ function createWindow(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+if (hasSingleInstanceLock) app.whenReady().then(() => {
   // Set app user model id for windows (matches electron-builder.yml appId)
   electronApp.setAppUserModelId('com.tareknahas.nerve')
 
@@ -234,9 +240,7 @@ app.on('window-all-closed', () => {
 })
 
 // A second launch just brings the existing window forward.
-if (!app.requestSingleInstanceLock()) {
-  app.quit()
-} else {
+if (hasSingleInstanceLock) {
   app.on('second-instance', showMain)
 }
 

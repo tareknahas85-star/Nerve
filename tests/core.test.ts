@@ -2544,3 +2544,54 @@ test('Nerve v1.5.2: فرز السكيلز وسيرفرات MCP وكشف المك
   const cat2 = await skillCatalog()
   assert.equal(cat2.some((c) => c.name === 'v152-temp-skill'), false)
 })
+
+test('Nerve v1.6.0: تقسية أمان الأوامر وعزل بيئة MCP ومزامنة حذف المفاتيح', async () => {
+  const { isReadOnly, BLOCKED, DESTRUCTIVE } = await import('../src/core/cmd-safety')
+  const { buildSafeMcpEnv, NERVE_SECRET_ENV_KEYS } = await import('../src/mcp/client')
+  const { setApiKey } = await import('../src/store/secure-store')
+
+  assert.equal(isReadOnly('ls -la'), true)
+  assert.equal(isReadOnly('cat package.json | head -n 5'), true)
+  assert.equal(isReadOnly('ls\nmkdir /tmp/nerve-test'), false)
+  assert.equal(isReadOnly('ls\r\nmkdir /tmp/nerve-test'), false)
+  assert.equal(isReadOnly('ls && whoami'), false)
+  assert.equal(isReadOnly('echo hi | tee out.txt'), false)
+  assert.equal(isReadOnly('find . -type f -delete'), false)
+  assert.equal(isReadOnly(''), false)
+
+  assert.equal(BLOCKED.test('find /some/path -type f -delete'), true)
+  assert.equal(DESTRUCTIVE.test('find /some/path -type f -delete'), true)
+  assert.equal(BLOCKED.test('python3 -c "import shutil; shutil.rmtree(\'/tmp/x\')"'), true)
+  assert.equal(BLOCKED.test('python3 -c "import os; os.remove(\'/tmp/x\')"'), true)
+  assert.equal(BLOCKED.test('python3 -c "import os; os.unlink(\'/tmp/x\')"'), true)
+
+  assert.ok(NERVE_SECRET_ENV_KEYS.includes('OPENROUTER_API_KEY'))
+  const baseEnv: NodeJS.ProcessEnv = {
+    PATH: '/usr/bin',
+    CUSTOM_KEEP: 'ok',
+    OPENAI_API_KEY: 'sk-secret',
+    GEMINI_API_KEY: 'gm-secret',
+    OPENROUTER_API_KEY: 'or-secret'
+  }
+  const isolated = buildSafeMcpEnv(baseEnv)
+  assert.equal(isolated.PATH, '/usr/bin')
+  assert.equal(isolated.CUSTOM_KEEP, 'ok')
+  assert.equal(isolated.OPENAI_API_KEY, undefined)
+  assert.equal(isolated.GEMINI_API_KEY, undefined)
+  assert.equal(isolated.OPENROUTER_API_KEY, undefined)
+
+  const scoped = buildSafeMcpEnv(baseEnv, { GEMINI_API_KEY: 'server-only' }, { nonInteractive: true })
+  assert.equal(scoped.GEMINI_API_KEY, 'server-only')
+  assert.equal(scoped.OPENAI_API_KEY, undefined)
+  assert.equal(scoped.BROWSER, 'echo')
+
+  const prevOpenAi = process.env.OPENAI_API_KEY
+  try {
+    process.env.OPENAI_API_KEY = 'sk-temp-clear-test'
+    setApiKey('OPENAI_API_KEY', '   ')
+    assert.equal(process.env.OPENAI_API_KEY, undefined)
+  } finally {
+    if (prevOpenAi !== undefined) process.env.OPENAI_API_KEY = prevOpenAi
+    else delete process.env.OPENAI_API_KEY
+  }
+})
