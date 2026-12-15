@@ -94,8 +94,14 @@ export function getApiKey(key: keyof StoreSchema): string {
 }
 
 export function setApiKey(key: keyof StoreSchema, value: string): void {
+  const trimmed = value.trim()
+  if (trimmed) {
+    process.env[key] = trimmed
+  } else {
+    delete process.env[key]
+  }
   try {
-    init().set(key, value)
+    init().set(key, trimmed)
   } catch {
     // ignore: store unavailable
   }

@@ -16,6 +16,8 @@ import { addDevTools } from './devtools'
 import { addEyesTools } from './eyes'
 import { classifyApp } from '../core/hands-guard'
 import { readJson } from '../core/json-store'
+import { writeFileAtomic } from '../core/json-atomic'
+import { BLOCKED, DESTRUCTIVE, isReadOnly } from '../core/cmd-safety'
 import { addBrowserTools } from './browser-agent'
 import { readState } from '../core/state'
 import { isUnattended, currentMode, emitProgress } from '../core/progress'
@@ -36,7 +38,7 @@ function readCfg(): Cfg {
   }
 }
 function writeCfg(p: Cfg): void {
-  fs.writeFileSync(cfgFile(), JSON.stringify({ ...readCfg(), ...p }))
+  writeFileAtomic(cfgFile(), JSON.stringify({ ...readCfg(), ...p }))
 }
 // Default ON: the user wants the program to act without asking every time. The BLOCKED list still applies.
 export const autoApproveOn = (): boolean => readCfg().autoApprove !== false
@@ -83,19 +85,7 @@ export function resetComputerSession(): void {
 
 // ---------- safety ----------
 // Never executed, even with approval. The user must do these himself.
-const BLOCKED =
-  /(remove-item|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|format-volume|\bformat\s+[a-z]:|clear-disk|diskpart|reg(\.exe)?\s+delete|remove-itemproperty|stop-computer|restart-computer|\bshutdown\b|set-executionpolicy|bcdedit|net\s+user|net\s+localgroup|disable-|uninstall|cipher\s+\/w|vssadmin|wevtutil\s+cl|remove-|clear-eventlog|start-process[^|;]*-verb\s+runas|invoke-expression|\biex\b|downloadstring|downloadfile|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|curl|wget)/i
-const SAFE_CMD =
-  /^\s*(get-[\w-]+|test-path|select-string|measure-object|hostname|whoami|dir|ls|pwd|echo|write-output|type|cat|systeminfo|ipconfig|tasklist|netstat|where\.exe|resolve-path|\$psversiontable|select-object|where-object|sort-object|format-[\w-]+|out-string|group-object|uname|df|free|ps|uptime|id|which|head|tail|wc|stat)\b/i
-
-function isReadOnly(cmd: string): boolean {
-  if (/[;>`&]|\$\(|\bstart-|\bset-|\bnew-|\binvoke-|\bout-file\b/i.test(cmd)) return false
-  return cmd.split('|').every((seg) => SAFE_CMD.test(seg))
-}
-
-// Even in Full Access these need a real confirmation click every time.
-const DESTRUCTIVE =
-  /(remove-item|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|format-volume|\bformat\s+[a-z]:|clear-disk|diskpart|reg(\.exe)?\s+delete|remove-itemproperty|bcdedit|net\s+user|net\s+localgroup|uninstall|cipher\s+\/w|vssadmin|wevtutil\s+cl|clear-eventlog|\bremove-)/i
+// Command safety rules (BLOCKED, DESTRUCTIVE, isReadOnly) live in ../core/cmd-safety.ts
 
 // 5.21.54: a destructive-looking command (uninstall, cleanup) that only touches scratch folders (C:\Temp, %TEMP%) can't hurt anything,
 // so it doesn't need a click. Unattended build runs used to sit for hours on confirmation dialogs for temp-folder uninstall tests.
@@ -218,21 +208,27 @@ export async function askPaidKey(title: string, detail: string): Promise<boolean
 }
 
 // ---------- safety helpers ----------
-function killTree(p: { pid?: number; kill: () => boolean }): void {
+function killTree(p: { pid?: number; kill: (signal?: NodeJS.Signals | number) => boolean }): void {
   try {
     if (p.pid && process.platform === 'win32') {
       const k = spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true })
       k.on('error', () => {
         try {
-          p.kill()
+          p.kill('SIGKILL')
         } catch {
           /* ignore */
         }
       })
-    } else p.kill()
+    } else if (p.pid && process.platform !== 'win32') {
+      try {
+        process.kill(-p.pid, 'SIGKILL')
+      } catch {
+        p.kill('SIGKILL')
+      }
+    } else p.kill('SIGKILL')
   } catch {
     try {
-      p.kill()
+      p.kill('SIGKILL')
     } catch {
       /* ignore */
     }
@@ -319,11 +315,20 @@ function runPs(script: string, args: unknown = {}, timeoutMs = 60000, signal?: A
       emitProgress(line)
       taskLog('RUNNING ' + secs + 's idle=' + idle + 's ' + label)
     }, 15000)
+    const onAbort = (): void => {
+      try {
+        killTree(p)
+      } catch {
+        /* ignore */
+      }
+      finish('[cancelled]')
+    }
     const finish = (s: string): void => {
       if (done) return
       done = true
       clearTimeout(t)
       clearInterval(tick)
+      signal?.removeEventListener('abort', onAbort)
       taskLog('END ' + Math.round((Date.now() - startedAt) / 1000) + 's ' + label)
       resolve(s)
     }
@@ -335,14 +340,7 @@ function runPs(script: string, args: unknown = {}, timeoutMs = 60000, signal?: A
       }
       finish((out + '\n[timeout after ' + timeoutMs / 1000 + 's - the command and everything it started were killed. Likely a hidden prompt (sudo/password/Y-N), an interactive program or a hung network call: fix the cause and retry, do not just wait]').trim())
     }, timeoutMs)
-    signal?.addEventListener('abort', () => {
-      try {
-        killTree(p)
-      } catch {
-        /* ignore */
-      }
-      finish('[cancelled]')
-    })
+    signal?.addEventListener('abort', onAbort, { once: true })
     p.stdout.on('data', (d) => {
       out += d.toString('utf-8')
       lastOutAt = Date.now()
@@ -362,9 +360,10 @@ function runPs(script: string, args: unknown = {}, timeoutMs = 60000, signal?: A
         }
       }, 1500)
     })
-    p.on('close', () => {
+    p.on('close', (code) => {
       const e = err.startsWith('#< CLIXML') ? '' : err.trim()
-      finish((out.trim() + (e ? '\n[stderr] ' + e.slice(0, 1500) : '')).trim() || '(no output)')
+      const base = (out.trim() + (e ? '\n[stderr] ' + e.slice(0, 1500) : '')).trim() || '(no output)'
+      finish(code !== null && code !== 0 ? `${base}\n[exit code: ${code}]` : base)
     })
     p.on('error', (e) => finish('Error: ' + e.message))
   })
@@ -372,9 +371,16 @@ function runPs(script: string, args: unknown = {}, timeoutMs = 60000, signal?: A
 
 function runBash(cmd: string, cwd = '', timeoutMs = 60000, signal?: AbortSignal, label = 'bash'): Promise<string> {
   const shellBin = fs.existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh'
-  const workDir = cwd && fs.existsSync(cwd) ? cwd : os.homedir()
+  if (cwd) {
+    try {
+      if (!fs.statSync(cwd).isDirectory()) return Promise.resolve(`Error: Working directory is not a directory: ${cwd}`)
+    } catch {
+      return Promise.resolve(`Error: Working directory does not exist: ${cwd}`)
+    }
+  }
+  const workDir = cwd || os.homedir()
   return new Promise((resolve) => {
-    const p = spawn(shellBin, ['-lc', cmd], { cwd: workDir })
+    const p = spawn(shellBin, ['-lc', cmd], { cwd: workDir, detached: process.platform !== 'win32' })
     let out = ''
     let err = ''
     let done = false
@@ -391,30 +397,32 @@ function runBash(cmd: string, cwd = '', timeoutMs = 60000, signal?: AbortSignal,
       if (idle >= 120) line += ' ⚠️ ما في ناتج من ' + idle + 'ث'
       emitProgress(line)
     }, 15000)
+    const onAbort = (): void => {
+      try {
+        killTree(p)
+      } catch {
+        /* ignore */
+      }
+      finish('[cancelled]')
+    }
     const finish = (s: string): void => {
       if (done) return
       done = true
       clearTimeout(t)
       clearInterval(tick)
+      signal?.removeEventListener('abort', onAbort)
       taskLog('END ' + Math.round((Date.now() - startedAt) / 1000) + 's ' + label)
       resolve(s)
     }
     const t = setTimeout(() => {
       try {
-        p.kill('SIGKILL')
+        killTree(p)
       } catch {
         /* ignore */
       }
       finish((out + '\n[timeout after ' + timeoutMs / 1000 + 's]').trim())
     }, timeoutMs)
-    signal?.addEventListener('abort', () => {
-      try {
-        p.kill('SIGKILL')
-      } catch {
-        /* ignore */
-      }
-      finish('[cancelled]')
-    })
+    signal?.addEventListener('abort', onAbort, { once: true })
     p.stdout.on('data', (d) => {
       out += d.toString('utf-8')
       lastOutAt = Date.now()
@@ -424,9 +432,10 @@ function runBash(cmd: string, cwd = '', timeoutMs = 60000, signal?: AbortSignal,
       lastOutAt = Date.now()
     })
     p.on('error', (e) => finish('Error: ' + e.message))
-    p.on('close', () => {
+    p.on('close', (code) => {
       const e = err.trim()
-      finish((out.trim() + (e ? '\n[stderr] ' + e.slice(0, 1500) : '')).trim() || '(no output)')
+      const base = (out.trim() + (e ? '\n[stderr] ' + e.slice(0, 1500) : '')).trim() || '(no output)'
+      finish(code !== null && code !== 0 ? `${base}\n[exit code: ${code}]` : base)
     })
   })
 }

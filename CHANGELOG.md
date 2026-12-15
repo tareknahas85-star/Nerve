@@ -1,5 +1,14 @@
 # سجل التغييرات / Changelog
 
+## 1.6.0
+
+- **تقسية الأمان وموثوقية التنفيذ (`Phase 1 Security Hardening & Reliability`)**:
+  - **سدّ ثغرة تصنيف أوامر القراءة فقط (`src/core/cmd-safety.ts`)**: رفض الأوامر متعددة الأسطر (`\r`/`\n`) وأوامر إعادة التوجيه والسلاسل والـ `tee` والـ `-delete`، وحظر `find ... -delete` و`shutil.rmtree` و`os.remove/unlink/rmdir` لمنع تمرير أوامر خطيرة كأوامر قراءة فقط.
+  - **تحسين تنفيذ الأوامر بالنظام (`src/computer/control.ts`)**: كتابة ذرية لملف `computer.json` عبر `writeFileAtomic`، إنهاء شجرة العمليات كاملةً على لينكس via Process Group (`detached: true` + `process.kill(-pid, 'SIGKILL')`)، التحقق الصريح من وجود `cwd` بدل الرجوع الصامت لمجلد المستخدم، إرجاع `[exit code: X]` عند فشل الأوامر في `runPs` و`runBash`، وتنظيف مستمعي الإلغاء (`abort`).
+  - **عزل أسرار `MCP` وحفظ الإعدادات ذرياً (`src/mcp/client.ts`)**: حجب مفاتيح `API` المخزنة في Nerve عن سيرفرات `MCP` الفرعية ما لم تُضف صراحةً ضمن `env` الخاص بالسيرفر (`buildSafeMcpEnv`)، وحفظ `mcp-config.json` عبر `writeFileAtomic` مع إنهاء مجموعة العمليات على لينكس.
+  - **موثوقية التشغيل والشبكة والمفاتيح (`src/main/index.ts`, `src/core/router.ts`, `src/store/secure-store.ts`, `src/core/paths.ts`)**: نقل فحص `requestSingleInstanceLock()` قبل `setupUserData()`، إضافة مهلة `15` ثانية لطلب `fetchFreeModels()`، مسح `process.env[key]` فور حذف المفتاح، والاعتماد على `app.getAppPath()` ببيئة التطوير مع الحفاظ على `--no-sandbox` لـ Linux AppImage.
+  - **تحديث الحزم الأمنية**: تشغيل `npm audit fix` (بدون ترقيات كاسرة) لترقية الحزم المتأثرة مثل `ws` و`vite` و`cross-spawn`.
+
 ## 1.5.2
 
 - **فرز وتنظيف ذكي للسكيلز (`Skills`) وسيرفرات `MCP` + تسريع وتخفيف التوكنز بالخلفية**:

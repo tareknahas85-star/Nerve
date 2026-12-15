@@ -6,6 +6,7 @@ import crypto from 'crypto'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { findOnPath } from '../core/platform'
 import { getMCPConfigPath } from '../core/paths'
+import { writeFileAtomic } from '../core/json-atomic'
 
 export type MCPServer = {
   name: string
@@ -26,7 +27,7 @@ export async function loadMCPConfig(): Promise<MCPConfig> {
 }
 
 export async function saveMCPConfig(config: MCPConfig): Promise<void> {
-  await fs.writeFile(getMCPConfigPath(), JSON.stringify(config, null, 2), 'utf-8')
+  writeFileAtomic(getMCPConfigPath(), JSON.stringify(config, null, 2))
 }
 
 export async function listMCPServers(): Promise<MCPServer[]> {
@@ -163,14 +164,50 @@ export function resolveMcpSpawnSpec(
   return { command: q(command), args: args.map(q), shell: true }
 }
 
+export const NERVE_SECRET_ENV_KEYS = [
+  'OPENROUTER_API_KEY',
+  'APINEX_API_KEY',
+  'NVIDIA_API_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'HUGGINGFACE_API_KEY',
+  'VIRUSTOTAL_API_KEY',
+  'LEONARDO_API_KEY',
+  'ELEVENLABS_API_KEY'
+] as const
+
+const SECRET_ENV_SET = new Set<string>(NERVE_SECRET_ENV_KEYS.map((k) => k.toUpperCase()))
+
+/**
+ * Build child environment for an MCP server without leaking Nerve's own API keys
+ * from process.env unless explicitly configured in server.env.
+ */
+export function buildSafeMcpEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  serverEnv?: Record<string, string>,
+  opts?: { nonInteractive?: boolean }
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue
+    if (SECRET_ENV_SET.has(key.toUpperCase())) continue
+    env[key] = value
+  }
+  if (serverEnv) {
+    Object.assign(env, serverEnv)
+  }
+  if (opts?.nonInteractive) {
+    env.BROWSER = 'echo'
+  }
+  return env
+}
+
 export function spawnMcpChild(server: MCPServer, opts?: { nonInteractive?: boolean }): ChildProcessWithoutNullStreams {
   const spec = resolveMcpSpawnSpec(server.command, server.args ?? [])
   const cwd = fss.existsSync(server.command) ? path.dirname(server.command) : undefined
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    ...(server.env ?? {}),
-    ...(opts?.nonInteractive ? { BROWSER: 'echo' } : {})
-  }
+  const env = buildSafeMcpEnv(process.env, server.env, opts)
   if (server.env?.NERVE_NODE_BIN_DIR) {
     const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH'
     env[pathKey] = server.env.NERVE_NODE_BIN_DIR + path.delimiter + (env[pathKey] ?? '')
@@ -178,6 +215,7 @@ export function spawnMcpChild(server: MCPServer, opts?: { nonInteractive?: boole
   return spawn(spec.command, spec.args, {
     env,
     shell: spec.shell,
+    detached: process.platform !== 'win32',
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
     ...(cwd ? { cwd } : {})
@@ -198,7 +236,13 @@ export function testMCPServer(server: MCPServer, timeoutMs = 60000, opts?: { non
       try {
         if (process.platform === 'win32' && child.pid) {
           spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
-        } else child.kill()
+        } else if (process.platform !== 'win32' && child.pid) {
+          try {
+            process.kill(-child.pid, 'SIGKILL')
+          } catch {
+            child.kill('SIGKILL')
+          }
+        } else child.kill('SIGKILL')
       } catch {
         /* ignore */
       }

@@ -25,7 +25,7 @@ export function getSkillsDir(): string {
     fs.mkdirSync(dir, { recursive: true })
     return dir
   }
-  if (!app.isPackaged) return path.join(process.cwd(), 'src/skills/delegate-skills')
+  if (!app.isPackaged) return path.join(typeof app.getAppPath === 'function' ? app.getAppPath() : process.cwd(), 'src/skills/delegate-skills')
   const dir = path.join(app.getPath('userData'), 'skills')
   copyDirIfMissing(bundled('skills'), dir)
   return dir
@@ -40,7 +40,7 @@ export function getMCPConfigPath(): string {
     }
     return file
   }
-  if (!app.isPackaged) return path.join(process.cwd(), 'src/mcp/config.json')
+  if (!app.isPackaged) return path.join(typeof app.getAppPath === 'function' ? app.getAppPath() : process.cwd(), 'src/mcp/config.json')
   const file = path.join(app.getPath('userData'), 'mcp-config.json')
   if (!fs.existsSync(file)) {
     const src = bundled('mcp', 'config.json')
