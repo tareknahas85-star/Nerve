@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { Download, Plus, Sparkles, Trash2 } from 'lucide-react'
 import type { SkillInfo } from '../preload/index.d'
 import { SKILL_CATEGORIES, auditSkills, classifySkillCategory, type SkillCategoryId } from '../core/catalog-organizer'

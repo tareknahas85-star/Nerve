@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { Download, Loader2, Plug, RefreshCw, Sparkles, Zap, CheckCircle2, Link2, FolderGit2, Terminal, FolderOpen, Trash2, Play, MessageSquare } from 'lucide-react'
 import { Chip, Empty, Hub, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { AccountsPanel } from './AccountsPanel'
 import { SkillsPage } from './SkillsPage'
 import { MCPPage } from './MCPPage'
-import { formatSyncTime } from './ProviderModelsCard'
+import { formatSyncTime } from './provider-models-utils'
 
 type EngStatus = Awaited<ReturnType<typeof window.api.engineAccounts.status>>
 type DiscoveredPlugin = Awaited<ReturnType<typeof window.api.mcp.scanPlugins>>[number]

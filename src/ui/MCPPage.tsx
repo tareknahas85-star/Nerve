@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { Download, KeyRound, Loader2, Plug, Plus, Sparkles, Trash2 } from 'lucide-react'
 import type { MCPServerInfo } from '../preload/index.d'
 import { MCP_CATEGORIES, auditMcpServers, classifyMcpCategory, type McpCategoryId } from '../core/catalog-organizer'
-import { CheckBadge, CheckButton, CheckPanel, useFullCheck } from './FullCheck'
+import { CheckBadge, CheckButton, CheckPanel } from './FullCheck'
+import { useFullCheck } from './use-full-check'
 import { Empty, Modal, PageShell, Toggle, ghostBtn, inputCls, primaryBtn } from './components/ui'
 
 const MCP_CAT_LABEL = new Map(MCP_CATEGORIES.map((c) => [c.id, c.label]))

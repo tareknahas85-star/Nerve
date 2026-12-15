@@ -67,9 +67,8 @@ export async function startFakeHost(port = 0) {
 
   const startDevice = (ppk: string): void => {
     const room = L.roomOf(desk.pk, ppk)
-    let ws!: WebSocket
     const link: HostLink = new HostLink({ sodium, room, dsk: desk.sk, dpk: desk.pk, device: { ppk }, send: (f) => ws.readyState === 1 && ws.send(f), onMessage: (m) => onMsg(ppk, m) })
-    ws = open(room, () => link)
+    const ws = open(room, () => link)
     devices.push({ ppk, link, ws })
   }
 
@@ -83,13 +82,12 @@ export async function startFakeHost(port = 0) {
       const secret = L.newPairSecret()
       const exp = Date.now() + PAIR_TTL_MS
       const qr: QrPayload = { v: 1, u: [url], room, dpk: desk.pk, s: secret, exp, name: 'FAKE-PC' }
-      let ws!: WebSocket
       const link: HostLink = new HostLink({
         sodium, room, dsk: desk.sk, dpk: desk.pk, pair: { secret, exp }, send: (f) => ws.readyState === 1 && ws.send(f),
         onSas: (i, a) => { lastSas = i.sas; log.push({ k: 'sas', sas: i.sas, name: i.name }); pendingApprove = a; if (autoApprove) a(true) },
         onReady: (ppk) => { startDevice(ppk); setTimeout(() => ws.close(), 1000) }, onMessage: () => undefined
       })
-      ws = open(room, () => link)
+      const ws = open(room, () => link)
       return 'TRLR1:' + Buffer.from(JSON.stringify(qr), 'utf-8').toString('base64url')
     },
     ask(title: string, detail: string): Promise<boolean> {

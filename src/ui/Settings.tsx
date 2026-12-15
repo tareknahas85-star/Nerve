@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Moon, Sun } from 'lucide-react'
 import { cardCls, ghostBtn, PageShell } from './components/ui'
-import { PALETTES, useTheme } from './ThemeContext'
+import { PALETTES, useTheme } from './theme-context'
 import syriaEagle from '../renderer/src/assets/syria-eagle.svg'
 import tanalabMarkDark from '../renderer/src/assets/tanalab-mark-dark.svg'
 import tanalabMarkLight from '../renderer/src/assets/tanalab-mark-light.svg'
@@ -20,7 +20,8 @@ const TABS = [
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
-export function Settings({ variant: _variant = 'page' }: { onClose?: () => void; variant?: 'modal' | 'page' | 'inline' } = {}) {
+export function Settings(props: { onClose?: () => void; variant?: 'modal' | 'page' | 'inline' } = {}) {
+  void props
   const [tab, setTab] = useState<TabId>(() => {
     try {
       const v = localStorage.getItem('air.settings.tab')

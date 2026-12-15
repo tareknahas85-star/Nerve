@@ -176,7 +176,21 @@ const waitInfo = (none: boolean, projectPath?: string): { freeOnly?: boolean; wa
   return { freeOnly: true, waitSec: w.sec, waitKind: w.kind }
 }
 
-const runChat = async (sender: WebContents, input: string, retry: boolean, rawHistory: unknown, o: Opts) => {
+type RunChatResult = {
+  content: string
+  meta?: string
+  failed?: boolean
+  cancelled?: boolean
+  needsChoice?: boolean
+  policyRefused?: boolean
+  freeOnly?: boolean
+  waitSec?: number
+  waitKind?: string
+  skillHint?: { tools: string[] }
+  bench?: unknown
+}
+
+const runChat = async (sender: WebContents, input: string, retry: boolean, rawHistory: unknown, o: Opts): Promise<RunChatResult> => {
     // OpenRouter اختياري (انظر Onboarding): نكتفي بوجود أي مسار قابل للتشغيل، مش بمفتاح OpenRouter لحاله.
     const hasAnyRoute =
       !!process.env.OPENROUTER_API_KEY ||

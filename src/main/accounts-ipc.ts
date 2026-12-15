@@ -53,7 +53,7 @@ async function ensureFastGoogleServer(): Promise<void> {
   }
 }
 
-async function googleTool(name: string) {
+async function googleTool(name: string): Promise<Awaited<ReturnType<typeof listMcpTools>>[number] | undefined> {
   clearMcpFailure(GOOGLE)
   const tools = await listMcpTools({ only: GOOGLE, waitMs: 120000 })
   return tools.find((t) => t.server === GOOGLE && t.name === name)

@@ -1,16 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, X } from 'lucide-react'
-
-export const NAME_KEY = 'air.userName'
-export const DONE_KEY = 'air.onboarded'
-
-export function readName(): string {
-  try {
-    return localStorage.getItem(NAME_KEY) || 'أنت'
-  } catch {
-    return 'أنت'
-  }
-}
+import { DONE_KEY, NAME_KEY } from './onboarding-storage'
 
 type Msg = { ok: boolean; text: string } | null
 

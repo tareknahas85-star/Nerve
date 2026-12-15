@@ -1522,7 +1522,7 @@ test('review trace: early file edits and builds stay visible beyond the last 25 
   assert.equal(traceOf([]), '')
 })
 test('mid-run messages: injected text is read once by the running task, an unread one is handed back after the run ends', async () => {
-  const { runInContext, pushInjection, takeInjections, takeLeftover, injectedSoFar } = await import('../src/core/progress')
+  const { runInContext, pushInjection, takeInjections, takeLeftover } = await import('../src/core/progress')
   assert.equal(pushInjection('tabX', 'no run yet'), false)
   let seen: string[] = []
   await runInContext('tabX', { kind: 'free' }, () => undefined, () => undefined, async () => {
@@ -2594,4 +2594,43 @@ test('Nerve v1.6.0: تقسية أمان الأوامر وعزل بيئة MCP و�
     if (prevOpenAi !== undefined) process.env.OPENAI_API_KEY = prevOpenAi
     else delete process.env.OPENAI_API_KEY
   }
+})
+
+test('Nerve v1.6.1: تنظيف أسماء الحجر وأدوات المحادثة المفصولة وقارئ MCP بدون any', async () => {
+  const { sanitizeQuarantineName } = await import('../src/core/run-report')
+  const { parseMeta, pickerForMode } = await import('../src/ui/chat/chat-helpers')
+  const { mergeToolEvent } = await import('../src/ui/chat/live-tool-utils')
+  const { parseAny } = await import('../src/mcp/import')
+
+  assert.equal(sanitizeQuarantineName('a\x00<b>:c?.txt'), 'a_b__c_.txt')
+  assert.equal(sanitizeQuarantineName('\x01\x02'), 'empty')
+
+  const meta = parseMeta('Model: openai/gpt-5 | Skill: git | Tried: a -> b | Stats: {"totalMs":1200}')
+  assert.equal(meta.model, 'openai/gpt-5')
+  assert.equal(meta.skill, 'git')
+  assert.deepEqual(meta.tried, ['a', 'b'])
+  assert.equal(meta.stats?.totalMs, 1200)
+
+  const filtered = pickerForMode(
+    { kind: 'council' },
+    [{ tier: 'TIER_1_FREE' }, { tier: 'LOCAL' }, { tier: 'TIER_3_EXPENSIVE' }]
+  )
+  assert.deepEqual(filtered, [{ tier: 'TIER_3_EXPENSIVE' }])
+
+  const list1 = mergeToolEvent([], { tabId: 't1', id: '1', name: 'pc_run', status: 'start', argsPreview: 'ls' })
+  const list2 = mergeToolEvent(list1, { tabId: 't1', id: '1', name: 'pc_run', status: 'done', resultPreview: 'ok', ms: 42 })
+  assert.equal(list2.length, 1)
+  assert.equal(list2[0].status, 'done')
+  assert.equal(list2[0].argsPreview, 'ls')
+  assert.equal(list2[0].ms, 42)
+
+  const fromJson = parseAny(JSON.stringify({ mcpServers: { demo: { command: 'npx', args: ['-y', 'pkg'] } } }))
+  assert.equal(fromJson.length, 1)
+  assert.equal(fromJson[0].name, 'demo')
+  assert.deepEqual(fromJson[0].args, ['-y', 'pkg'])
+
+  const fromToml = parseAny('[mcp_servers.fs]\ncommand = "node"\nargs = ["srv.js"]\n[mcp_servers.fs.env]\nMODE = "ro"')
+  assert.equal(fromToml.length, 1)
+  assert.equal(fromToml[0].command, 'node')
+  assert.equal(fromToml[0].env?.MODE, 'ro')
 })

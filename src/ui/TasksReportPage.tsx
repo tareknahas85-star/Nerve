@@ -62,8 +62,12 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const [status, setStatus] = useState<'all' | 'esc' | 'fail'>('all')
   const [budget, setBudget] = useState(0)
   const [note, setNote] = useState('')
+  const [now, setNow] = useState(() => Date.now())
   const load = (): void => {
-    window.api.report.tasks().then(setRows).catch(() => setRows([]))
+    window.api.report.tasks().then((r) => {
+      setNow(Date.now())
+      setRows(r)
+    }).catch(() => setRows([]))
     window.api.quota.dashboard().then(setQuota).catch(() => undefined)
     window.api.projects.list().then((r) => setProjects(r.projects)).catch(() => undefined)
     window.api.report.budget().then(setBudget).catch(() => undefined)
@@ -73,7 +77,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const all = rows ?? []
   const models = useMemo(() => [...new Set(all.map((r) => r.model))].sort(), [all])
   const list = useMemo(() => {
-    const since = period === 'all' ? 0 : Date.now() - Number(period) * 86400000
+    const since = period === 'all' ? 0 : now - Number(period) * 86400000
     const s = q.trim().toLowerCase()
     return all.filter(
       (r) =>
@@ -83,7 +87,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         (status === 'all' || (status === 'esc' ? r.escalated : r.failures > 0)) &&
         (!s || (r.prompt + ' ' + r.convTitle + ' ' + r.model).toLowerCase().includes(s))
     )
-  }, [all, q, proj, model, period, status])
+  }, [all, q, proj, model, period, status, now])
 
   const free = list.filter((r) => r.tier === 'free').length
   const esc = list.filter((r) => r.escalated).length
@@ -118,7 +122,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   // last 14 days: tasks / free tasks / escalations
   const days = useMemo(() => {
     const out: { k: string; n: number; free: number; esc: number }[] = []
-    for (let i = 13; i >= 0; i--) out.push({ k: dayKey(Date.now() - i * 86400000), n: 0, free: 0, esc: 0 })
+    for (let i = 13; i >= 0; i--) out.push({ k: dayKey(now - i * 86400000), n: 0, free: 0, esc: 0 })
     all.forEach((r) => {
       const d = out.find((x) => x.k === dayKey(r.at))
       if (!d) return
@@ -127,7 +131,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       if (r.escalated) d.esc++
     })
     return out
-  }, [all])
+  }, [all, now])
   const maxDay = Math.max(1, ...days.map((d) => d.n))
 
   const exportCsv = async (): Promise<void> => {
@@ -173,7 +177,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   <b>{quota.freeOnly ? 'مجاني فقط' : 'يسمح بالمدفوع عند الحاجة'}</b>
                 </p>
               </div>
-              {(quota.health.blocked.length > 0 || quota.health.limited.length > 0 || quota.health.freeLimitedUntil > Date.now()) && (
+              {(quota.health.blocked.length > 0 || quota.health.limited.length > 0 || quota.health.freeLimitedUntil > now) && (
                 <button
                   type="button"
                   onClick={async () => {

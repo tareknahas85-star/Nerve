@@ -13,6 +13,17 @@ const TINY_STEM = /^[^.]{1,2}\.[A-Za-z0-9]{1,8}$/
 const ALLOWED_EMPTY = new Set(['.gitkeep', '.keep', '__init__.py', '.nojekyll', '.gitignore', '.npmrc'])
 const FRAGMENT = /[()[\]{},;"'<>=|]|^[^.]+$/
 
+const INVALID_FILE_CHARS = /[<>:"/\\|?*]/g
+
+/** Strip control chars (< 32) and Windows/POSIX forbidden filename chars without a control-char regex. */
+export function sanitizeQuarantineName(name: string): string {
+  let clean = ''
+  for (const ch of name) {
+    if (ch.charCodeAt(0) >= 32) clean += ch
+  }
+  return clean.replace(INVALID_FILE_CHARS, '_') || 'empty'
+}
+
 /** 5.15.0: ملفات 0 بايت جديدة بأسماء شظايا أوامر (غلط اقتباس/redirect) بتنقل لمجلد حجر بدل ما تبقى بالمشروع. ما في حذف. */
 export function quarantineEmptyFragments(projectDir: string, since: number): string[] {
   const moved: string[] = []
@@ -35,7 +46,7 @@ export function quarantineEmptyFragments(projectDir: string, since: number): str
         if (st.size === 0 && st.mtimeMs >= since - 1000 && (FRAGMENT.test(e.name) || TINY_STEM.test(e.name))) {
           const qd = path.join(workDir(projectDir), '_zero-byte-quarantine')
           fs.mkdirSync(qd, { recursive: true })
-          let dest = path.join(qd, e.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'empty')
+          let dest = path.join(qd, sanitizeQuarantineName(e.name))
           for (let i = 1; fs.existsSync(dest); i++) dest = dest.replace(/(_\d+)?$/, '_' + i)
           fs.renameSync(p, dest)
           moved.push(path.relative(projectDir, p))

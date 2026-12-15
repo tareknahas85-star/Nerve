@@ -139,7 +139,7 @@ export function MemoryPanel() {
 
       {importing && (
         <div className={cardCls}>
-          <p className="mb-2 text-xs text-muted">الصق JSON (مصفوفة title/content) أو نص بكتل تبدأ بسطر "## العنوان".</p>
+          <p className="mb-2 text-xs text-muted">الصق JSON (مصفوفة title/content) أو نص بكتل تبدأ بسطر «## العنوان».</p>
           <textarea className={inputCls + ' h-40'} dir="ltr" value={raw} onChange={(e) => setRaw(e.target.value)} />
           {err && <p className="mt-2 text-xs text-red-500">{err}</p>}
           <div className="mt-2 flex gap-2">

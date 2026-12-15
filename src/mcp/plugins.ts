@@ -39,7 +39,7 @@ function subdirs(p: string): string[] {
 }
 
 function vkey(v: string): number[] {
-  return v.split(/[.\-]/).map((x) => parseInt(x, 10) || 0)
+  return v.split(/[.-]/).map((x) => parseInt(x, 10) || 0)
 }
 function newest(vers: string[]): string {
   return [...vers].sort((a, b) => {

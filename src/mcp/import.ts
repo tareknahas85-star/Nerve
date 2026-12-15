@@ -17,18 +17,37 @@ const SOURCES: { id: Exclude<ImportSource, 'paste'>; label: string; files: strin
   { id: 'codex', label: 'ChatGPT (Codex CLI)', files: [path.join(home, '.codex', 'config.toml')] }
 ]
 
+type RawServerEntry = {
+  name?: unknown
+  command?: unknown
+  args?: unknown
+  env?: unknown
+  disabled?: unknown
+}
+
+type TomlServerDraft = {
+  command?: string
+  args?: string[]
+  env: Record<string, string>
+  [key: string]: unknown
+}
+
 function fromObject(o: unknown): MCPServer[] {
   const out: MCPServer[] = []
   if (!o || typeof o !== 'object') return out
-  for (const [name, v] of Object.entries(o as Record<string, any>)) {
+  for (const [name, v] of Object.entries(o as Record<string, unknown>)) {
     if (!v || typeof v !== 'object') continue
-    if (typeof v.command !== 'string' || !v.command) continue // remote (url) servers are not supported here
+    const item = v as RawServerEntry
+    if (typeof item.command !== 'string' || !item.command) continue // remote (url) servers are not supported here
     out.push({
       name,
-      command: v.command,
-      args: Array.isArray(v.args) ? v.args.map(String) : [],
-      env: v.env && typeof v.env === 'object' ? Object.fromEntries(Object.entries(v.env).map(([k, x]) => [k, String(x)])) : {},
-      enabled: v.disabled === true ? false : true
+      command: item.command,
+      args: Array.isArray(item.args) ? item.args.map(String) : [],
+      env:
+        item.env && typeof item.env === 'object'
+          ? Object.fromEntries(Object.entries(item.env as Record<string, unknown>).map(([k, x]) => [k, String(x)]))
+          : {},
+      enabled: item.disabled === true ? false : true
     })
   }
   return out
@@ -36,13 +55,14 @@ function fromObject(o: unknown): MCPServer[] {
 
 // Minimal TOML reader for [mcp_servers.NAME] tables (command, args = [...], [mcp_servers.NAME.env]).
 function parseCodexToml(text: string): MCPServer[] {
-  const servers: Record<string, any> = {}
+  const servers: Record<string, TomlServerDraft> = {}
   let cur: { name: string; env: boolean } | null = null
-  const val = (raw: string): any => {
+  const val = (raw: string): string | string[] => {
     const t = raw.trim()
     if (t.startsWith('[')) {
       try {
-        return JSON.parse(t.replace(/'/g, '"'))
+        const parsed: unknown = JSON.parse(t.replace(/'/g, '"'))
+        return Array.isArray(parsed) ? parsed.map(String) : []
       } catch {
         return []
       }
@@ -75,14 +95,24 @@ export function parseAny(text: string): MCPServer[] {
   const t = text.trim()
   if (!t) return []
   try {
-    const j = JSON.parse(t)
+    const j = JSON.parse(t) as Record<string, unknown>
     if (j.mcpServers) return fromObject(j.mcpServers)
     if (j.servers && !Array.isArray(j.servers)) return fromObject(j.servers)
-    if (Array.isArray(j.servers)) return fromObject(Object.fromEntries(j.servers.map((s: any) => [s.name, s])))
+    if (Array.isArray(j.servers)) {
+      return fromObject(
+        Object.fromEntries(
+          j.servers
+            .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object' && typeof (s as RawServerEntry).name === 'string')
+            .map((s) => [String(s.name), s])
+        )
+      )
+    }
     if (j.projects && typeof j.projects === 'object') {
       // ~/.claude.json keeps per-project servers too
       const all: MCPServer[] = []
-      for (const p of Object.values<any>(j.projects)) all.push(...fromObject(p?.mcpServers))
+      for (const p of Object.values(j.projects as Record<string, unknown>)) {
+        if (p && typeof p === 'object') all.push(...fromObject((p as Record<string, unknown>).mcpServers))
+      }
       return all
     }
     return fromObject(j)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { Clock, Loader2, Play, Plus, Trash2 } from 'lucide-react'
 import type { ProjectInfo, ScheduleInfo } from '../preload/index.d'
 import { Chip, Empty, Modal, PageShell, Toggle, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'

@@ -53,7 +53,7 @@ async function main(): Promise<void> {
   const mkHost = (room: string, opts: Partial<ConstructorParameters<typeof HostLink>[0]> & { dsk: string; dpk: string }) => {
     const c = new Conn(room, 'host')
     const msgs: unknown[] = []
-    const st = { ready: false, sas: '', approve: (_b: boolean) => undefined as void, name: '' }
+    const st = { ready: false, sas: '', approve: (() => undefined) as (ok: boolean) => void, name: '' }
     const link = new HostLink({
       sodium, room, send: (f) => c.send(f),
       onSas: (i, a) => { st.sas = i.sas; st.name = i.name; st.approve = a },

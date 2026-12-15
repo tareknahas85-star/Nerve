@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { FolderOpen, Loader2, Plug, PlugZap, Plus, RefreshCw, Settings2 } from 'lucide-react'
-import { CheckButton, CheckPanel, useFullCheck } from './FullCheck'
-import { INTEREST_CATS, InterestsModal } from './InterestsModal'
+import { CheckButton, CheckPanel } from './FullCheck'
+import { useFullCheck } from './use-full-check'
+import { InterestsModal } from './InterestsModal'
+import { INTEREST_CATS } from './interests-data'
 import { Chip, Modal, Toggle, cardCls, inputCls, primaryBtn, ghostBtn } from './components/ui'
 
 const GOOGLE = 'google-workspace'

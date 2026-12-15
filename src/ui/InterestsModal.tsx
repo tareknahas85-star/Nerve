@@ -1,17 +1,6 @@
 import { useState } from 'react'
 import { Modal, primaryBtn, ghostBtn } from './components/ui'
 
-// Interest id -> connector categories it suggests (see the Connectors catalog).
-export const INTEREST_CATS: Record<string, string[]> = {
-  dev: ['dev'],
-  cloud: ['cloud', 'dev'],
-  office: ['office'],
-  media: ['media'],
-  research: ['research'],
-  daily: ['local'],
-  mail: ['office']
-}
-
 const OPTIONS: { id: string; label: string; hint: string }[] = [
   { id: 'dev', label: 'برمجة وتطوير', hint: 'GitHub، Linear، تعديل ملفات' },
   { id: 'cloud', label: 'سحابة وDevOps', hint: 'Google Cloud، Kubernetes، Terraform، Cloudflare' },

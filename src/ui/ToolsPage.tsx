@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
 import type { ToolInfo } from '../preload/index.d'
-import { CheckBadge, CheckButton, CheckPanel, useFullCheck } from './FullCheck'
+import { CheckBadge, CheckButton, CheckPanel } from './FullCheck'
+import { useFullCheck } from './use-full-check'
 import { ComputerPanel } from './ComputerPanel'
 import { Chip, Modal, PageShell, Toggle, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 

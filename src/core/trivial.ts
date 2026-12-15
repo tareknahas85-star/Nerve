@@ -225,7 +225,7 @@ export function cityAlias(name: string): string {
 }
 
 async function geocode(name: string): Promise<{ lat: number; lon: number; label: string } | null> {
-  const q = async (n: string) => {
+  const q = async (n: string): Promise<{ lat: number; lon: number; label: string } | null> => {
     const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=ar&name=' + encodeURIComponent(n), { signal: AbortSignal.timeout(5000) })
     if (!r.ok) return null
     const j = (await r.json()) as { results?: { latitude: number; longitude: number; name: string; country?: string }[] }

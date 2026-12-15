@@ -48,7 +48,7 @@ function customExtras(): MediaModel[] {
       }
     })
 }
-const ctx = () => ({ hasKey, freeOnly: freeOnly(), usage: getUsage(), extra: customExtras() })
+const ctx = (): { hasKey: (k: KeyName) => boolean; freeOnly: boolean; usage: Usage; extra: MediaModel[] } => ({ hasKey, freeOnly: freeOnly(), usage: getUsage(), extra: customExtras() })
 
 async function customRun(m: MediaModel, prompt: string): Promise<string> {
   const cm = listCustomModels().find((x) => x.id === m.customId) as CustomModel | undefined
