@@ -574,7 +574,7 @@ export async function runGeminiCliEx(prompt: string, signal?: AbortSignal, model
     fs.writeFileSync(promptFile, fullPrompt, 'utf8')
     promptArg = 'Read the full prompt from ' + promptFile.replace(/\\/g, '/') + ' and answer directly following its instructions.'
   }
-  const args = ['--sandbox', '--disable-slash-commands', '--output-format', 'json', '--print-timeout', sec + 's', ...(model ? ['--model', model] : []), ...(promptFile ? ['-p=' + promptArg] : ['-p', promptArg])]
+  const args = ['--sandbox', '--disable-slash-commands', '--output-format', 'json', '--print-timeout', sec + 's', '--model', model || AGY_DEFAULT_MODEL, ...(promptFile ? ['-p=' + promptArg] : ['-p', promptArg])]
   let text = ''
   let errMsg = ''
   try {

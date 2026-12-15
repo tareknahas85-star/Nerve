@@ -2751,3 +2751,32 @@ test('Nerve v1.6.4: عزل سؤال غرفة الاجتماع عن STATE.md وم
     assert.equal(isStandupRun(), false)
   })
 })
+
+test('Nerve v1.6.5: تحليل وإزالة تسريبات XML للأدوات + سرعة الصوت الشامي', async () => {
+  const { parseToolCalls } = await import('../src/core/text-tools')
+  const { SPEECH_RATE, cleanForSpeech } = await import('../src/core/voice')
+
+  const both =
+    'ملخص:\n<tool_call>{"name":"pc_read","arguments":{"path":"STATE.md"}}</tool_call>\n' +
+    '<"invoke name="pc_lessons>\n' +
+    '<parameter name="action">read</parameter>\n' +
+    '<parameter name="project">SWPC</parameter>\n' +
+    '<invoke/>'
+  const parsed = parseToolCalls(both)
+  assert.equal(parsed.calls.length, 2)
+  assert.equal(parsed.calls[0].name, 'pc_read')
+  assert.deepEqual(parsed.calls[0].args, { path: 'STATE.md' })
+  assert.equal(parsed.calls[1].name, 'pc_lessons')
+  assert.deepEqual(parsed.calls[1].args, { action: 'read', project: 'SWPC' })
+  assert.equal(parsed.clean, 'ملخص:')
+  assert.equal(parsed.bad, false)
+
+  const broken = '<invoke name="">bad</invoke>'
+  const badRes = parseToolCalls(broken)
+  assert.equal(badRes.calls.length, 0)
+  assert.equal(badRes.bad, true)
+  assert.equal(badRes.clean, '')
+
+  assert.equal(SPEECH_RATE, '+4%')
+  assert.equal(cleanForSpeech('**مرحبا** [رابط](https://example.com) `كود`'), 'مرحبا رابط كود')
+})

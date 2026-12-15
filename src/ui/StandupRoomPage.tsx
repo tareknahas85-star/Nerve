@@ -25,6 +25,7 @@ import {
   X
 } from 'lucide-react'
 import type { ProjectInfo, StandupMemoryFact, StandupProjectConfig } from '../preload/index.d'
+import { speechChunks } from '../core/speech-text'
 import { cleanForSpeech } from '../core/voice'
 import {
   STANDUP_AGENTS,
@@ -71,6 +72,8 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const [busyAgent, setBusyAgent] = useState<StandupAgentId | null>(null)
   const [busySec, setBusySec] = useState(0)
   const [speakingAgent, setSpeakingAgent] = useState<StandupAgentId | null>(null)
+  const [speechLoading, setSpeechLoading] = useState(false)
+  const [waveBars, setWaveBars] = useState<number[]>(() => WAVE_HEIGHTS.map((h) => Math.max(5, Math.round(h * 0.35))))
   const [prepBusy, setPrepBusy] = useState(false)
   const [briefingVoiceBusy, setBriefingVoiceBusy] = useState(false)
 
@@ -108,6 +111,8 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
   const pttRef = useRef<MediaRecorder | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const waveCtxRef = useRef<AudioContext | null>(null)
+  const waveRafRef = useRef<number>(0)
   const speechTokenRef = useRef(0)
   const briefingTokenRef = useRef(0)
   const cancelAudioRef = useRef<(() => void) | null>(null)
@@ -180,6 +185,33 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     feedBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [entries.length, busyAgent])
 
+  const calmWave = useMemo(() => WAVE_HEIGHTS.map((h) => Math.max(5, Math.round(h * 0.35))), [])
+
+  const stopWaveMeter = useCallback(() => {
+    if (waveRafRef.current) {
+      window.cancelAnimationFrame(waveRafRef.current)
+      waveRafRef.current = 0
+    }
+    const ctx = waveCtxRef.current
+    waveCtxRef.current = null
+    if (ctx) void ctx.close().catch(() => undefined)
+    if (mountedRef.current) setWaveBars(calmWave)
+  }, [calmWave])
+
+  const updateWaveFromLevel = useCallback((lvl: number) => {
+    if (!mountedRef.current) return
+    const clamped = Math.max(0, Math.min(1, lvl))
+    const t = Date.now() / 110
+    setWaveBars(
+      WAVE_HEIGHTS.map((base, i) => {
+        const bell = 0.55 + 0.45 * Math.sin((i / (WAVE_HEIGHTS.length - 1)) * Math.PI)
+        const ripple = 0.72 + 0.28 * Math.sin(t + i * 0.65)
+        const activePx = Math.round((8 + (base - 6) * 0.85) * (0.25 + clamped * 1.15) * bell * ripple)
+        return Math.max(6, Math.min(36, activePx))
+      })
+    )
+  }, [])
+
   const stopAudio = useCallback(() => {
     speechTokenRef.current += 1
     briefingTokenRef.current += 1
@@ -194,11 +226,13 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     const cancel = cancelAudioRef.current
     cancelAudioRef.current = null
     cancel?.()
+    stopWaveMeter()
     if (mountedRef.current) {
+      setSpeechLoading(false)
       setSpeakingAgent(null)
       setBriefingVoiceBusy(false)
     }
-  }, [])
+  }, [stopWaveMeter])
 
   const stopLive = useCallback(() => {
     liveOnRef.current = false
@@ -255,45 +289,163 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     }
   }, [])
 
+  const playAudioUrl = useCallback(
+    async (url: string, myToken: number): Promise<void> => {
+      if (!mountedRef.current || myToken !== speechTokenRef.current) return
+      await new Promise<void>((resolve) => {
+        const a = new Audio(url)
+        audioRef.current = a
+        let finished = false
+        let localCtx: AudioContext | null = null
+        let localRaf = 0
+        let localInterval = 0
+
+        const cleanupMeters = (): void => {
+          if (localRaf) window.cancelAnimationFrame(localRaf)
+          if (localInterval) window.clearInterval(localInterval)
+          if (localCtx) {
+            if (waveCtxRef.current === localCtx) waveCtxRef.current = null
+            void localCtx.close().catch(() => undefined)
+            localCtx = null
+          }
+          if (waveRafRef.current === localRaf) waveRafRef.current = 0
+        }
+
+        const done = (): void => {
+          if (finished) return
+          finished = true
+          cleanupMeters()
+          if (audioRef.current === a) audioRef.current = null
+          if (cancelAudioRef.current === done) cancelAudioRef.current = null
+          resolve()
+        }
+        cancelAudioRef.current = done
+        a.onended = done
+        a.onerror = done
+
+        const startMeterAndPlay = async (): Promise<void> => {
+          let analyser: AnalyserNode | null = null
+          try {
+            const ctx = new AudioContext()
+            if (ctx.state === 'suspended') await ctx.resume()
+            if (ctx.state === 'running' && !finished && myToken === speechTokenRef.current) {
+              const src = ctx.createMediaElementSource(a)
+              const an = ctx.createAnalyser()
+              an.fftSize = 64
+              an.smoothingTimeConstant = 0.72
+              src.connect(an)
+              an.connect(ctx.destination)
+              localCtx = ctx
+              waveCtxRef.current = ctx
+              analyser = an
+            } else {
+              void ctx.close().catch(() => undefined)
+            }
+          } catch {
+            analyser = null
+          }
+
+          if (finished || myToken !== speechTokenRef.current) {
+            done()
+            return
+          }
+
+          if (analyser) {
+            const bins = new Uint8Array(analyser.frequencyBinCount)
+            const tick = (): void => {
+              if (finished || !mountedRef.current || myToken !== speechTokenRef.current) return
+              analyser!.getByteFrequencyData(bins)
+              let avg = 0
+              const count = Math.min(16, bins.length)
+              for (let i = 0; i < count; i++) avg += bins[i]
+              avg = count ? avg / (count * 255) : 0
+              setWaveBars(
+                WAVE_HEIGHTS.map((_h, idx) => {
+                  const mirror = Math.abs(idx - (WAVE_HEIGHTS.length - 1) / 2) / ((WAVE_HEIGHTS.length - 1) / 2)
+                  const binIdx = Math.min(bins.length - 1, Math.floor(mirror * Math.min(12, bins.length - 1)))
+                  const binNorm = bins[binIdx] / 255
+                  const mix = Math.max(avg * 0.9, binNorm * 0.95)
+                  return Math.max(6, Math.min(36, Math.round(7 + mix * 29)))
+                })
+              )
+              localRaf = window.requestAnimationFrame(tick)
+              waveRafRef.current = localRaf
+            }
+            localRaf = window.requestAnimationFrame(tick)
+            waveRafRef.current = localRaf
+          } else {
+            localInterval = window.setInterval(() => {
+              if (!finished) updateWaveFromLevel(0.55)
+            }, 90)
+          }
+
+          void a.play().catch(done)
+        }
+
+        void startMeterAndPlay()
+      })
+    },
+    [updateWaveFromLevel]
+  )
+
   const speakForAgent = useCallback(
     async (agentId: StandupAgentId, rawText: string): Promise<void> => {
       const spec = getStandupAgent(agentId)
-      const spoken = cleanForSpeech(rawText).slice(0, 900)
+      const noXml = rawText
+        .replace(/<["']?(?:antml:)?invoke[\s\S]*?(?:<\/(?:antml:)?invoke>|<invoke\s*\/>|$)/gi, ' ')
+        .replace(/<\/?(?:antml:)?(?:function_calls|parameter)[^>]*>/gi, ' ')
+      const spoken = cleanForSpeech(noXml).slice(0, 900)
       if (!spoken) return
       stopAudio()
       const myToken = speechTokenRef.current
-      if (mountedRef.current) setSpeakingAgent(agentId)
-      try {
-        const res = await window.api.voice.speak(spoken, {
+      if (mountedRef.current) {
+        setSpeakingAgent(agentId)
+        setSpeechLoading(true)
+      }
+      const first = speechChunks(spoken, 160)[0] ?? spoken
+      const rest = first ? spoken.slice(first.length).trim() : ''
+      const chunks = rest ? [first, ...speechChunks(rest, 280)] : [first]
+
+      const fetchChunk = (chunk: string) =>
+        window.api.voice.speak(chunk, {
           geminiVoice: spec.geminiVoice,
           edgeVoice: spec.edgeVoice,
           style: spec.voiceStyle,
           preferGemini: !activeProject?.confidential
         })
-        if (!mountedRef.current || myToken !== speechTokenRef.current || !res.ok || !res.url) {
-          if (mountedRef.current && myToken === speechTokenRef.current) setSpeakingAgent(null)
-          return
-        }
-        await new Promise<void>((resolve) => {
-          const a = new Audio(res.url)
-          audioRef.current = a
-          const done = (): void => {
-            if (audioRef.current === a) audioRef.current = null
-            if (cancelAudioRef.current === done) cancelAudioRef.current = null
-            resolve()
+
+      let notedFallback = false
+      let nextFetch: ReturnType<typeof fetchChunk> | null = chunks.length ? fetchChunk(chunks[0]) : null
+      try {
+        for (let i = 0; i < chunks.length; i++) {
+          if (!mountedRef.current || myToken !== speechTokenRef.current || !nextFetch) break
+          const curFetch = nextFetch
+          nextFetch = i + 1 < chunks.length ? fetchChunk(chunks[i + 1]) : null
+          const res = await curFetch
+          if (!mountedRef.current || myToken !== speechTokenRef.current) break
+          if (!res.ok || !res.url) {
+            if (res.error && !notedFallback && mountedRef.current) {
+              notedFallback = true
+              setNotice({ kind: 'err', text: `تعذّر تشغيل الصوت: ${res.error}` })
+            }
+            break
           }
-          cancelAudioRef.current = done
-          a.onended = done
-          a.onerror = done
-          void a.play().catch(done)
-        })
+          if (res.note && !notedFallback && mountedRef.current) {
+            notedFallback = true
+            setNotice({ kind: 'err', text: res.note })
+          }
+          if (mountedRef.current) setSpeechLoading(false)
+          await playAudioUrl(res.url, myToken)
+        }
       } finally {
         if (mountedRef.current && myToken === speechTokenRef.current) {
+          setSpeechLoading(false)
           setSpeakingAgent((cur) => (cur === agentId ? null : cur))
+          setWaveBars(calmWave)
         }
       }
     },
-    [activeProject?.confidential, stopAudio]
+    [activeProject?.confidential, calmWave, playAudioUrl, stopAudio]
   )
 
   const persistMemories = useCallback(
@@ -661,13 +813,38 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       const mr = new MediaRecorder(stream)
       const chunks: Blob[] = []
+      let micActive = true
+      let micCtx: AudioContext | null = null
+      let micTimer = 0
+      try {
+        micCtx = new AudioContext()
+        const an = micCtx.createAnalyser()
+        an.fftSize = 512
+        micCtx.createMediaStreamSource(stream).connect(an)
+        const buf = new Float32Array(an.fftSize)
+        micTimer = window.setInterval(() => {
+          if (!micActive) return
+          an.getFloatTimeDomainData(buf)
+          let sum = 0
+          for (const v of buf) sum += v * v
+          updateWaveFromLevel(Math.min(1, Math.sqrt(sum / buf.length) * 6))
+        }, 55)
+      } catch {
+        /* wave meter optional */
+      }
       mr.ondataavailable = (e) => {
         if (e.data.size) chunks.push(e.data)
       }
       mr.onstop = async () => {
+        micActive = false
+        if (micTimer) window.clearInterval(micTimer)
+        if (micCtx) void micCtx.close().catch(() => undefined)
         stream.getTracks().forEach((t) => t.stop())
         pttRef.current = null
-        if (mountedRef.current) setPttRec(false)
+        if (mountedRef.current) {
+          setPttRec(false)
+          setWaveBars(calmWave)
+        }
         if (!chunks.length) return
         let txt = ''
         if (mountedRef.current) setTranscribing(true)
@@ -714,8 +891,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       const txt = await captureVoiceUtterance(liveStreamRef.current, () => liveOnRef.current && mountedRef.current, {
         silenceMs: 1250,
         maxSpeechMs: 45000,
-        maxWaitMs: 25000
+        maxWaitMs: 25000,
+        onLevel: updateWaveFromLevel
       })
+      if (mountedRef.current) setWaveBars(calmWave)
       if (!liveOnRef.current || !mountedRef.current) break
       if (txt.length < 3) continue
       setLivePhase('think')
@@ -837,8 +1016,9 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     setPrepBusy(false)
   }
 
-  const isWaveActive = pttRec || livePhase === 'listen' || !!speakingAgent
+  const isWaveActive = pttRec || livePhase === 'listen' || (!!speakingAgent && !speechLoading)
   const activeAgentSpec = speakingAgent ? getStandupAgent(speakingAgent) : busyAgent ? getStandupAgent(busyAgent) : null
+  const memInputCls = inputCls.replace(/\bw-full\b/g, '').trim()
 
   return (
     <PageShell
@@ -1052,12 +1232,12 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 ))
               )}
             </div>
-            <div className="flex items-center gap-1 pt-1">
+            <div className="flex items-center gap-1.5 pt-1">
               <input
                 value={memKey}
                 onChange={(e) => setMemKey(e.target.value)}
                 placeholder="مفتاح…"
-                className={inputCls + ' w-20 px-2 py-1 text-[11px]'}
+                className={memInputCls + ' w-24 shrink-0 px-2.5 py-1 text-[11px]'}
               />
               <input
                 value={memVal}
@@ -1066,9 +1246,9 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   if (e.key === 'Enter') void addManualMemory()
                 }}
                 placeholder="معلومة للفريق…"
-                className={inputCls + ' min-w-0 flex-1 px-2 py-1 text-[11px]'}
+                className={memInputCls + ' min-w-0 flex-1 px-2.5 py-1 text-[11px]'}
               />
-              <button type="button" onClick={() => void addManualMemory()} className="rounded-full border border-outline p-1 hover:bg-surface2" title="إضافة للذاكرة المشتركة">
+              <button type="button" onClick={() => void addManualMemory()} className="shrink-0 rounded-full border border-outline p-1.5 hover:bg-surface2" title="إضافة للذاكرة المشتركة">
                 <Plus size={12} />
               </button>
             </div>
@@ -1376,21 +1556,62 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
           {/* BOTTOM VOICE-FIRST WAVEFORM DOCK */}
           <div className={cardCls + ' space-y-2.5 p-3'}>
-            <div className="flex items-center justify-between gap-3">
-              {/* Glowing Voice Orb + Live Toggle */}
+            {/* Dedicated full-width reactive waveform stage (never overlaps controls) */}
+            <div className="flex w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border border-outline/60 bg-bg/60 px-3 py-2.5">
+              <div className="flex h-10 w-full max-w-md items-center justify-center gap-1 overflow-hidden">
+                {waveBars.map((h, i) => {
+                  const isMic = pttRec || livePhase === 'listen'
+                  const useAgentColor = !!speakingAgent && !speechLoading && !!activeAgentSpec
+                  return (
+                    <span
+                      key={i}
+                      className={`w-1.5 shrink-0 rounded-full transition-[height,opacity] duration-75 ${
+                        useAgentColor
+                          ? ''
+                          : isMic
+                            ? 'bg-gradient-to-t from-danger to-warning'
+                            : 'bg-gradient-to-t from-secondary to-primary'
+                      } ${isWaveActive ? 'opacity-100' : speechLoading ? 'animate-pulse opacity-65' : 'opacity-40'}`}
+                      style={{
+                        height: `${isWaveActive ? h : Math.max(5, Math.round(WAVE_HEIGHTS[i] * 0.35))}px`,
+                        ...(useAgentColor ? { backgroundColor: activeAgentSpec!.accent } : {})
+                      }}
+                    />
+                  )
+                })}
+              </div>
+              <span className="max-w-full truncate text-[11px] text-muted">
+                {transcribing
+                  ? '⚡ عم يحلّل صوتك عبر Google / Gemini…'
+                  : pttRec
+                    ? '🎙️ عم يسمعلك — اضغط الزر مرة تانية للإرسال'
+                    : livePhase === 'listen'
+                      ? '🗣️ عم يسمع تلقائياً — احكي مباشرة…'
+                      : speechLoading && activeAgentSpec
+                        ? `⏳ ${activeAgentSpec.nameAr} عم يجهّز الصوت…`
+                        : speakingAgent && activeAgentSpec
+                          ? `🔊 ${activeAgentSpec.nameAr} عم يحكي…`
+                          : busyAgent && activeAgentSpec
+                            ? `⚙️ ${activeAgentSpec.nameAr} عم يشتغل…`
+                            : 'اضغط للتحدث · أو اكتب رسالة للفريق'}
+              </span>
+            </div>
+
+            {/* Clean separated controls row */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={!!busyAgent || prepBusy || transcribing}
                   onClick={() => void togglePushToTalk()}
                   title={pttRec ? 'أوقف وأرسل الكلام' : 'اضغط واحكي (Google Fast STT)'}
-                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-all ${
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-all ${
                     pttRec
                       ? 'animate-pulse bg-danger shadow-[0_0_24px_rgba(239,68,68,0.65)]'
-                      : 'bg-gradient-to-br from-secondary to-primary shadow-[0_0_22px_rgba(0,180,216,0.45)] hover:scale-105'
+                      : 'bg-gradient-to-br from-secondary to-primary shadow-[0_0_20px_rgba(0,180,216,0.4)] hover:scale-105'
                   }`}
                 >
-                  {pttRec ? <MicOff size={20} /> : <Mic size={20} />}
+                  {pttRec ? <MicOff size={18} /> : <Mic size={18} />}
                 </button>
                 <button
                   type="button"
@@ -1406,36 +1627,6 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 </button>
               </div>
 
-              {/* Animated Waveform Centerpiece */}
-              <div className="flex min-w-0 flex-1 flex-col items-center justify-center">
-                <div className="flex h-9 items-center justify-center gap-1">
-                  {WAVE_HEIGHTS.map((h, i) => (
-                    <span
-                      key={i}
-                      className={`w-1 rounded-full bg-gradient-to-t from-secondary to-primary transition-all duration-150 ${
-                        isWaveActive ? 'animate-pulse' : 'opacity-45'
-                      }`}
-                      style={{
-                        height: isWaveActive ? `${Math.max(8, Math.min(36, h))}px` : `${Math.max(5, Math.round(h * 0.4))}px`,
-                        animationDelay: `${(i % 6) * 70}ms`
-                      }}
-                    />
-                  ))}
-                </div>
-                <span className="text-[11px] text-muted">
-                  {transcribing
-                    ? '⚡ عم يحلّل صوتك عبر Google / Gemini…'
-                    : pttRec
-                      ? '🎙️ عم يسمعلك — اضغط الزر مرة تانية للإرسال'
-                      : livePhase === 'listen'
-                        ? '🗣️ عم يسمع تلقائياً — احكي مباشرة…'
-                        : activeAgentSpec
-                          ? `${activeAgentSpec.nameAr} ${speakingAgent ? 'عم يحكي…' : 'عم يشتغل…'}`
-                          : 'اضغط للتحدث · أو اكتب رسالة للفريق'}
-                </span>
-              </div>
-
-              {/* Keyboard Toggle + Stop Button */}
               <div className="flex items-center gap-1.5">
                 {(busyAgent || prepBusy || speakingAgent) && (
                   <button

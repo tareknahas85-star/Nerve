@@ -4,7 +4,7 @@
 export async function captureVoiceUtterance(
   stream: MediaStream,
   shouldContinue: () => boolean,
-  opts?: { silenceMs?: number; maxSpeechMs?: number; maxWaitMs?: number }
+  opts?: { silenceMs?: number; maxSpeechMs?: number; maxWaitMs?: number; onLevel?: (level: number) => void }
 ): Promise<string> {
   const silenceMs = opts?.silenceMs ?? 1300
   const maxSpeechMs = opts?.maxSpeechMs ?? 60000
@@ -40,6 +40,7 @@ export async function captureVoiceUtterance(
     while (shouldContinue()) {
       await new Promise((r) => setTimeout(r, 60))
       const lvl = level()
+      opts?.onLevel?.(Math.min(1, lvl * 6))
       const now = Date.now()
       if (now - t0 < 400) {
         floor = (floor * n + lvl) / (n + 1)
@@ -67,6 +68,7 @@ export async function captureVoiceUtterance(
       }
     })
   } finally {
+    opts?.onLevel?.(0)
     void ctx.close()
   }
 
