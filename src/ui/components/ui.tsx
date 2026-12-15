@@ -1,4 +1,4 @@
-import { useContext, useEffect, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { EmbedCtx, useTab } from './ui-shared'
 
@@ -97,14 +97,33 @@ export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: read
 }
 
 // One sidebar entry that groups several pages as tabs.
-export function Hub({ title, subtitle, storageKey, tabs }: { title: string; subtitle?: string; storageKey: string; tabs: { id: string; label: string; node: ReactNode }[] }) {
+export function Hub({ title, subtitle, storageKey, tabs, keepAlive = [] }: { title: string; subtitle?: string; storageKey: string; tabs: { id: string; label: string; node: ReactNode }[]; keepAlive?: string[] }) {
   const ids = tabs.map((t) => t.id)
   const [tab, pick] = useTab(storageKey, ids, ids[0])
   const cur = tabs.find((t) => t.id === tab) ?? tabs[0]
+  const [visited, setVisited] = useState<string[]>([])
+  const onPick = (id: string): void => {
+    setVisited((prev) => {
+      const next = new Set(prev)
+      if (keepAlive.includes(cur.id)) next.add(cur.id)
+      if (keepAlive.includes(id)) next.add(id)
+      return next.size === prev.length ? prev : [...next]
+    })
+    pick(id)
+  }
   return (
     <PageShell title={title} subtitle={subtitle}>
-      <TabBar tabs={tabs} value={cur.id} onChange={pick} />
-      <EmbedCtx.Provider value={true}>{cur.node}</EmbedCtx.Provider>
+      <TabBar tabs={tabs} value={cur.id} onChange={onPick} />
+      <EmbedCtx.Provider value={true}>
+        {tabs
+          .filter((t) => keepAlive.includes(t.id) && (visited.includes(t.id) || t.id === cur.id))
+          .map((t) => (
+            <div key={t.id} className={cur.id === t.id ? '' : 'hidden'}>
+              {t.node}
+            </div>
+          ))}
+        {!keepAlive.includes(cur.id) && cur.node}
+      </EmbedCtx.Provider>
     </PageShell>
   )
 }

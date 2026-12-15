@@ -140,11 +140,13 @@ export async function executeWithFallback(
   const md2 = currentMode()
   const exemptIds = new Set<string>([...(getRoles().executor !== 'auto' ? [getRoles().executor] : []), ...(md2?.kind === 'model' ? [md2.id] : [])])
   const nonExempt = orderByCost(list.filter((m) => !exemptIds.has(m)), isEng)
+  const isGeminiCliId = (m: string): boolean => m === GEMINI_CLI || m.startsWith('cli:gemini:')
   const ordered = standup
     ? [
         ...nonExempt.filter((m) => costClassOf(m, isEng) === 'free' && !(isCliModel(m) || isAgentEngine(m))),
         ...nonExempt.filter((m) => costClassOf(m, isEng) === 'free' && (isCliModel(m) || isAgentEngine(m))),
-        ...nonExempt.filter((m) => costClassOf(m, isEng) === 'personal'),
+        ...nonExempt.filter((m) => costClassOf(m, isEng) === 'personal' && !isGeminiCliId(m)),
+        ...nonExempt.filter((m) => costClassOf(m, isEng) === 'personal' && isGeminiCliId(m)),
         ...nonExempt.filter((m) => costClassOf(m, isEng) === 'key')
       ]
     : autoPc
@@ -545,9 +547,10 @@ async function executeWithFallbackInner(
             usage: { promptTokens: 0, completionTokens: Math.ceil(ar.text.length / 3.5), genMs: Date.now() - t0, estimated: true }
           }
         }
+        const cliTimeout = isStandupRun() ? 55000 : 180000
         const runCliWithQuotaFallback = async (prompt: string, sys?: string): Promise<{ text: string; model?: string; usedPaidKey?: boolean }> => {
           try {
-            return await runCliChatEx(model, prompt, signal, 180000, getEffort(), sys)
+            return await runCliChatEx(model, prompt, signal, cliTimeout, getEffort(), sys)
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e)
             const moreFreeOrPersonal = queue.some((q) => costClassOf(q, isEng0) !== 'key')
@@ -555,7 +558,7 @@ async function executeWithFallbackInner(
               const gate = opts.costGate ? await opts.costGate('gemini-api-key') : { ok: getCostPolicy(buildProject()?.path) !== 'free-only' }
               if (gate.ok) {
                 emitProgress('انتهى رصيد اشتراك Google الأسبوعي — الانتقال لمفتاح Gemini المدفوع…')
-                return await runCliChatEx(model, prompt, signal, 180000, getEffort(), sys, true)
+                return await runCliChatEx(model, prompt, signal, cliTimeout, getEffort(), sys, true)
               }
             }
             throw e

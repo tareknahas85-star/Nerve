@@ -174,6 +174,11 @@ const readSaved = (): { tabs: Omit<Tab, 'initial'>[]; active: string | null } | 
 function Shell(): ReactElement {
   const { theme, toggleTheme, palette, togglePalette } = useTheme()
   const [activeNav, setActiveNav] = useState<Nav>('chat')
+  const [spacesMounted, setSpacesMounted] = useState(false)
+  const openNav = useCallback((next: Nav): void => {
+    if (next === 'spaces') setSpacesMounted(true)
+    setActiveNav(next)
+  }, [])
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('air.sidebar.collapsed') === '1'
@@ -541,7 +546,7 @@ function Shell(): ReactElement {
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
-              onClick={() => setActiveNav(id)}
+              onClick={() => openNav(id)}
               title={label}
               className={
                 collapsed
@@ -755,24 +760,27 @@ function Shell(): ReactElement {
             />
           ))}
         {activeNav === 'studio' && <Suspense fallback={PageFallback}><CreativeStudioPage /></Suspense>}
-        {activeNav === 'spaces' && (
-          <Hub
-            title="مساحات العمل"
-            subtitle="مشاريعك، اجتماع الفريق الصوتي، دفترك الذكي، الملاحظات، المهام المجدولة، والترجمة بمكان واحد"
-            storageKey="nerve.spaces.tab"
-            tabs={[
-              {
-                id: 'projects',
-                label: '📁 المشاريع',
-                node: <Suspense fallback={PageFallback}><ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} /></Suspense>
-              },
-              { id: 'standup', label: '🎙️ اجتماع الفريق', node: <Suspense fallback={PageFallback}><StandupRoomPage onOpenConv={(id) => void openConv(id)} /></Suspense> },
-              { id: 'notebook', label: '📘 الدفتر الذكي', node: <Suspense fallback={PageFallback}><NotebookPage /></Suspense> },
-              { id: 'todo', label: '✅ الملاحظات والمهام', node: <Suspense fallback={PageFallback}><TodoPage /></Suspense> },
-              { id: 'schedule', label: '⏰ المهام المجدولة', node: <Suspense fallback={PageFallback}><SchedulePage onOpenConv={(id) => void openConv(id)} /></Suspense> },
-              { id: 'translate', label: '🌐 الترجمة الفورية', node: <Suspense fallback={PageFallback}><TranslatePage /></Suspense> }
-            ]}
-          />
+        {(activeNav === 'spaces' || spacesMounted) && (
+          <div className={activeNav === 'spaces' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
+            <Hub
+              title="مساحات العمل"
+              subtitle="مشاريعك، اجتماع الفريق الصوتي، دفترك الذكي، الملاحظات، المهام المجدولة، والترجمة بمكان واحد"
+              storageKey="nerve.spaces.tab"
+              keepAlive={['standup']}
+              tabs={[
+                {
+                  id: 'projects',
+                  label: '📁 المشاريع',
+                  node: <Suspense fallback={PageFallback}><ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} /></Suspense>
+                },
+                { id: 'standup', label: '🎙️ اجتماع الفريق', node: <Suspense fallback={PageFallback}><StandupRoomPage onOpenConv={(id) => void openConv(id)} /></Suspense> },
+                { id: 'notebook', label: '📘 الدفتر الذكي', node: <Suspense fallback={PageFallback}><NotebookPage /></Suspense> },
+                { id: 'todo', label: '✅ الملاحظات والمهام', node: <Suspense fallback={PageFallback}><TodoPage /></Suspense> },
+                { id: 'schedule', label: '⏰ المهام المجدولة', node: <Suspense fallback={PageFallback}><SchedulePage onOpenConv={(id) => void openConv(id)} /></Suspense> },
+                { id: 'translate', label: '🌐 الترجمة الفورية', node: <Suspense fallback={PageFallback}><TranslatePage /></Suspense> }
+              ]}
+            />
+          </div>
         )}
         {activeNav === 'plugins' && (
           <Suspense fallback={PageFallback}>
@@ -808,10 +816,10 @@ function Shell(): ReactElement {
                 /* ignore */
               }
               window.dispatchEvent(new CustomEvent('nerve:hub-tab', { detail: { key: 'nerve.spaces.tab', id: 'standup' } }))
-              setActiveNav('spaces')
+              openNav('spaces')
               return
             }
-            setActiveNav(id as Nav)
+            openNav(id as Nav)
           }}
           onOpenConv={(id) => void openConv(id)}
           onNewChat={() => { newTab(null); setActiveNav('chat') }}
