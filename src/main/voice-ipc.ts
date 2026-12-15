@@ -7,7 +7,7 @@ import path from 'path'
 import { transcribeLive, warmWhisper } from './whisper-live'
 import { geminiTranscribe } from './media'
 import { geminiSpeak } from './gemini-tts'
-import { cleanForSpeech, pickVoice, splitSegments, VOICE_AR, VOICE_EN, SPEECH_RATE } from '../core/voice'
+import { cleanForSpeech, VOICE_AR, VOICE_EN, SPEECH_RATE } from '../core/voice'
 
 // Read-aloud: edge-tts (free, no key; needs internet) with the Syrian voice; falls back to the Windows voice when it can't run.
 const run = (cmd: string, args: string[], ms: number): Promise<{ ok: boolean; err: string }> =>
@@ -75,13 +75,16 @@ async function edgeSegments(text: string, out: string, arOverride?: string): Pro
   return err
 }
 
-/** Dialogue / long text to one mp3 buffer: each line gets its own voice; Latin runs get the English voice; 4 edge-tts calls at a time. */
+/** Dialogue / long text to one mp3 buffer: each line stays on one continuous voice (Syrian neural handles inline English words natively), 4 edge-tts calls at a time. */
 export async function synthDialogue(lines: { text: string; voice: string }[]): Promise<Buffer> {
-  const jobs: { text: string; voice: string }[][] = lines.map((l) => {
-    const t = cleanForSpeech(l.text)
-    return splitSegments(t).map((sg) => ({ text: sg.text, voice: sg.lang === 'en' ? VOICE_EN : l.voice }))
-  })
-  const flat = jobs.flat()
+  const flat = lines
+    .map((l) => {
+      const t = cleanForSpeech(l.text)
+      if (!t) return null
+      return { text: t, voice: /[\u0600-\u06FF]/.test(t) ? l.voice : VOICE_EN }
+    })
+    .filter((x): x is { text: string; voice: string } => !!x)
+  if (!flat.length) return Buffer.alloc(0)
   const base = path.join(os.tmpdir(), 'trl-dlg-' + Date.now())
   const bufs: Buffer[] = new Array(flat.length)
   let next = 0
@@ -92,7 +95,10 @@ export async function synthDialogue(lines: { text: string; voice: string }[]): P
         const i = next++
         if (i >= flat.length) return
         const f = base + '.' + i
-        const err = await edgeTts(flat[i].text, flat[i].voice, f)
+        let err = await edgeTts(flat[i].text, flat[i].voice, f)
+        if (err && flat[i].voice !== VOICE_AR && /[\u0600-\u06FF]/.test(flat[i].text)) {
+          err = await edgeTts(flat[i].text, VOICE_AR, f)
+        }
         if (err) { fail = err; return }
         bufs[i] = await fsp.readFile(f)
         fsp.rm(f, { force: true }).catch(() => undefined)
@@ -195,7 +201,7 @@ export function registerVoiceIpc(): void {
     let mime = 'audio/mpeg'
     let note = ''
     try {
-      const err = pickVoice(text) === VOICE_EN && !edgeVoice ? await edgeTts(text, VOICE_EN, file) : await edgeSegments(text, file, edgeVoice)
+      const err = await edgeSegments(text, file, edgeVoice)
       if (err) {
         note = 'الصوت الشامي ما اشتغل (' + err.split('\n').filter(Boolean).slice(-1)[0]?.slice(0, 90) + ') فاستعملت صوت ويندوز'
         file = base + '.wav'
