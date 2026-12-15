@@ -2780,3 +2780,12 @@ test('Nerve v1.6.5: تحليل وإزالة تسريبات XML للأدوات + 
   assert.equal(SPEECH_RATE, '+4%')
   assert.equal(cleanForSpeech('**مرحبا** [رابط](https://example.com) `كود`'), 'مرحبا رابط كود')
 })
+
+test('Nerve v1.6.6: منع نزول المهام ذات الأدوات الكثيرة لموديلات Ollama المحلية الصغيرة (<=6B)', async () => {
+  const { isSmallForHeavyTools } = await import('../src/core/model-size')
+  assert.equal(isSmallForHeavyTools('qwen3:4b', true, 55), true)
+  assert.equal(isSmallForHeavyTools('qwen3:4b', true, 5), false)
+  assert.equal(isSmallForHeavyTools('qwen3:4b', false, 55), false)
+  assert.equal(isSmallForHeavyTools('qwen3:8b', true, 55), false)
+  assert.equal(isSmallForHeavyTools('qwen3:14b', true, 55), false)
+})
