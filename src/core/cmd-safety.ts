@@ -24,3 +24,13 @@ export function isReadOnly(cmd: string): boolean {
   if (BLOCKED.test(trimmed)) return false
   return trimmed.split('|').every((seg) => SAFE_CMD.test(seg))
 }
+
+/** Allow only http:// and https:// URLs before passing to OS shell.openExternal(). */
+export function isSafeExternalUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'http:' || u.protocol === 'https:'
+  } catch {
+    return false
+  }
+}

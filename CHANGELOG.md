@@ -1,5 +1,12 @@
 # سجل التغييرات / Changelog
 
+## 1.6.3
+
+- **تقسية نافذة Electron وتشفير أسرار MCP وسجل تدقيق خفيف**:
+  - **تفعيل `sandbox: true` في [index.ts](src/main/index.ts)**: إزالة تعريض `electronAPI` من الـ preload ([preload/index.ts](src/preload/index.ts)) مع تقييد `shell.openExternal` بروابط `http://` و`https://` فقط (`isSafeExternalUrl` في [cmd-safety.ts](src/core/cmd-safety.ts)).
+  - **تشفير أسرار `env` في إعدادات `MCP` ([client.ts](src/mcp/client.ts))**: نقل المفاتيح والتوكنز الحساسة (`KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `AUTH`, ...) إلى `secure-store` وحفظ مرجع `$NERVE_SECRET:...` فقط داخل `mcp-config.json`، مع التنظيف التلقائي عند حذف السيرفر.
+  - **سجل تدقيق خفيف (`src/core/audit-log.ts`)**: تسجيل الأوامر غير المقروءة والأدمن والطاقة وحماية الأقراص (مسموح/مرفوض/محظور) في `audit.jsonl` بدون أي حمل على الواجهة.
+
 ## 1.6.2
 
 - **إعادة هيكلة وتفكيك الملفات الكبيرة (`Architecture Modularization`)**:

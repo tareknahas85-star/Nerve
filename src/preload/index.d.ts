@@ -1,5 +1,3 @@
-import { ElectronAPI } from '@electron-toolkit/preload'
-
 export type SideStateInfo = { open: boolean; url: string | null; width: number; canGoBack: boolean }
 export type SideViewInfo = { open: boolean; host: string; zoom: number; font: string; reader: boolean; bookmarked: boolean; local: boolean }
 export type SideImportSource = { id: string; browser: string; label: string; profile: string; name: string; hasHistory: boolean; hasBookmarks: boolean }
@@ -140,7 +138,6 @@ export type AttachmentInfo = {
 
 declare global {
   interface Window {
-    electron: ElectronAPI
     api: {
       net: {
         probe: (force?: boolean) => Promise<NetDiagnosisInfo>
