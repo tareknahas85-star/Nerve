@@ -13,6 +13,7 @@ import { stopOwnedOllama } from '../core/ollama'
 import { stopScheduler } from '../core/scheduler'
 import { stopWhisperLive } from './whisper-live'
 import { setupUserData } from './data-migrate'
+import { isSafeExternalUrl } from '../core/cmd-safety'
 
 // A closed stdout/stderr pipe (app started from a shell that later exited) makes console.log throw EPIPE and kills the main process mid-run.
 for (const st of [process.stdout, process.stderr]) st?.on?.('error', () => {})
@@ -103,7 +104,7 @@ function createWindow(): void {
     ...(!winIcon.isEmpty() ? { icon: winIcon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      sandbox: true,
       // تسجيل فيديو الدفتر وصوت سعاد لازم يكمّلوا بنفس السرعة حتى لو النافذة مصغّرة أو بالصينية.
       backgroundThrottling: false
     }
@@ -123,7 +124,7 @@ function createWindow(): void {
   mainWindow.on('resize', () => onWindowResized(mainWindow))
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    if (isSafeExternalUrl(details.url)) void shell.openExternal(details.url)
     return { action: 'deny' }
   })
 

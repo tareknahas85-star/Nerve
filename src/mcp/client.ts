@@ -7,6 +7,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { findOnPath } from '../core/platform'
 import { getMCPConfigPath } from '../core/paths'
 import { writeFileAtomic } from '../core/json-atomic'
+import { getSecret, setSecret } from '../store/secure-store'
 
 export type MCPServer = {
   name: string
@@ -17,17 +18,69 @@ export type MCPServer = {
 }
 export type MCPConfig = { servers: MCPServer[] }
 
+const MCP_SECRET_PREFIX = '$NERVE_SECRET:'
+
+export function isSensitiveEnvKey(key: string): boolean {
+  if (/(_PATH|_DIR|_FILE|_URL|_HOST|_EMAIL|_ID)$/i.test(key)) return false
+  return /(KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH|PRIVATE|COOKIE)/i.test(key)
+}
+
+export function externalizeMcpEnv(
+  serverName: string,
+  env?: Record<string, string>,
+  store: { get: (k: string) => string; set: (k: string, v: string) => void } = { get: getSecret, set: setSecret }
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env ?? {})) {
+    if (!v || v.startsWith(MCP_SECRET_PREFIX) || !isSensitiveEnvKey(k)) {
+      out[k] = v
+      continue
+    }
+    const ref = `mcp:${serverName}:${k}`
+    store.set(ref, v)
+    out[k] = store.get(ref) === v ? `${MCP_SECRET_PREFIX}${ref}` : v
+  }
+  return out
+}
+
+export function hydrateMcpEnv(
+  env?: Record<string, string>,
+  store: { get: (k: string) => string } = { get: getSecret }
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env ?? {})) {
+    if (typeof v === 'string' && v.startsWith(MCP_SECRET_PREFIX)) {
+      out[k] = store.get(v.slice(MCP_SECRET_PREFIX.length)) || ''
+    } else {
+      out[k] = v
+    }
+  }
+  return out
+}
+
 export async function loadMCPConfig(): Promise<MCPConfig> {
   try {
     const parsed = JSON.parse(await fs.readFile(getMCPConfigPath(), 'utf-8'))
-    return { servers: Array.isArray(parsed.servers) ? parsed.servers : [] }
+    const raw: MCPServer[] = Array.isArray(parsed.servers) ? parsed.servers : []
+    return {
+      servers: raw.map((s) => ({
+        ...s,
+        ...(s.env && typeof s.env === 'object' ? { env: hydrateMcpEnv(s.env) } : {})
+      }))
+    }
   } catch {
     return { servers: [] }
   }
 }
 
 export async function saveMCPConfig(config: MCPConfig): Promise<void> {
-  writeFileAtomic(getMCPConfigPath(), JSON.stringify(config, null, 2))
+  const encrypted: MCPConfig = {
+    servers: config.servers.map((s) => ({
+      ...s,
+      ...(s.env && typeof s.env === 'object' ? { env: externalizeMcpEnv(s.name, s.env) } : {})
+    }))
+  }
+  writeFileAtomic(getMCPConfigPath(), JSON.stringify(encrypted, null, 2))
 }
 
 export async function listMCPServers(): Promise<MCPServer[]> {
@@ -54,8 +107,14 @@ export async function addMCPServer(server: MCPServer): Promise<MCPServer> {
 
 export async function removeMCPServer(name: string): Promise<boolean> {
   const cfg = await loadMCPConfig()
+  const removed = cfg.servers.filter((s) => s.name === name)
   const next = cfg.servers.filter((s) => s.name !== name)
   if (next.length === cfg.servers.length) return false
+  for (const srv of removed) {
+    for (const k of Object.keys(srv.env ?? {})) {
+      if (isSensitiveEnvKey(k)) setSecret(`mcp:${name}:${k}`, '')
+    }
+  }
   await saveMCPConfig({ servers: next })
   return true
 }

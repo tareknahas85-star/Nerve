@@ -22,6 +22,7 @@ import { isUnattended, currentMode } from '../core/progress'
 import { buildProject } from '../core/workspace'
 import { readFile as readFileSmart } from '../tools/file-tools'
 import { isBuildDeleteCommand } from '../core/build-guards'
+import { recordAudit } from '../core/audit-log'
 import {
   NEVER_ALWAYS,
   alwaysAllowList,
@@ -186,18 +187,26 @@ async function diskGuard(cmd: string): Promise<string | null> {
     /* unknown disk layout: handled below */
   }
   if (!nums.size) {
-    return (await confirmAlways('أمر بيمسّ الأقراص بدون ما يحدد رقم القرص', cmd))
+    const ok = await confirmAlways('أمر بيمسّ الأقراص بدون ما يحدد رقم القرص', cmd)
+    recordAudit({ action: 'disk_guard', target: cmd, decision: ok ? 'allowed' : 'denied', detail: 'no disk number' })
+    return ok
       ? null
       : 'Error: disk command refused - it does not say which disk it targets. Name the exact disk number (a removable/USB disk the user confirmed), never guess.'
   }
   const lines: string[] = []
   for (const n of nums) {
     const d = disks.find((x) => x.Number === n)
-    if (n === 0 || !d || d.IsSystem || d.IsBoot)
+    if (n === 0 || !d || d.IsSystem || d.IsBoot) {
+      recordAudit({ action: 'disk_guard', target: cmd, decision: 'blocked', detail: 'disk ' + n })
       return 'Error: BLOCKED - disk ' + n + ' is ' + (n === 0 ? 'disk 0 (internal system disk)' : !d ? 'unknown' : 'the system/boot disk') + '. Disk operations are never allowed on it. Tell the user; do not retry or work around.'
+    }
     lines.push('قرص ' + n + ': ' + (d.BusType ?? '?') + ' ' + Math.round((d.Size ?? 0) / 1e9) + 'GB ' + (d.FriendlyName ?? ''))
   }
-  if (!(await confirmAlways('عملية على قرص (بتمسح محتواه): ' + lines.join(' | '), cmd))) return 'Error: the user did not confirm this disk operation.'
+  if (!(await confirmAlways('عملية على قرص (بتمسح محتواه): ' + lines.join(' | '), cmd))) {
+    recordAudit({ action: 'disk_guard', target: cmd, decision: 'denied', detail: lines.join(' | ') })
+    return 'Error: the user did not confirm this disk operation.'
+  }
+  recordAudit({ action: 'disk_guard', target: cmd, decision: 'allowed', detail: lines.join(' | ') })
   return null
 }
 
@@ -265,14 +274,27 @@ export function addComputerTools(
         }
         cmd = andChain(cmd)
       }
-      if (currentMode()?.kind === 'auto' && isBuildDeleteCommand(cmd)) return 'Error: في وضع بناء المشروع الحذف ممنوع. انقل الملف لمجلد archive بأمر Move-Item واسم فيه التاريخ بدل الحذف.'
+      if (currentMode()?.kind === 'auto' && isBuildDeleteCommand(cmd)) {
+        recordAudit({ action: 'pc_run', target: cmd, decision: 'blocked', detail: 'build delete guard' })
+        return 'Error: في وضع بناء المشروع الحذف ممنوع. انقل الملف لمجلد archive بأمر Move-Item واسم فيه التاريخ بدل الحذف.'
+      }
       const dg = await diskGuard(cmd)
       if (dg) return dg
       if (fullAccessOn()) {
-        if (DESTRUCTIVE.test(cmd) && !onlyTouchesScratch(cmd, a.cwd ? s(a.cwd) : undefined) && !(await confirmAlways('أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd)))
+        if (DESTRUCTIVE.test(cmd) && !onlyTouchesScratch(cmd, a.cwd ? s(a.cwd) : undefined) && !(await confirmAlways('أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd))) {
+          recordAudit({ action: 'pc_run', target: cmd, decision: 'denied', detail: 'destructive' })
           return 'Error: this destructive command was not confirmed by the user.'
-      } else if (BLOCKED.test(cmd)) return 'Error: blocked by safety policy (delete/shutdown/download/policy changes). For shutdown/restart/sleep use pc_power. Otherwise ask the user to turn on Full Access in Settings or do it himself.'
-      if (!isReadOnly(cmd) && !(await ask(process.platform === 'win32' ? 'بدو ينفذ أمر PowerShell' : 'بدو ينفذ أمر Bash', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd))) return 'Error: the user denied this command.'
+        }
+      } else if (BLOCKED.test(cmd)) {
+        recordAudit({ action: 'pc_run', target: cmd, decision: 'blocked', detail: 'safety policy' })
+        return 'Error: blocked by safety policy (delete/shutdown/download/policy changes). For shutdown/restart/sleep use pc_power. Otherwise ask the user to turn on Full Access in Settings or do it himself.'
+      }
+      const ro = isReadOnly(cmd)
+      if (!ro && !(await ask(process.platform === 'win32' ? 'بدو ينفذ أمر PowerShell' : 'بدو ينفذ أمر Bash', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd))) {
+        recordAudit({ action: 'pc_run', target: cmd, decision: 'denied' })
+        return 'Error: the user denied this command.'
+      }
+      if (!ro) recordAudit({ action: 'pc_run', target: cmd, decision: 'allowed', ...(a.cwd ? { detail: s(a.cwd) } : {}) })
       const secs = Math.min(1800, Math.max(60, Number(a.timeout_seconds) || 120))
       if (process.platform !== 'win32') {
         const out = await runBash(cmd, s(a.cwd), secs * 1000, getSignal?.(), 'pc_run: ' + cmd.replace(/\s+/g, ' ').slice(0, 80))
@@ -302,8 +324,15 @@ export function addComputerTools(
       if (!body.trim()) return 'Error: give command or script_path'
       const dg = await diskGuard(body)
       if (dg) return dg
-      if (DESTRUCTIVE.test(body) && !(await confirmAlways('سكربت أدمن فيه أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', body.slice(0, 1500)))) return 'Error: this destructive script was not confirmed by the user.'
-      if (!(await confirmAlways('بدو ينفذ سكربت PowerShell بصلاحية أدمن (رح تطلع نافذة UAC)', body.slice(0, 1500)))) return 'Error: the user denied the admin run.'
+      if (DESTRUCTIVE.test(body) && !(await confirmAlways('سكربت أدمن فيه أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', body.slice(0, 1500)))) {
+        recordAudit({ action: 'pc_run_admin', target: body, decision: 'denied', detail: 'destructive' })
+        return 'Error: this destructive script was not confirmed by the user.'
+      }
+      if (!(await confirmAlways('بدو ينفذ سكربت PowerShell بصلاحية أدمن (رح تطلع نافذة UAC)', body.slice(0, 1500)))) {
+        recordAudit({ action: 'pc_run_admin', target: body, decision: 'denied' })
+        return 'Error: the user denied the admin run.'
+      }
+      recordAudit({ action: 'pc_run_admin', target: body, decision: 'allowed' })
       const dir = path.join(app.getPath('temp'), 'trl-admin')
       await fsp.mkdir(dir, { recursive: true })
       const id = String(Date.now())
@@ -437,7 +466,11 @@ export function addComputerTools(
       }
       const cmd = cmds[act]
       if (!cmd) return 'Error: unknown action. Use shutdown, restart, sleep, hibernate, lock, logoff or cancel.'
-      if (act !== 'cancel' && act !== 'lock' && !fullAccessOn() && !(await confirmAlways('بدو ينفذ إجراء طاقة: ' + act, cmd))) return 'Error: the user did not confirm this power action.'
+      if (act !== 'cancel' && act !== 'lock' && !fullAccessOn() && !(await confirmAlways('بدو ينفذ إجراء طاقة: ' + act, cmd))) {
+        recordAudit({ action: 'pc_power', target: act, decision: 'denied' })
+        return 'Error: the user did not confirm this power action.'
+      }
+      recordAudit({ action: 'pc_power', target: act, decision: 'allowed' })
       const out = await runPs(cmd + "; 'OK: ' + $A.act + ' requested'", { act }, 20000)
       return out + (act === 'shutdown' || act === 'restart' ? ` (starts in ${delay}s; call pc_power with action "cancel" to abort)` : '')
     }

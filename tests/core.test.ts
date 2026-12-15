@@ -2673,3 +2673,55 @@ test('Nerve v1.6.2: تفكيك وحدات fallback وipc وstandup-ui-helpers و
   assert.equal(formatDuration(125), '02:05')
   assert.deepEqual(Object.keys(emptyTiles()).sort(), ['editor', 'email', 'meeting', 'research'])
 })
+
+test('Nerve v1.6.3: عزل نافذة Electron والروابط الخارجية وتشفير أسرار MCP وسجل التدقيق', async () => {
+  const { isSafeExternalUrl } = await import('../src/core/cmd-safety')
+  const { isSensitiveEnvKey, externalizeMcpEnv, hydrateMcpEnv } = await import('../src/mcp/client')
+  const { recordAudit, readAuditLog } = await import('../src/core/audit-log')
+
+  assert.equal(isSafeExternalUrl('https://github.com/tareknahas85-star/Nerve'), true)
+  assert.equal(isSafeExternalUrl('http://localhost:3000/test'), true)
+  assert.equal(isSafeExternalUrl('file:///C:/Windows/win.ini'), false)
+  assert.equal(isSafeExternalUrl('javascript:alert(1)'), false)
+  assert.equal(isSafeExternalUrl('ms-msdt:/id'), false)
+  assert.equal(isSafeExternalUrl('not-a-url'), false)
+
+  assert.equal(isSensitiveEnvKey('GITHUB_TOKEN'), true)
+  assert.equal(isSensitiveEnvKey('GOOGLE_OAUTH_CLIENT_SECRET'), true)
+  assert.equal(isSensitiveEnvKey('GOOGLE_OAUTH_CLIENT_ID'), false)
+  assert.equal(isSensitiveEnvKey('NODE_ENV'), false)
+  assert.equal(isSensitiveEnvKey('NERVE_NODE_BIN_DIR'), false)
+
+  const mem = new Map<string, string>()
+  const store = {
+    get: (k: string): string => mem.get(k) ?? '',
+    set: (k: string, v: string): void => {
+      mem.set(k, v)
+    }
+  }
+  const ext = externalizeMcpEnv(
+    'github',
+    { GITHUB_TOKEN: 'ghp_12345', GOOGLE_OAUTH_CLIENT_ID: 'abc.apps.googleusercontent.com', NODE_ENV: 'production' },
+    store
+  )
+  assert.equal(ext.GITHUB_TOKEN, '$NERVE_SECRET:mcp:github:GITHUB_TOKEN')
+  assert.equal(ext.GOOGLE_OAUTH_CLIENT_ID, 'abc.apps.googleusercontent.com')
+  assert.equal(ext.NODE_ENV, 'production')
+
+  const dec = hydrateMcpEnv(ext, store)
+  assert.equal(dec.GITHUB_TOKEN, 'ghp_12345')
+  assert.equal(dec.NODE_ENV, 'production')
+
+  const brokenStore = { get: (): string => '', set: (): void => undefined }
+  const fallback = externalizeMcpEnv('github', { API_KEY: 'secret-raw' }, brokenStore)
+  assert.equal(fallback.API_KEY, 'secret-raw')
+
+  process.env.TRL_TEST_DATA = tmp()
+  recordAudit({ action: 'pc_run', target: 'npm  test\nline2', decision: 'allowed', detail: 'C:\\proj' })
+  recordAudit({ action: 'pc_power', target: 'shutdown', decision: 'denied' })
+  const rows = readAuditLog(10)
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].action, 'pc_run')
+  assert.equal(rows[0].target, 'npm test line2')
+  assert.equal(rows[1].decision, 'denied')
+})
