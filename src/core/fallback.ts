@@ -28,7 +28,7 @@ import { emitProgress, emitStream, emitAgent, emitTool, currentSignal, currentMo
 import { buildProject, setRunProject } from './workspace'
 import { quarantineEmptyFragments, appendRunLog } from './run-report'
 import { CUSTOM_PREFIX, clientForCustomModel, getCustomModel } from './custom-models'
-import { isTinyModelId } from './model-size'
+import { isSmallForHeavyTools, isTinyModelId } from './model-size'
 import { textProtocol, textToolLoop } from './text-tools'
 import { effortExtra, getEffort, type EffortRoute } from './effort'
 import { buildCliPrompt, cliModelAlias, isCliModel } from './cli-models'
@@ -432,6 +432,16 @@ async function executeWithFallbackInner(
     const realId = model.startsWith(CUSTOM_PREFIX) ? getCustomModel(model.slice(CUSTOM_PREFIX.length))?.model ?? model : model
     if (toolset?.defs.length && isTinyModelId(realId)) {
       failures.push({ model, reason: 'موديل صغير (أقل من 4B) ما بيمسك الأدوات، تخطّيناه (الموديلات الصغيرة بس للأوامر البسيطة بدون أدوات، مو للشغل الحقيقي)' })
+      continue
+    }
+    const isLocalOllama =
+      model.startsWith(CUSTOM_PREFIX) &&
+      /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):11434/i.test(getCustomModel(model.slice(CUSTOM_PREFIX.length))?.baseURL ?? '')
+    if (models.length > 1 && toolset?.defs.length && isSmallForHeavyTools(realId, isLocalOllama, toolset.defs.length)) {
+      failures.push({
+        model,
+        reason: `موديل محلي صغير (≤6B) ما بيتحمل ${toolset.defs.length} أداة (بيتملى السياق وينسى الطلب)، تخطّيناه`
+      })
       continue
     }
     // Action tasks (tools / file / device work) must never silently land on a weak model: skip it with a visible reason when stronger ones exist.
