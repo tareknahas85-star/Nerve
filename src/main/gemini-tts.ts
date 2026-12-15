@@ -50,9 +50,9 @@ export async function geminiSpeak(
   const auths = await authHeadersList()
   if (!auths.length) throw new Error('ما في حساب Google أو مفتاح Gemini')
   const voice = opts?.voice || (await voiceName())
-  const promptText = opts?.style ? `${opts.style}\n\n${text}` : text
+  // Never prepend style prompts into `contents` because Gemini TTS speaks every word in `contents` verbatim.
   const body = {
-    contents: [{ parts: [{ text: promptText }] }],
+    contents: [{ parts: [{ text }] }],
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } }
   }
   const maxAttempts = Math.max(1, (opts?.maxRetries ?? 6) + 1)
