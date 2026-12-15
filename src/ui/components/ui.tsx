@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, type ReactNode } from 'react'
 import { X } from 'lucide-react'
+import { EmbedCtx, useTab } from './ui-shared'
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -50,9 +51,6 @@ export const primaryBtn =
 export const ghostBtn = 'rounded-full px-3.5 py-2 text-sm transition hover:bg-surface2 disabled:opacity-40'
 export const cardCls = 'rounded-card border border-outline/90 bg-surface/95 p-5 shadow-card backdrop-blur-sm transition-colors'
 
-// A page placed inside a hub (tabs) must not draw its own title / scroll area again.
-export const EmbedCtx = createContext(false)
-
 export function PageShell({ title, subtitle, action, children }: { title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
   const embedded = useContext(EmbedCtx)
   if (embedded) {
@@ -98,42 +96,6 @@ export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: read
   )
 }
 
-// Remembers the last tab per page (best-effort, storage may be unavailable).
-export function useTab<T extends string>(key: string, ids: readonly T[], fallback: T): [T, (id: T) => void] {
-  const [tab, setTab] = useState<T>(() => {
-    try {
-      const v = localStorage.getItem(key) as T | null
-      return v && ids.includes(v) ? v : fallback
-    } catch {
-      return fallback
-    }
-  })
-  const pick = (id: T): void => {
-    setTab(id)
-    try {
-      localStorage.setItem(key, id)
-    } catch {
-      /* ignore */
-    }
-  }
-  useEffect(() => {
-    const h = (e: Event): void => {
-      const d = (e as CustomEvent<{ key?: string; id?: T }>).detail
-      if (d?.key === key && d.id && ids.includes(d.id)) {
-        setTab(d.id)
-        try {
-          localStorage.setItem(key, d.id)
-        } catch {
-          /* ignore */
-        }
-      }
-    }
-    window.addEventListener('nerve:hub-tab', h)
-    return () => window.removeEventListener('nerve:hub-tab', h)
-  }, [key, ids])
-  return [tab, pick]
-}
-
 // One sidebar entry that groups several pages as tabs.
 export function Hub({ title, subtitle, storageKey, tabs }: { title: string; subtitle?: string; storageKey: string; tabs: { id: string; label: string; node: ReactNode }[] }) {
   const ids = tabs.map((t) => t.id)
@@ -150,12 +112,6 @@ export function Empty({ text }: { text: string }) {
   return (
     <div className="rounded-card border border-dashed border-outline py-16 text-center text-sm text-muted">{text}</div>
   )
-}
-
-export const TIER_LABEL: Record<string, { label: string; cls: string }> = {
-  TIER_1_FREE: { label: 'مجاني', cls: 'bg-success/15 text-success' },
-  TIER_2_CHEAP: { label: 'رخيص', cls: 'bg-secondary/15 text-secondary' },
-  TIER_3_EXPENSIVE: { label: 'قوي', cls: 'bg-highlight/20 text-highlight' }
 }
 
 export function Chip({ children, cls = 'bg-surface2 text-muted' }: { children: ReactNode; cls?: string }) {

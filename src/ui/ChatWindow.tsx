@@ -4,8 +4,12 @@ import { ModelPicker } from './ModelPicker'
 import { startLiveAudio } from './live-audio'
 import { startWake } from './wake-audio'
 import { captureVoiceUtterance } from './voice-capture'
-import { ArrowUp, AudioLines, Bot, Check, Copy, FileText, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, Sparkles, Split, Square, Video as VideoIcon, X } from 'lucide-react'
-import { LiveToolFeed, mergeToolEvent, type LiveToolItem } from './chat/LiveToolFeed'
+import { ArrowUp, AudioLines, Check, Copy, FileText, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, Sparkles, Split, Square, Video as VideoIcon, X } from 'lucide-react'
+import { AgentPanel } from './chat/AgentPanel'
+import { Avatar } from './chat/ChatAvatars'
+import { AGENT_TAG, PERSONAS, attBlock, currentTimeMs, parseMeta, pickerForMode, type AgentCard, type PersonaId, type Stats } from './chat/chat-helpers'
+import { LiveToolFeed } from './chat/LiveToolFeed'
+import { mergeToolEvent, type LiveToolItem } from './chat/live-tool-utils'
 import { LiveStepCard } from './chat/LiveStepCard'
 import { ChatTimelineDots, type TimelineTurn } from './chat/ChatTimelineDots'
 import { cleanTurnPreview, formatActivityLabel } from '../core/activity-label'
@@ -13,220 +17,14 @@ import { MediaPanel } from './MediaPanel'
 import { MediaCard } from './MediaCard'
 import { encodeMediaMsg, parseMediaMsg, type MediaRef } from '../core/media-msg'
 import { Markdown } from './Markdown'
-import { useTheme } from './ThemeContext'
-import eagle from '../renderer/src/assets/syria-eagle.svg'
-import tanalabMarkDark from '../renderer/src/assets/tanalab-mark-dark.svg'
-import tanalabMarkLight from '../renderer/src/assets/tanalab-mark-light.svg'
 import { CostDashboard } from './CostDashboard'
 import { Chip } from './components/ui'
 import { FileChips } from './FileChips'
 import type { AttachmentInfo, ChatMode, PlanStepInfo, ProjectInfo, StoredMessage } from '../preload/index.d'
-import { brandOf, type Brand } from '../core/brands'
+import { brandOf } from '../core/brands'
 
 type ChatMessage = StoredMessage
 
-const fmtSize = (n: number): string => (n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB')
-const attBlock = (a: AttachmentInfo): string =>
-  '--- ' +
-  a.name +
-  ' [' +
-  a.kind +
-  ', ' +
-  fmtSize(a.size) +
-  ']\npath: ' +
-  a.path +
-  '\n' +
-  (a.text ?? '') +
-  (a.note ? '\n[ملاحظة] ' + a.note : a.kind === 'image' && a.pending ? '\n[ملاحظة] الصورة مرفقة على المسار أعلاه.' : '')
-
-type PersonaId = 'everyday' | 'designer' | 'architect' | 'developer'
-
-const PERSONAS: {
-  id: PersonaId
-  label: string
-  desc: string
-  templates: { label: string; text: string }[]
-}[] = [
-  {
-    id: 'everyday',
-    label: '🌟 يومي عام',
-    desc: 'دردشة ذكية، تلخيص ملفات، إيميلات، وجداول',
-    templates: [
-      { label: '📎 لخّص ملف مرفق', text: 'لخّصلي الملف المرفق بنقاط واضحة وطلّعلي القرارات والمهام:\n\n' },
-      { label: '✉️ اكتب أو راجع إيميل', text: 'صيغلي هالإيميل بأسلوب واضح ومحترم واقترح تحسينات:\n\n' },
-      { label: '📊 تقرير Excel منظم', text: 'اعملي ملف Excel فيه جدول منسّق وملخص للبيانات التالية:\n\n' },
-      { label: '📄 مستند Word جاهز', text: 'اكتبلي مستند Word مرتب ومنسّق عن:\n\n' },
-      { label: '🌐 ترجم وبسّط نص', text: 'ترجملي هالنص واشرحلي أفكارو الأساسية ببساطة:\n\n' }
-    ]
-  },
-  {
-    id: 'designer',
-    label: '🎨 مصمم وإبداعي',
-    desc: 'هويات بصرية، ألوان، وصف صور، ومحتوى إعلاني',
-    templates: [
-      { label: '🎯 هوية بصرية ولوحة ألوان', text: 'اقترحلي هوية بصرية كاملة (الألوان بالـ Hex، الخطوط، والروح العامة) لعلامة تجارية في مجال:\n\n' },
-      { label: '🖼️ صِغ وصف صورة احترافي', text: 'حوّللي هالفكرة لوصف تفصيلي دقيق لتوليد صورة (الإضاءة، الكاميرا، الخامات):\n\n' },
-      { label: '📱 نقد واجهة مرفقة', text: 'حلّل التصميم المرفق واقترح تحسينات بصرية وتجربة مستخدم واضحة:\n\n' },
-      { label: '📣 أفكار حملة وسيناريو', text: 'اكتبلي أفكار وسيناريو ريلز/إعلان قصير جذاب عن:\n\n' }
-    ]
-  },
-  {
-    id: 'architect',
-    label: '🏛️ معماري وديكور',
-    desc: 'تحليل مخططات، توزيع فراغات، مواد، وجداول كميات',
-    templates: [
-      { label: '📐 تحليل مخطط مرفق', text: 'حلّلي المخطط المعماري المرفق: التوجيه، الحركة، توزيع الفراغات، وأي ملاحظات لتحسين الاستغلال:\n\n' },
-      { label: '🛋️ مودبورد خامات وإضاءة', text: 'اقترحلي لوحة مواد وتشطيبات وإضاءة متكاملة لتصميم داخلي بأسلوب:\n\n' },
-      { label: '📊 جدول كميات Excel (BOQ)', text: 'جهزلي ملف Excel كجدول كميات ومواصفات مبدئي للأعمال التالية:\n\n' },
-      { label: '📑 عرض سعر ومقترح عميل', text: 'اكتبلي مقترح تصميم معماري وعرض سعر رسمي بملف Word لمشروع:\n\n' }
-    ]
-  },
-  {
-    id: 'developer',
-    label: '💻 مبرمج وتقني',
-    desc: 'برمجة، بناء مشاريع، طرفية، وأدوات المحترفين',
-    templates: [
-      { label: '🛠️ ابني ميزة أو مشروع', text: 'ابنيلي داخل مجلد المشروع التالي (مع اختبارات حقيقية):\n\n' },
-      { label: '🐞 تشخيص وإصلاح خطأ', text: 'افحص هالخطأ بملفات المشروع واشرح سببو وصلّحو:\n\n' },
-      { label: '⚙️ سكربت أتمتة PowerShell', text: 'اكتبلي سكربت PowerShell نظيف وآمن ينفّذ التالي:\n\n' },
-      { label: '🔍 مراجعة كود وهندسة', text: 'راجع الكود المرفق أو ملفات المشروع من ناحية الأداء والأمان والبنية:\n\n' }
-    ]
-  }
-]
-
-function pickerForMode<T extends { tier: string }>(mode: ChatMode, picker: T[]): T[] {
-  if (mode.kind === 'council' && !mode.author && !mode.critic) return picker.filter((p) => p.tier !== 'TIER_1_FREE' && p.tier !== 'LOCAL' && p.tier !== 'SUBSCRIPTION')
-  return picker
-}
-
-function BrandAvatar({ brand }: { brand: Brand }): ReactElement {
-  return (
-    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: brand.color }} title={brand.label}>
-      <svg viewBox="0 0 24 24" width="18" height="18" dangerouslySetInnerHTML={{ __html: brand.glyph }} />
-    </div>
-  )
-}
-
-function Avatar({ model }: { model?: string; pin?: boolean } = {}): ReactElement {
-  const { palette, theme } = useTheme()
-  const brand = brandOf(model)
-  if (brand) return <BrandAvatar brand={brand} />
-  if (palette === 'tanalab')
-    return (
-      <div
-        dir="ltr"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-outline"
-        style={{ background: theme === 'dark' ? '#15151B' : '#FFFFFF' }}
-      >
-        <img
-          src={theme === 'dark' ? tanalabMarkDark : tanalabMarkLight}
-          alt="tana lab"
-          className="h-[22px] w-[22px] object-contain"
-          draggable={false}
-        />
-      </div>
-    )
-  if (palette === 'syrian')
-    return (
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: '#054239' }}>
-        <img src={eagle} alt="" className="h-6 w-6" draggable={false} />
-      </div>
-    )
-  return (
-    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-white">
-      <Bot size={18} />
-    </div>
-  )
-}
-
-type Stats = {
-  masterMs: number
-  execMs: number
-  totalMs: number
-  master: string
-  masterModel: string
-  masterError?: string
-  spendKind?: 'free' | 'personal' | 'key'
-  complexity: string
-  type: string
-  promptTokens: number
-  completionTokens: number
-  tps: number
-  est: boolean
-  memory: number
-  tools: string[]
-  why?: string
-  failures: { model: string; reason: string }[]
-  plan?: string[]
-}
-
-// meta looks like: "Model: X | Memory: n | Tools: t | Skill: Y | <saved text> | Tried: a -> b | Stats: {json}"
-function parseMeta(meta: string): { model: string; skill: string; saved: string; tried: string[]; council: string; tools: string[]; stats: Stats | null } {
-  const si = meta.indexOf(' | Stats: ')
-  let stats: Stats | null = null
-  if (si >= 0) {
-    try {
-      stats = JSON.parse(meta.slice(si + 10)) as Stats
-    } catch {
-      stats = null
-    }
-  }
-  const out = { model: '', skill: '', saved: '', tried: [] as string[], council: '', tools: [] as string[], stats }
-  for (const p of (si >= 0 ? meta.slice(0, si) : meta).split(' | ')) {
-    const idx = p.indexOf(': ')
-    const k = idx > 0 ? p.slice(0, idx) : ''
-    const v = idx > 0 ? p.slice(idx + 2) : p
-    if (k === 'Model') out.model = v
-    else if (k === 'Skill') out.skill = v
-    else if (k === 'Council') out.council = v
-    else if (k === 'Tried') out.tried = v.split(' -> ').filter(Boolean)
-    else if (k === 'Tools') out.tools = v === '-' ? [] : [...new Set(v.split(',').map((x) => x.trim()).filter(Boolean))]
-    else if (k === 'Memory') continue
-    else out.saved = p
-  }
-  return out
-}
-
-type AgentCard = { key: string; engine: string; role: string; last: string; at: number; started: number; n: number }
-const AGENT_TAG = /^\u27e6([^|\u27e7]*)\|([^\u27e7]*)\u27e7\s*([\s\S]*)$/
-const engineName = (e: string): string =>
-  e.startsWith('cli:claude') ? 'Claude' + (/opus/i.test(e) ? ' Opus' : /sonnet/i.test(e) ? ' Sonnet' : '') : e === 'cli:gemini' ? 'Gemini' : e === 'cli:codex' ? 'Codex / GPT' : e
-
-/** لوحة حيّة: مين النموذج الشغّال، شو دورو، آخر عملية، ومن أي وقت (لونها بيتحوّل إذا سكت كتير). */
-function AgentPanel({ agents }: { agents: AgentCard[] }): ReactElement | null {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [])
-  if (!agents.length) return null
-  return (
-    <div className="mt-2 w-full max-w-xl space-y-1.5">
-      {agents.map((a) => {
-        const idle = Math.max(0, Math.round((now - a.at) / 1000))
-        const tone = idle < 60 ? 'bg-green-500' : idle < 180 ? 'bg-amber-500' : 'bg-red-500'
-        return (
-          <div key={a.key} className="flex items-start gap-2 rounded-xl border border-outline bg-surface px-3 py-1.5 text-[11px]">
-            <span className={'mt-1 h-2 w-2 shrink-0 rounded-full ' + tone} />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2">
-                <b>{engineName(a.engine)}</b>
-                <span className="text-muted">{a.role}</span>
-                <span className="text-muted" dir="ltr">
-                  {Math.round((now - a.started) / 60000)}m · {a.n} عملية
-                </span>
-                <span className={idle >= 180 ? 'text-warning' : 'text-muted'}>آخر نشاط قبل {idle}s</span>
-              </div>
-              <div className="truncate text-muted" dir="auto">
-                {a.last}
-              </div>
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
 const fmtMs = (ms: number): string => (ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms) + 'ms')
 
 function StatusBar({
@@ -759,6 +557,7 @@ export function ChatWindow({
   const [dragOver, setDragOver] = useState(false)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const lastTypedRef = useRef('')
+  const lastUserRef = useRef('')
   const [prep, setPrep] = useState(0)
   const cancelledAttsRef = useRef<Set<string>>(new Set())
   const prepGenRef = useRef(0)
@@ -845,20 +644,19 @@ export function ChatWindow({
   const [wakeErr, setWakeErr] = useState('')
   const [wakeInfo, setWakeInfo] = useState('')
   const toggleTalkRef = useRef<() => Promise<void>>(async () => undefined)
+  const handleRetryRef = useRef<() => Promise<void>>(async () => undefined)
   useEffect(() => { try { window.api.orb.state(talk || (wakeOn ? 'wake' : '')) } catch { /* ignore */ } }, [talk, wakeOn])
   const lastReplyRef = useRef('')
   const messagesRef = useRef(messages)
-  messagesRef.current = messages
   const sendVoiceRef = useRef<(t: string) => Promise<void>>(async () => undefined)
   const sendVoice = async (txt: string): Promise<void> => {
     const toModel = txt + '\n\n[وضع محادثة صوتية: جاوب بالشامي بجمل قصيرة وطبيعية متل الحكي، بدون جداول أو قوائم أو رموز أو روابط.]'
     lastTypedRef.current = txt
     lastUserRef.current = toModel
-    const withUser = [...messagesRef.current, { role: 'user' as const, content: txt, at: Date.now() }]
+    const withUser = [...messagesRef.current, { role: 'user' as const, content: txt, at: currentTimeMs() }]
     setMessages(withUser)
     await runRequest(false, withUser)
   }
-  sendVoiceRef.current = sendVoice
   const listenOnce = async (): Promise<string> => {
     const stream = talkStream.current
     if (!stream) return ''
@@ -954,7 +752,6 @@ export function ChatWindow({
     window.addEventListener('nerve:chat-prefill', h)
     return () => window.removeEventListener('nerve:chat-prefill', h)
   }, [tabId, active])
-  toggleTalkRef.current = toggleTalk
   useEffect(() => {
     if (!wakeOn || !active || talk) return
     let stop: (() => void) | null = null
@@ -1059,6 +856,7 @@ export function ChatWindow({
     el.style.overflowY = el.scrollHeight > 160 ? 'auto' : 'hidden'
   }, [input, active])
 
+  const [activityLabel, setActivityLabel] = useState('')
   useEffect(
     () =>
       window.api.onProgress((id, t) => {
@@ -1082,7 +880,6 @@ export function ChatWindow({
     [tabId]
   )
   const [liveSteps, setLiveSteps] = useState<PlanStepInfo[]>([])
-  const [activityLabel, setActivityLabel] = useState('')
   const [liveDetailsOpen, setLiveDetailsOpen] = useState(false)
   useEffect(
     () =>
@@ -1131,7 +928,7 @@ export function ChatWindow({
     if (!freeWait || loading) return
     if (freeWait.left <= 0) {
       setFreeWait(null)
-      void handleRetry()
+      void handleRetryRef.current()
       return
     }
     const t = setTimeout(() => {
@@ -1180,7 +977,6 @@ export function ChatWindow({
     }
   }
 
-  const lastUserRef = useRef('')
   const streamRef = useRef('')
   const partialRef = useRef('') // last streamed text; survives the 'reset' a cancel triggers, so Stop keeps what was written
   const [streamText, setStreamText] = useState('')
@@ -1405,6 +1201,13 @@ export function ChatWindow({
     await runRequest(true, messages, retryMode, allowWeaker)
     setRetrying(false)
   }
+
+  useEffect(() => {
+    messagesRef.current = messages
+    sendVoiceRef.current = sendVoice
+    toggleTalkRef.current = toggleTalk
+    handleRetryRef.current = () => handleRetry()
+  })
 
   const handleResume = async (): Promise<void> => {
     if (loading) return

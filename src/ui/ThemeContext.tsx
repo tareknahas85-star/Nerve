@@ -1,20 +1,6 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { PALETTES, ThemeCtx, type Palette, type Theme } from './theme-context'
 
-export type Theme = 'light' | 'dark'
-
-export type Palette = 'nerve' | 'tanalab' | 'obsidian' | 'syrian' | 'amber'
-
-export const PALETTES: { id: Palette; label: string; color: string }[] = [
-  { id: 'nerve', label: 'Nerve Ocean (الرئيسي)', color: '#F15A24' },
-  { id: 'tanalab', label: 'ثيم tana lab', color: '#FF2E43' },
-  { id: 'obsidian', label: 'أوبسيديان بنفسجي', color: '#6366f1' },
-  { id: 'syrian', label: 'الهوية السورية', color: '#054239' },
-  { id: 'amber', label: 'عنبر دافئ', color: '#d97706' }
-]
-
-type ThemeContextValue = { theme: Theme; setTheme: (t: Theme) => void; toggleTheme: () => void; palette: Palette; setPalette: (p: Palette) => void; togglePalette: () => void }
-
-const ThemeContext = createContext<ThemeContextValue | null>(null)
 const STORAGE_KEY = 'theme'
 const PALETTE_KEY = 'palette'
 
@@ -75,11 +61,5 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       return PALETTES[(idx + 1) % PALETTES.length].id
     })
 
-  return <ThemeContext.Provider value={{ theme, setTheme, toggleTheme, palette, setPalette, togglePalette }}>{children}</ThemeContext.Provider>
-}
-
-export function useTheme(): ThemeContextValue {
-  const ctx = useContext(ThemeContext)
-  if (!ctx) throw new Error('useTheme must be used inside <ThemeProvider>')
-  return ctx
+  return <ThemeCtx.Provider value={{ theme, setTheme, toggleTheme, palette, setPalette, togglePalette }}>{children}</ThemeCtx.Provider>
 }

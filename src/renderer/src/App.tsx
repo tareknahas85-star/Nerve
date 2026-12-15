@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { askConfirm } from '../../ui/components/confirm'
+import { askConfirm } from '../../ui/components/confirm-bus'
 import {
   Command, Download, FolderKanban, FolderOpen, FolderPlus, Globe, MessageSquare, Moon, Palette as PaletteIcon,
   PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plug, Plus, Search, Settings as SettingsIcon, Sparkles, Sun, Trash2, X, Bell, BellOff
@@ -12,12 +12,14 @@ import tanalabMarkDark from './assets/tanalab-mark-dark.svg'
 import tanalabMarkLight from './assets/tanalab-mark-light.svg'
 import { ChatWindow } from '../../ui/ChatWindow'
 import { SideBrowserPanel } from '../../ui/SideBrowserPanel'
-import { DONE_KEY, Onboarding, readName } from '../../ui/Onboarding'
+import { Onboarding } from '../../ui/Onboarding'
+import { DONE_KEY, readName } from '../../ui/onboarding-storage'
 import { InterestsModal } from '../../ui/InterestsModal'
 import { CommandPalette } from '../../ui/CommandPalette'
 import { WhatsNew } from '../../ui/WhatsNew'
 import { UpdatePrompt } from '../../ui/UpdatePrompt'
-import { PALETTES, ThemeProvider, useTheme } from '../../ui/ThemeContext'
+import { ThemeProvider } from '../../ui/ThemeContext'
+import { PALETTES, useTheme } from '../../ui/theme-context'
 import { Hub } from '../../ui/components/ui'
 import type { ChatMode, ConversationSummary, ProjectInfo, StoredMessage } from '../../preload/index.d'
 
@@ -214,6 +216,8 @@ function Shell(): ReactElement {
     []
   )
   // The media panel asks to open a generation site inside the side browser.
+  const activeRef = useRef<{ tab: string | null; nav: Nav }>({ tab: null, nav: 'chat' })
+  const tabsRef = useRef<Tab[]>([])
   useEffect(() => {
     const h = (e: Event): void => {
       const url = (e as CustomEvent<string>).detail
@@ -263,9 +267,7 @@ function Shell(): ReactElement {
   const [ctx, setCtx] = useState<{ x: number; y: number; id: string; sub: boolean } | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
   const [flash, setFlash] = useState('')
-  const activeRef = useRef<{ tab: string | null; nav: Nav }>({ tab: null, nav: 'chat' })
   const prevBusy = useRef<Record<string, boolean>>({})
-  const tabsRef = useRef<Tab[]>([])
   useEffect(() => {
     window.api
       .status()

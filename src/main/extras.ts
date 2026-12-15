@@ -79,7 +79,7 @@ export type TaskRow = {
 }
 
 function parseMeta(meta: string): Omit<TaskRow, 'at' | 'convId' | 'convTitle' | 'prompt' | 'projectId' | 'cost' | 'costKnown'> | null {
-  const model = meta.match(/^Model:\s*([^|\[]+?)(?:\s*\[[^\]]*\])?(?:\s*·[^|]*)?\s*(?:🔒)?\s*\|/)?.[1]?.trim()
+  const model = meta.match(/^Model:\s*([^|[]+?)(?:\s*\[[^\]]*\])?(?:\s*·[^|]*)?\s*(?:🔒)?\s*\|/)?.[1]?.trim()
   if (!model) return null
   const tried = (meta.match(/\| Tried:\s*([^|]*?)\s*\|\s*Stats:/)?.[1] ?? '').split('->').map((s) => s.trim()).filter(Boolean)
   let st: { totalMs?: number; promptTokens?: number; completionTokens?: number; tools?: string[]; failures?: unknown[] } = {}

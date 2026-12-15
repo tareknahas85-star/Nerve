@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { RefreshCw, RotateCcw, X } from 'lucide-react'
 import type { LearnViewInfo, PrefsInfo } from '../preload/index.d'
 import { Toggle, cardCls, ghostBtn } from './components/ui'
@@ -210,7 +210,7 @@ export function LearningPanel() {
         <div className="flex items-center justify-between gap-3">
           <div>
             <div className="text-sm font-medium">اسألني قبل أداة جديدة</div>
-            <div className="text-xs text-muted">بيطلع سؤال "رح أستعمل X، موافق؟" بأول كم مرة بتنستعمل فيها أداة، وبتقدر توافق عليها دايماً.</div>
+            <div className="text-xs text-muted">بيطلع سؤال «رح أستعمل X، موافق؟» بأول كم مرة بتنستعمل فيها أداة، وبتقدر توافق عليها دايماً.</div>
           </div>
           <Toggle checked={prefs.askBeforeNewTools} label="اسألني قبل أداة جديدة" onChange={() => void setPref({ askBeforeNewTools: !prefs.askBeforeNewTools })} />
         </div>

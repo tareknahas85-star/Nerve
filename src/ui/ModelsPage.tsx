@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { UsageChart } from './UsageChart'
 import { UsagePanel } from './UsagePanel'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { FolderPlus, Loader2, Plug, Plus, Trash2, Zap } from 'lucide-react'
 import type { CustomModelInfo, Tier } from '../preload/index.d'
 import { KeyField, type KeyName } from './KeyField'
-import { CapIcons, guessCaps, type Caps } from './Caps'
-import { ProviderModelsCard, formatSyncTime } from './ProviderModelsCard'
+import { CapIcons } from './Caps'
+import { guessCaps, type Caps } from './caps-utils'
+import { ProviderModelsCard } from './ProviderModelsCard'
+import { formatSyncTime } from './provider-models-utils'
 import { guessKind } from '../core/media-custom'
 import { nameColor } from './brandColor'
 import { HostField } from './HostField'
 import { toneOf } from '../core/check-soften'
-import { CheckButton, CheckPanel, useFullCheck } from './FullCheck'
-import { Chip, Empty, Modal, PageShell, TIER_LABEL, Toggle, cardCls, ghostBtn, inputCls, primaryBtn, useTab } from './components/ui'
+import { CheckButton, CheckPanel } from './FullCheck'
+import { useFullCheck } from './use-full-check'
+import { Chip, Empty, Modal, PageShell, Toggle, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
+import { TIER_LABEL, useTab } from './components/ui-shared'
 import { curateModels } from '../core/model-curator'
 import { PlatformsPage } from './PlatformsPage'
 import { SpendPanel } from './SpendPanel'
@@ -976,7 +980,7 @@ export function ModelsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 <input className={inputCls} placeholder="الحد اليومي (مثلاً: 50 صورة باليوم)" value={form.limit} onChange={(e) => setForm({ ...form, limit: e.target.value })} />
                 <p className="text-xs text-muted">
                   {form.kind === 'image' ? 'بيشتغل مع السيرفرات اللي بتدعم /images/generations (OpenAI وأمثالو)، أو مع OpenRouter إذا الموديل بيطلّع صور.' : form.kind === 'video' ? 'بيشتغل مع السيرفرات اللي بتدعم واجهة /videos (إنشاء مهمة ثم متابعتها، متل OpenAI Sora). الفيديو بينحفظ كملف وبيفتح بمشغّل النظام.' : 'بيشتغل مع السيرفرات اللي بتدعم /audio/speech (OpenAI وأمثالو).'}
-                  {' '}بعد الحفظ بيطلع لحالو تحت زر "{form.kind === 'image' ? 'توليد صورة' : form.kind === 'video' ? 'توليد فيديو' : 'توليد صوت'}" بالشات.
+                  {' '}بعد الحفظ بيطلع لحالو تحت زر «{form.kind === 'image' ? 'توليد صورة' : form.kind === 'video' ? 'توليد فيديو' : 'توليد صوت'}» بالشات.
                 </p>
               </>
             )}

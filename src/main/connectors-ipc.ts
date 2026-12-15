@@ -271,7 +271,7 @@ function runGcloud(args: string[], timeoutMs = 180000): Promise<{ code: number |
 }
 
 async function ensureGcloudAuth(): Promise<string | null> {
-  const active = async () =>
+  const active = async (): Promise<string> =>
     runGcloud(['auth', 'list', '--filter=status:ACTIVE', '--format=value(account)'], 15000).then((r) =>
       r.code === 0 ? r.out.trim().split(/\r?\n/)[0]?.trim() ?? '' : ''
     )

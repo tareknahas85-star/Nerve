@@ -1,5 +1,12 @@
 # سجل التغييرات / Changelog
 
+## 1.6.1
+
+- **تصفير أخطاء `ESLint` وإضافة بوابة فحص للـ `CI` وتفكيك وحدات المحادثة**:
+  - **تصفير جميع أخطاء `ESLint` بالمستودع (`0` أخطاء من أصل `156`)**: معالجة قواعد React 19 (`react-hooks/immutability`, `react-hooks/purity`, `react-hooks/refs`), فصل التصديرات غير المكوّنة لتفعيل Fast Refresh عبر ملفات `.ts` مستقلة (`live-tool-utils`, `confirm-bus`, `ui-shared`, `theme-context`, `caps-utils`, `use-full-check`, `interests-data`, `onboarding-storage`, `provider-models-utils`), وإزالة الـ `any` من [import.ts](src/mcp/import.ts) والـ `control-regex` والـ `useless-escape` وإضافة أنواع الإرجاع المفقودة في وحدات `src/**/*.ts`.
+  - **تفكيك مساعدات [ChatWindow.tsx](src/ui/ChatWindow.tsx)**: فصل `chat-helpers.ts`, `ChatAvatars.tsx`, و`AgentPanel.tsx` ضمن `src/ui/chat/` لتخفيف تعقيد الملف وتحسين قابلية الصيانة.
+  - **بوابة `CI` جديدة**: إضافة `npx eslint --quiet .` إلى [ci.yml](.github/workflows/ci.yml) وضبط [eslint.config.mjs](eslint.config.mjs) للحفاظ على الصرامة في الباك إند وقواعد React الأساسية.
+
 ## 1.6.0
 
 - **تقسية الأمان وموثوقية التنفيذ (`Phase 1 Security Hardening & Reliability`)**:

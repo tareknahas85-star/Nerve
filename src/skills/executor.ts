@@ -42,7 +42,7 @@ export function confidentialModelsFor(opts: {
   return { ok: true, models }
 }
 
-export async function executeWithSkill(userInput: string, analysis: Analysis, extraSystem?: string, exclude: string[] = [], history: { role: 'user' | 'assistant'; content: string }[] = [], project: Project | null = null) {
+export async function executeWithSkill(userInput: string, analysis: Analysis, extraSystem?: string, exclude: string[] = [], history: { role: 'user' | 'assistant'; content: string }[] = [], project: Project | null = null): Promise<Awaited<ReturnType<typeof executeWithFallback>>> {
   let systemPrompt = 'You are a helpful assistant.'
 
   let picked = false

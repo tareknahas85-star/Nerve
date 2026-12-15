@@ -70,7 +70,7 @@ export function addSandboxTools(defs: OpenAI.Chat.ChatCompletionTool[], handlers
       let out = ''
       let timedOut = false
       const add = (d: Buffer): void => {
-        if (out.length < MAX_OUT * 2) out += d.toString('utf8').replace(/\u0000/g, '')
+        if (out.length < MAX_OUT * 2) out += d.toString('utf8').split('\0').join('')
       }
       p.stdout.on('data', add)
       p.stderr.on('data', add)

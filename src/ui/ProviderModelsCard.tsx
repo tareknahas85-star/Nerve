@@ -1,29 +1,9 @@
 import { useState, type ReactElement, type ReactNode } from 'react'
 import { Clock, Loader2, RefreshCw } from 'lucide-react'
 import { Chip, Toggle, cardCls, ghostBtn, inputCls } from './components/ui'
-import { curateModels, type CuratableModel } from '../core/model-curator'
+import { curateModels } from '../core/model-curator'
 import { estimateStrength } from '../core/model-rank'
-
-export type UnifiedModelItem = CuratableModel & {
-  displayId?: string
-  tools?: boolean
-  enabled?: boolean
-  added?: boolean
-  extraBadge?: string
-}
-
-export function formatSyncTime(ts?: number): string {
-  if (!ts || !Number.isFinite(ts) || ts <= 0) return 'لم يُسحب بعد'
-  const diffMs = Date.now() - ts
-  const d = new Date(ts)
-  const timeStr = d.toLocaleTimeString('ar-SY', { hour: '2-digit', minute: '2-digit' })
-  if (diffMs >= 0 && diffMs < 60_000) return `الآن (${timeStr})`
-  const mins = Math.floor(diffMs / 60_000)
-  if (diffMs >= 0 && mins < 60) return `منذ ${mins} د (${timeStr})`
-  const today = new Date()
-  if (d.toDateString() === today.toDateString()) return `اليوم ${timeStr}`
-  return `${d.toLocaleDateString('ar-SY', { month: 'short', day: 'numeric' })} · ${timeStr}`
-}
+import { formatSyncTime, type UnifiedModelItem } from './provider-models-utils'
 
 type Props = {
   title: string

@@ -25,7 +25,7 @@ async function readPdfText(filePath: string): Promise<string> {
   const r = await mod.default(await fs.readFile(filePath))
   const raw = r.text ?? ''
   // Arabic PDFs with embedded/subset fonts often come out scrambled with NUL characters; never hand that to a model as if it were the document.
-  const nuls = (raw.match(/\u0000/g) ?? []).length
+  const nuls = raw.split('\0').length - 1
   if (raw.length > 0 && nuls / raw.length > 0.02) {
     return `[PDF ${filePath}: text extraction is UNRELIABLE (scrambled characters, typical for Arabic PDFs). Do not guess or fill in the content. Tell the user and ask for a .md/.txt/.docx version of the document.]`
   }

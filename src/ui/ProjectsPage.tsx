@@ -1,5 +1,5 @@
 ﻿import { Fragment, useCallback, useEffect, useState, type ReactElement } from 'react'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { CheckCircle2, ChevronDown, ChevronLeft, ClipboardList, FolderOpen, GitBranch, Lock, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import type { ConversationSummary, ProjectInfo } from '../preload/index.d'
 import { Chip, Empty, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'

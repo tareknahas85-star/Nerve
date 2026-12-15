@@ -3,7 +3,7 @@
 
 export type StreamSend = (kind: 'chunk' | 'reset', text?: string) => void
 
-export function createStreamBatcher(send: StreamSend, delayMs = 50) {
+export function createStreamBatcher(send: StreamSend, delayMs = 50): { chunk: (text: string) => void; reset: () => void; flush: () => void } {
   let buf = ''
   let timer: ReturnType<typeof setTimeout> | null = null
 

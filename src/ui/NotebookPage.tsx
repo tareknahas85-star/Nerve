@@ -4,7 +4,7 @@ import { Empty, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './com
 import { Markdown } from './Markdown'
 import { renderSlideVideo } from './slide-video'
 import { drawSlide } from './slide-draw'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { extractMermaid, csvOf, parseCsv, parseDeck, parseDialogue, parseFlashcards, parseInfographic, parseQuiz } from '../core/notebook'
 
 type NbView = NonNullable<Awaited<ReturnType<typeof window.api.nb.get>>>
@@ -27,7 +27,7 @@ type TreeNode = { text: string; kids: TreeNode[] }
 function mindTree(src: string): TreeNode | null {
   const lines = src.split('\n').slice(1).filter((l) => l.trim())
   if (!lines.length) return null
-  const clean = (t: string): string => t.trim().replace(/^[\w-]*[(\[{]+/, '').replace(/[)\]}]+$/, '').replace(/^["']|["']$/g, '').trim() || t.trim()
+  const clean = (t: string): string => t.trim().replace(/^[\w-]*[([{]+/, '').replace(/[)\]}]+$/, '').replace(/^["']|["']$/g, '').trim() || t.trim()
   const root: TreeNode = { text: '', kids: [] }
   const stack: { ind: number; node: TreeNode }[] = [{ ind: -1, node: root }]
   for (const l of lines) {

@@ -3,7 +3,7 @@
 // 5.21.9: menu (open file, save page, zoom, font, reader mode, bookmark, import from Chrome/Edge/Brave) + address suggestions.
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react'
 import { ArrowRight, BookOpen, Download, ExternalLink, FolderOpen, Minus, MoreVertical, Plus, RotateCw, Save, Star, Trash2, X } from 'lucide-react'
-import { askConfirm } from './components/confirm'
+import { askConfirm } from './components/confirm-bus'
 import { clampSideWidth } from '../core/side-url'
 import { serviceForUrl } from '../core/side-partition'
 import { FONT_CHOICES } from '../core/browser-import'
