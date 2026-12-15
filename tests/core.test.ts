@@ -2725,3 +2725,29 @@ test('Nerve v1.6.3: عزل نافذة Electron والروابط الخارجية
   assert.equal(rows[0].target, 'npm test line2')
   assert.equal(rows[1].decision, 'denied')
 })
+
+test('Nerve v1.6.4: عزل سؤال غرفة الاجتماع عن STATE.md ومنع تفعيل CLI/MCP بدون داعي', async () => {
+  const { extractStandupUserAsk, standupNeedsTools } = await import('../src/core/standup-room')
+  const { runInContext, isStandupRun, currentTabId } = await import('../src/core/progress')
+
+  const boardPrompt =
+    '[سياق غرفة الفريق المشترك]\n📌 حالة المشروع المفتوح:\nالمشروع: SWPC (سري 🔒)\n' +
+    'ملخص STATE.md: check BigQuery gcloud email file and git repo\n\n' +
+    'الطلب الحالي:\nاي يا شباب وين نحن هلا بالاجتماع واصلين بالبروجيكت هذا؟'
+  assert.equal(extractStandupUserAsk(boardPrompt), 'اي يا شباب وين نحن هلا بالاجتماع واصلين بالبروجيكت هذا؟')
+  assert.equal(standupNeedsTools('standup-meeting', boardPrompt), false)
+  assert.equal(standupNeedsTools('standup-editor', boardPrompt), false)
+  assert.equal(standupNeedsTools('standup-email', 'شيك على إيميلاتي الجديدة بالجيميل'), true)
+  assert.equal(standupNeedsTools('standup-meeting', 'فوت شيك على مواعيدي بالتقويم اليوم'), true)
+  assert.equal(standupNeedsTools('standup-research', 'وين نحن بالمشروع؟'), true)
+  assert.equal(standupNeedsTools('standup-editor', 'اقرأ ملف STATE.md بالمشروع'), true)
+
+  assert.equal(isStandupRun(), false)
+  await runInContext('standup-meeting', { kind: 'auto' }, () => undefined, () => undefined, async () => {
+    assert.equal(currentTabId(), 'standup-meeting')
+    assert.equal(isStandupRun(), true)
+  })
+  await runInContext('tab-1', { kind: 'auto' }, () => undefined, () => undefined, async () => {
+    assert.equal(isStandupRun(), false)
+  })
+})

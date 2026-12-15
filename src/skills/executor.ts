@@ -10,7 +10,8 @@ import { loadSkill } from './loader'
 import { buildToolset, hasSavedWorkspaceCred } from '../mcp/runtime'
 import { getAccounts } from '../core/accounts'
 import type { Project } from '../core/workspace'
-import { currentMode, currentSignal } from '../core/progress'
+import { currentMode, currentSignal, isStandupRun } from '../core/progress'
+import { extractStandupUserAsk, standupNeedsTools } from '../core/standup-room'
 import { isTrivialChat, localSuitable, liveContext, tryLocalChat, preferGood, noteResult, WEATHER_RE, isWeatherError } from '../core/trivial'
 import { computerEnabled } from '../computer/control'
 import { BROWSER_HINT, FRESH_HINT, LOCATION_HINT, SHAMI_HINT, needsBrowser, needsFreshInfo, needsLocation } from '../core/guidance'
@@ -78,8 +79,10 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   if (extraSystem) systemPrompt += '\n\n' + extraSystem
   if (analysis.plan?.length) systemPrompt += formatBlueprintForExecutor(analysis.plan, analysis.verifyCriteria)
   // 5.21.8: «اي بلش» / «لا مافي تعديلات» بترث الطلب الأصلي (أدوات، بحث، ملفات) بدل ما تنحسب دردشة بسيطة بلا أدوات.
-  const go = isGoAhead(userInput, history)
-  const ri = routingInput(userInput, history)
+  const standup = isStandupRun()
+  const askInput = standup ? extractStandupUserAsk(userInput) : userInput
+  const go = isGoAhead(askInput, history)
+  const ri = routingInput(askInput, history)
   const fresh = needsFreshInfo(ri)
   systemPrompt += SHAMI_HINT + (fresh ? FRESH_HINT : '') + (needsBrowser(ri) && !project?.confidential ? BROWSER_HINT : '') + (needsLocation(ri) && !project?.confidential ? LOCATION_HINT : '')
   systemPrompt += delegationHint(userInput, history)
@@ -141,9 +144,17 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   // Agent mode: whenever a project is open or PC control is on, the tools (and skills) are always offered.
   // 5.21.14: «التحكم بالجهاز» شغّال ما يعني نبعت أدوات الجهاز (حوالي 11 ألف توكن) مع كل رسالة. بنبعتها بوضع المشروع أو لما الطلب فعلاً عن الجهاز.
   const PC_INTENT = /(افتح|شغّل|شغل|سكّر|اغلق|ثبّت|ثبت|نزّل|نزل|حمّل|حمل|لقطة|سكرين|سطح المكتب|على الجهاز|بالجهاز|الكمبيوتر|الكومبيوتر|ملف|مجلد|أدوات|ادوات|أداة|اداة|ويندوز|ريستارت|ريسات|إعادة تشغيل|اعادة تشغيل|تحديثات|ريجستري|عطّل|عطل|امنع|ضبط|اضبط|screenshot|desktop|tools?|open|launch|install|download|folder|file|windows|restart|reboot|registry)/i
-  if (go || analysis.need_tools || looksToolish(ri) || looksToolish(recentUserCtx) || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || PROJECT_TOOLISH.test(ri) && !!project) {
+  const wantTools = standup
+    ? analysis.need_tools || standupNeedsTools(undefined, askInput) || fresh || needsBrowser(askInput)
+    : go || analysis.need_tools || looksToolish(ri) || looksToolish(recentUserCtx) || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || (PROJECT_TOOLISH.test(ri) && !!project)
+  if (wantTools) {
     try {
-      toolset = await buildToolset(ri, project?.path, { fresh, confidential: !!project?.confidential, recentContext: recentUserCtx, lean: (mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */) })
+      toolset = await buildToolset(standup ? askInput : ri, project?.path, {
+        fresh,
+        confidential: !!project?.confidential,
+        recentContext: standup ? '' : recentUserCtx,
+        lean: standup || ((mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */))
+      })
     } catch (err) {
       console.warn('[Tools] toolset failed:', err)
     }

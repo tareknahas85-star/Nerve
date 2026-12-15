@@ -277,3 +277,23 @@ export function formatStandupTranscript(entries: StandupEntry[]): string {
     })
     .join('\n\n')
 }
+
+const STANDUP_ASK_MARKER = '\n\nالطلب الحالي:\n'
+
+/** Extract only the user's current turn after the shared board / STATE.md header so stale project keywords never trigger cold MCP servers. */
+export function extractStandupUserAsk(fullPrompt: string): string {
+  const idx = fullPrompt.lastIndexOf(STANDUP_ASK_MARKER)
+  if (idx >= 0) return fullPrompt.slice(idx + STANDUP_ASK_MARKER.length).trim()
+  return fullPrompt.trim()
+}
+
+const STANDUP_TOOL_ASK_RE =
+  /(إيميل|ايميل|إيميلات|ايميلات|بريد|جيميل|جي\s*ميل|اوتلوك|أوتلوك|صندوق\s+الوارد|تقويم|كلندر|مواعيد|ابحث|بحث|دوّر|دور|فوت\s+على|ادخل\s+على|موقع|رابط|متصفح|أخبار|اخبار|افتح|اقرأ|اقرا|شغّل|شغل|نفّذ|نفذ|عدّل|عدل|اكتب\s+ملف|احفظ\s+ملف|\b(gmail|email|emails|inbox|outlook|calendar|search|browse|web|http|file|files|read|write|run|execute|git|npm|test)\b)/i
+
+/** True only when the user's current standup ask requires live external tools rather than conversational discussion of STATE.md/board context. */
+export function standupNeedsTools(persona: string | undefined, userAsk: string): boolean {
+  const cleanAsk = extractStandupUserAsk(userAsk)
+  if (!cleanAsk) return false
+  if (persona === 'standup-research') return true
+  return STANDUP_TOOL_ASK_RE.test(cleanAsk)
+}

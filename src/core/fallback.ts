@@ -24,7 +24,7 @@ import { costClassOf, orderByCost, makeCostGate, getCostPolicy, COST_LABEL } fro
 type CostGate = (model: string) => Promise<{ ok: boolean; reason?: string }>
 import type { Analysis } from './master'
 import type { Toolset } from '../mcp/runtime'
-import { emitProgress, emitStream, emitAgent, emitTool, currentSignal, currentMode, runMasterOn, addStage, takeInjections, injectedSoFar, advanceStepsToStage, tickSeededStep } from './progress'
+import { emitProgress, emitStream, emitAgent, emitTool, currentSignal, currentMode, isStandupRun, runMasterOn, addStage, takeInjections, injectedSoFar, advanceStepsToStage, tickSeededStep } from './progress'
 import { buildProject, setRunProject } from './workspace'
 import { quarantineEmptyFragments, appendRunLog } from './run-report'
 import { CUSTOM_PREFIX, clientForCustomModel, getCustomModel } from './custom-models'
@@ -112,8 +112,9 @@ export async function executeWithFallback(
     const locked = lockToHandPick(list, { executor: getRoles().executor, modeKind: md0?.kind, modeId: md0?.kind === 'model' ? md0.id : undefined, maestroOn: runMasterOn() })
     if (locked) list = locked
   }
+  const standup = isStandupRun()
   const hasPcTools = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
-  const autoPc = shouldUsePcAgentOrder(analysis, userInput, hasPcTools)
+  const autoPc = !standup && shouldUsePcAgentOrder(analysis, userInput, hasPcTools)
   if (autoPc) {
     // قائمة سماح: الموديلات القوية المدفوعة + محركات CLI + الموديل المختار يدوياً كمنفّذ + المخصصة غير الخفيفة (flash/lite/mini/free).
     const roleEx = getRoles().executor
@@ -139,12 +140,17 @@ export async function executeWithFallback(
   const md2 = currentMode()
   const exemptIds = new Set<string>([...(getRoles().executor !== 'auto' ? [getRoles().executor] : []), ...(md2?.kind === 'model' ? [md2.id] : [])])
   const nonExempt = orderByCost(list.filter((m) => !exemptIds.has(m)), isEng)
-  const ordered = autoPc
+  const ordered = standup
     ? [
-        ...nonExempt.filter((m) => isAgentEngine(m) && isEng(m)),
-        ...nonExempt.filter((m) => !(isAgentEngine(m) && isEng(m)))
+        ...nonExempt.filter((m) => !(isCliModel(m) || isAgentEngine(m))),
+        ...nonExempt.filter((m) => isCliModel(m) || isAgentEngine(m))
       ]
-    : nonExempt
+    : autoPc
+      ? [
+          ...nonExempt.filter((m) => isAgentEngine(m) && isEng(m)),
+          ...nonExempt.filter((m) => !(isAgentEngine(m) && isEng(m)))
+        ]
+      : nonExempt
   list = [...list.filter((m) => exemptIds.has(m)), ...ordered]
   const costGate = makeCostGate({
     exempt: exemptIds,
@@ -179,7 +185,7 @@ export async function executeWithFallback(
     const longRun = !!who && !!r.startedAt && Date.now() - r.startedAt > 8 * 60 * 1000
     // 5.21.14: المراجعة المستقلة بس بوضع المشروع أو المجلس أو لما المستخدم يشغّل المايسترو. بالمحادثة العادية والمايسترو مطفي بيجاوب الموديل المختار وبس.
     const rmode = currentMode()?.kind
-    const reviewAllowed = rmode === 'auto' || rmode === 'council' || runMasterOn()
+    const reviewAllowed = !standup && (rmode === 'auto' || rmode === 'council' || runMasterOn())
     const reviewCwd = buildProject()?.path
     const reviewNeeded = !!reviewCwd || BUILD_REQ.test(userInput)
     let finalVerdict: 'PASS' | 'FAIL' | 'UNKNOWN' | undefined
@@ -448,7 +454,7 @@ async function executeWithFallbackInner(
         const alias = cliModelAlias(model)
         // Action tasks: the official CLI (Claude Code / Codex) runs the whole job itself with its own tools, signed in with the account.
         // Exception: when Nerve's in-process MCP tools (google-workspace / ms365) are needed, stay on textToolLoop so Nerve executes them directly.
-        if (isAgentEngine(model) && (toolset?.defs.length || opts.requireTools) && !hasManagedMcpTools(toolset)) {
+        if (isAgentEngine(model) && !isStandupRun() && (toolset?.defs.length || opts.requireTools) && !hasManagedMcpTools(toolset)) {
           const engProg: string[] = []
           let engHandoff = ''
           const runEngine = (m: string): Promise<{ text: string; model?: string; tools: string[]; toolTrace?: { name: string; key: string; out: string }[]; usedPaidKey?: boolean }> => {
