@@ -7,15 +7,12 @@ import {
   Keyboard,
   Loader2,
   Lock,
-  Mail,
   MessageSquarePlus,
   Mic,
   MicOff,
-  PenTool,
   Pin,
   Plus,
   Radio,
-  Search,
   Send,
   Settings2,
   Sparkles,
@@ -40,64 +37,21 @@ import {
   type StandupAgentId,
   type StandupEntry
 } from '../core/standup-room'
-import { Chip, Modal, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
+import { Chip, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 import { Markdown } from './Markdown'
 import { FileChips } from './FileChips'
 import { captureVoiceUtterance } from './voice-capture'
-
-const AGENT_ICON: Record<StandupAgentId, typeof Mail> = {
-  email: Mail,
-  research: Search,
-  meeting: Users,
-  editor: PenTool
-}
-
-const WAVE_HEIGHTS = [10, 16, 24, 14, 28, 34, 20, 38, 26, 18, 32, 40, 22, 16, 30, 36, 24, 18, 28, 34, 20, 14, 26, 18]
-
-type AgentLiveState = {
-  latestText: string
-  streamText: string
-  progress: string
-  tools: string[]
-  updatedAt?: number
-}
-
-type ProjectBriefView = {
-  projectName: string
-  confidential: boolean
-  hasState: boolean
-  stateSummary: string
-  pendingTasks: string[]
-  gitBranch?: string
-  gitDirtyCount?: number
-  gitLastCommit?: string
-}
-
-const emptyTiles = (): Record<StandupAgentId, AgentLiveState> => ({
-  email: { latestText: '', streamText: '', progress: '', tools: [] },
-  research: { latestText: '', streamText: '', progress: '', tools: [] },
-  meeting: { latestText: '', streamText: '', progress: '', tools: [] },
-  editor: { latestText: '', streamText: '', progress: '', tools: [] }
-})
-
-const defaultRoomCfg = (): StandupProjectConfig => ({
-  instructions: '',
-  autoPrepEnabled: false,
-  autoPrepTime: '08:30',
-  memories: []
-})
-
-function agentFromTabId(tabId: string): StandupAgentId | null {
-  if (!tabId.startsWith('standup-')) return null
-  const id = tabId.slice('standup-'.length) as StandupAgentId
-  return id === 'email' || id === 'research' || id === 'meeting' || id === 'editor' ? id : null
-}
-
-function formatDuration(sec: number): string {
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-}
+import {
+  AGENT_ICON,
+  WAVE_HEIGHTS,
+  agentFromTabId,
+  defaultRoomCfg,
+  emptyTiles,
+  formatDuration,
+  type AgentLiveState,
+  type ProjectBriefView
+} from './standup/standup-ui-helpers'
+import { StandupConfigModal } from './standup/StandupConfigModal'
 
 export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}): ReactElement {
   const [projects, setProjects] = useState<ProjectInfo[]>([])
@@ -1508,50 +1462,17 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
       {/* Morning Instructions & Daily Auto-Prep Modal */}
       {prepModalOpen && (
-        <Modal
-          title={activeProject ? `تعليمات التحضير الصباحي — ${activeProject.name}` : 'تعليمات التحضير الصباحي (عام)'}
+        <StandupConfigModal
+          projectName={activeProject?.name}
+          instructions={draftInstructions}
+          autoPrep={draftAutoPrep}
+          autoTime={draftAutoTime}
+          onInstructionsChange={setDraftInstructions}
+          onAutoPrepChange={setDraftAutoPrep}
+          onAutoTimeChange={setDraftAutoTime}
+          onSave={savePrepModal}
           onClose={() => setPrepModalOpen(false)}
-        >
-          <div className="space-y-3 text-xs">
-            <p className="text-muted">
-              اكتب شو بدك الفريق يجهّزه تلقائياً كل صبح قبل ما تدخل الاجتماع. رح يتسجّل بالذاكرة المشتركة لكل الوكلاء الأربعة بهالمشروع.
-            </p>
-            <textarea
-              rows={5}
-              value={draftInstructions}
-              onChange={(e) => setDraftInstructions(e.target.value)}
-              placeholder="مثال: افحص إيميلات مجلد Work، قارنها بمواعيد اليوم بالتقويم، وإذا ما وصل رد من العميل خلّي المحرّر يجهّز مسودة متابعة وخطة بديلة."
-              className={inputCls}
-            />
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-outline bg-bg/60 p-3">
-              <label className="flex cursor-pointer items-center gap-2 font-medium">
-                <input
-                  type="checkbox"
-                  checked={draftAutoPrep}
-                  onChange={(e) => setDraftAutoPrep(e.target.checked)}
-                  className="h-4 w-4 accent-primary"
-                />
-                تشغيل التحضير التلقائي يومياً بالخلفية
-              </label>
-              <input
-                type="time"
-                dir="ltr"
-                disabled={!draftAutoPrep}
-                value={draftAutoTime}
-                onChange={(e) => setDraftAutoTime(e.target.value)}
-                className={inputCls + ' w-auto py-1 disabled:opacity-40'}
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setPrepModalOpen(false)} className={ghostBtn}>
-                إلغاء
-              </button>
-              <button type="button" onClick={() => void savePrepModal()} className={primaryBtn}>
-                حفظ التعليمات
-              </button>
-            </div>
-          </div>
-        </Modal>
+        />
       )}
     </PageShell>
   )
