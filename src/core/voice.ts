@@ -30,7 +30,7 @@ export function pickVoice(text: string): string {
   return ar >= lat ? VOICE_AR : VOICE_EN
 }
 
-export const SPEECH_RATE = '-10%'
+export const SPEECH_RATE = '+4%'
 
 export interface Segment { text: string; lang: 'ar' | 'en' }
 

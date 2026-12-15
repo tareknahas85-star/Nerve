@@ -1,5 +1,13 @@
 # سجل التغييرات / Changelog
 
+## 1.6.5
+
+- **إصلاح البطء في غرفة الاجتماع + الصوت الشامي الحقيقي + موجة تفاعلية ومنظر متناسق**:
+  - **حماية المشاريع السرية بترتيب التكلفة الصارم (`$0` أولاً) وإصلاح `cli:gemini`** ([fallback.ts](src/core/fallback.ts), [cli-agent.ts](src/core/cli-agent.ts)): الحفاظ على ترتيب المجاني ثم الاشتراكات الشخصية قبل المفاتيح المدفوعة داخل الغرفة، وتمرير `--model` افتراضياً لـ `runGeminiCliEx` لمنع خطأ `plan model not specified`.
+  - **التقاط وحذف وسوم `<invoke>` XML المسرّبة من الردود** ([text-tools.ts](src/core/text-tools.ts)): تنفيذ استدعاءات `<invoke name="...">` تلقائياً ضمن `textToolLoop` ومنع تسربها لنص الرد أو القراءة الصوتية.
+  - **تثبيت الصوت الشامي (`edge-tts`) وسلاسة القراءة الصوتية** ([voice.ts](src/core/voice.ts), [gemini-tts.ts](src/main/gemini-tts.ts), [voice-ipc.ts](src/main/voice-ipc.ts)): رفع سرعة القراءة إلى `+4%`، تفعيل تبريد 5 دقائق لـ Gemini TTS عند فشله مع مهلة `12` ثانية فقط، إزالة تشغيل `Gemini` للمشاريع السرية، وإرسال النص العربي بطلب `edge-tts` واحد مع احتياط `ar-SY-AmanyNeural` قبل أي رجوع لصوت ويندوز.
+  - **موجة صوتية حية متجاوبة + تحميل مسبق للدفعات + فصل صف الأزرار + إصلاح حقول الذاكرة المشتركة** ([StandupRoomPage.tsx](src/ui/StandupRoomPage.tsx), [voice-capture.ts](src/ui/voice-capture.ts)).
+
 ## 1.6.4
 
 - **إصلاح بطء وتعليق الردود في غرفة اجتماع الفريق (`Standup Room`)**:

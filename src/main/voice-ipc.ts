@@ -20,16 +20,21 @@ export function vlog(msg: string): void {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'router.log'), new Date().toISOString() + ' voice :: ' + msg.replace(/\s+/g, ' ').slice(0, 220) + '\n') } catch { /* ignore */ }
 }
 
+let geminiTtsDownUntil = 0
+
 async function edgeTts(text: string, voice: string, out: string): Promise<string> {
   let last = ''
   const pyList = process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python']
   for (const py of pyList) {
     const args = (py === 'py' ? ['-3'] : []).concat(['-m', 'edge_tts', '--voice', voice, '--rate=' + SPEECH_RATE, '--text', text, '--write-media', out])
-    let r = await run(py, args, 60000)
-    if (!r.ok && /NoAudioReceived/i.test(r.err)) { await new Promise((res) => setTimeout(res, 700)); r = await run(py, args, 60000) }
+    let r = await run(py, args, 25000)
+    if (!r.ok && /NoAudioReceived|ClientError|Timeout|Reset|EOF|Cannot connect/i.test(r.err)) {
+      await new Promise((res) => setTimeout(res, 400))
+      r = await run(py, args, 25000)
+    }
     if (!r.ok && /No module named/i.test(r.err)) {
       const inst = await run(py, (py === 'py' ? ['-3'] : []).concat(['-m', 'pip', 'install', 'edge-tts']), 120000)
-      if (inst.ok) r = await run(py, args, 60000)
+      if (inst.ok) r = await run(py, args, 25000)
     }
     if (r.ok) return ''
     last = r.err
@@ -56,22 +61,18 @@ async function arVoice(): Promise<string> {
   return VOICE_AR
 }
 
-// Arabic and English runs are spoken by separate voices and glued together (mp3 frames concatenate fine).
+// Arabic Neural voices pronounce inline English words cleanly in a single call, avoiding per-word parallel subprocess rate limits.
 async function edgeSegments(text: string, out: string, arOverride?: string): Promise<string> {
+  const clean = text.trim()
+  if (!clean) return 'ما في نص يتقرأ'
+  if (!/[\u0600-\u06FF]/.test(clean)) return edgeTts(clean, VOICE_EN, out)
   const ar = arOverride || (await arVoice())
-  const segs = splitSegments(text)
-  if (!segs.length) return 'ما في نص يتقرأ'
-  // all segments are synthesized in parallel (each is a separate edge-tts call), then glued in order
-  const errs = await Promise.all(segs.map((sg, i) => edgeTts(sg.text, sg.lang === 'en' ? VOICE_EN : ar, out + '.' + i)))
-  const bad = errs.find((e) => e)
-  if (bad) { segs.forEach((_s, i) => fsp.rm(out + '.' + i, { force: true }).catch(() => undefined)); return bad }
-  const bufs: Buffer[] = []
-  for (let i = 0; i < segs.length; i++) {
-    bufs.push(await fsp.readFile(out + '.' + i))
-    fsp.rm(out + '.' + i, { force: true }).catch(() => undefined)
+  const err = await edgeTts(clean, ar, out)
+  if (err && ar !== VOICE_AR) {
+    vlog(`edge-tts ${ar} failed, retrying with ${VOICE_AR}: ${err}`)
+    return edgeTts(clean, VOICE_AR, out)
   }
-  await fsp.writeFile(out, Buffer.concat(bufs))
-  return ''
+  return err
 }
 
 /** Dialogue / long text to one mp3 buffer: each line gets its own voice; Latin runs get the English voice; 4 edge-tts calls at a time. */
@@ -176,14 +177,15 @@ export function registerVoiceIpc(): void {
     const geminiVoice = typeof opts.geminiVoice === 'string' && /^[A-Za-z]{2,24}$/.test(opts.geminiVoice) ? opts.geminiVoice : undefined
     const edgeVoice = typeof opts.edgeVoice === 'string' && /^ar-[A-Z]{2}-[A-Za-z]+Neural$/.test(opts.edgeVoice) ? opts.edgeVoice : undefined
     const style = typeof opts.style === 'string' && opts.style.trim() ? opts.style.trim().slice(0, 240) : undefined
-    const preferGemini = opts.preferGemini === true || !!geminiVoice
+    const preferGemini = opts.preferGemini === true
 
-    if (preferGemini) {
+    if (preferGemini && Date.now() >= geminiTtsDownUntil) {
       try {
-        const wav = await geminiSpeak(text, { voice: geminiVoice, style, maxRetries: 1 })
+        const wav = await geminiSpeak(text, { voice: geminiVoice, style, maxRetries: 0, timeoutMs: 12000 })
         return { ok: true, url: `data:audio/wav;base64,${wav.toString('base64')}`, note: '' }
       } catch (e) {
-        vlog('gemini voice:speak fallback: ' + (e instanceof Error ? e.message : String(e)))
+        geminiTtsDownUntil = Date.now() + 5 * 60 * 1000
+        vlog('gemini voice:speak fallback (5m cooldown): ' + (e instanceof Error ? e.message : String(e)))
       }
     }
 

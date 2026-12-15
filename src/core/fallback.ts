@@ -142,8 +142,10 @@ export async function executeWithFallback(
   const nonExempt = orderByCost(list.filter((m) => !exemptIds.has(m)), isEng)
   const ordered = standup
     ? [
-        ...nonExempt.filter((m) => !(isCliModel(m) || isAgentEngine(m))),
-        ...nonExempt.filter((m) => isCliModel(m) || isAgentEngine(m))
+        ...nonExempt.filter((m) => costClassOf(m, isEng) === 'free' && !(isCliModel(m) || isAgentEngine(m))),
+        ...nonExempt.filter((m) => costClassOf(m, isEng) === 'free' && (isCliModel(m) || isAgentEngine(m))),
+        ...nonExempt.filter((m) => costClassOf(m, isEng) === 'personal'),
+        ...nonExempt.filter((m) => costClassOf(m, isEng) === 'key')
       ]
     : autoPc
       ? [

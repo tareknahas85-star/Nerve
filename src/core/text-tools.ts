@@ -51,7 +51,49 @@ export function parseToolCalls(text: string): { calls: ParsedCall[]; bad: boolea
     }
     if (m[0].length === 0) re.lastIndex++
   }
-  const clean = text.replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/gi, '').trim()
+
+  // Fallback parser for Anthropic-style <invoke name="..."> XML blocks leaked by Claude/chat models.
+  const xmlRe = /<["']?(?:antml:)?invoke\b([^>]*)>([\s\S]*?)(?:<\/(?:antml:)?invoke>|<invoke\s*\/>|(?=<["']?(?:antml:)?invoke\b)|$)/gi
+  let xm: RegExpExecArray | null
+  while ((xm = xmlRe.exec(text))) {
+    const attrs = xm[1] ?? ''
+    const body = xm[2] ?? ''
+    const nameMatch = /name\s*=\s*["']?([a-zA-Z0-9_.:-]+)["']?/i.exec(attrs)
+    const name = nameMatch?.[1]?.trim() ?? ''
+    if (!name) {
+      bad = true
+    } else {
+      const args: Record<string, unknown> = {}
+      const paramRe =
+        /(?:^|\n|<)\s*(?:antml:)?parameter\s+name\s*=\s*["']?([a-zA-Z0-9_.:-]+)["']?\s*>([\s\S]*?)(?:<\/(?:antml:)?parameter>|(?=(?:\n|<)\s*(?:antml:)?parameter\s+name\s*=)|$)/gi
+      let pm: RegExpExecArray | null
+      while ((pm = paramRe.exec(body))) {
+        const key = pm[1].trim()
+        const rawVal = pm[2].trim()
+        let val: unknown = rawVal
+        if (/^(?:\{[\s\S]*\}|\[[\s\S]*\]|true|false)$/i.test(rawVal)) {
+          try {
+            val = JSON.parse(rawVal)
+          } catch {
+            val = rawVal
+          }
+        }
+        args[key] = val
+        if (pm[0].length === 0) paramRe.lastIndex++
+      }
+      calls.push({ name, args })
+    }
+    if (xm[0].length === 0) xmlRe.lastIndex++
+  }
+
+  if (/<["']?(?:antml:)?invoke\b/i.test(text) && calls.length === 0) bad = true
+
+  const clean = text
+    .replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/gi, '')
+    .replace(/<\/?(?:antml:)?function_calls>/gi, '')
+    .replace(/<["']?(?:antml:)?invoke\b[\s\S]*?(?:<\/(?:antml:)?invoke>|<invoke\s*\/>|(?=<["']?(?:antml:)?invoke\b)|$)/gi, '')
+    .replace(/<\/?(?:antml:)?parameter[^>]*>/gi, '')
+    .trim()
   return { calls, bad, clean }
 }
 
@@ -83,7 +125,7 @@ export async function textToolLoop(opts: {
     if (!parsed.length) {
       if (bad && badStreak < 2) {
         badStreak++
-        entries.push('[SYSTEM] Your last <tool_call> was not valid JSON. Use exactly <tool_call>{"name":"..","arguments":{..}}</tool_call>.')
+        entries.push('[SYSTEM] Your last tool call was invalid or used XML (<invoke>). Never emit <invoke> or XML tags — use strictly <tool_call>{"name":"..","arguments":{..}}</tool_call>.')
         continue
       }
       return { content: bad ? reply : clean || reply, capHit: false, calls }
