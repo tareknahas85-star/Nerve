@@ -1,5 +1,10 @@
 # سجل التغييرات / Changelog
 
+## 1.6.12
+
+- **دعم البث الإجباري (`stream: true`) لبروكسيات Responses مثل `jarvisai.to`**:
+  - توسيع كاشف الأخطاء (`isStreamRequiredError` في [responses-fetch.ts](src/core/responses-fetch.ts)) وحفظ المضيفين الذين يشترطون البث (`streamOnlyHosts`) لتشغيل اختبارات الموديلات والاستدعاءات العادية تلقائياً عبر البث وتجميع النتيجة للعميل.
+
 ## 1.6.11
 
 - **دعم تلقائي لواجهة OpenAI Responses API (`/v1/responses`) للنماذج المخصصة (مثل `jarvisai.to/v1`)**:
