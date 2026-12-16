@@ -2797,11 +2797,13 @@ test('Nerve v1.6.7: توجيه أسئلة الميتينغ لمساعد الاج
 })
 
 test('Nerve v1.6.11: تحويل تلقائي لواجهة OpenAI Responses API للمزودين مثل jarvisai.to', async () => {
-  const { createResponsesFallbackFetch, isResponsesOnlyError } = await import('../src/core/responses-fetch')
+  const { createResponsesFallbackFetch, isResponsesOnlyError, isStreamRequiredError } = await import('../src/core/responses-fetch')
 
   const jarvisErr = '{"error":{"message":"本站只支持 Responses 接口（Codex CLI / Codex Desktop），不支持 Chat Completions。请在 ~/.codex/config.toml 中设置"}}'
+  const jarvisStreamErr = 'Jarvis answers in streaming mode only; set stream to true. 贾维斯只接受流式输出，请在客户端把 stream 设为 true 后再试。'
   assert.equal(isResponsesOnlyError(jarvisErr), true)
   assert.equal(isResponsesOnlyError('401 Invalid API key'), false)
+  assert.equal(isStreamRequiredError(jarvisStreamErr), true)
 
   const seenUrls: string[] = []
   let forcedStreamChecked = false
@@ -2816,7 +2818,7 @@ test('Nerve v1.6.11: تحويل تلقائي لواجهة OpenAI Responses API �
     if (url.endsWith('/responses')) {
       if (!forcedStreamChecked && body.stream !== true) {
         forcedStreamChecked = true
-        return new Response(JSON.stringify({ error: { message: 'Stream must be set to true' } }), {
+        return new Response(JSON.stringify({ error: { message: jarvisStreamErr } }), {
           status: 400,
           headers: { 'content-type': 'application/json' }
         })

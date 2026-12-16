@@ -10,6 +10,12 @@ export function isResponsesOnlyError(text: string): boolean {
   )
 }
 
+export function isStreamRequiredError(text: string): boolean {
+  return /stream\s+(?:must|should)\s+be\s+(?:set\s+to\s+)?true|set\s+stream\s+to\s+true|streaming\s+(?:mode\s+only|is\s+required|only)|only\s+supports?\s+stream|只接受流式输出|stream\s*设为\s*true/i.test(
+    text
+  )
+}
+
 function textOf(c: Any): string {
   if (typeof c === 'string') return c
   if (Array.isArray(c)) {
@@ -194,7 +200,11 @@ async function collectSseAsCompletion(res: Response, fallbackModel: string): Pro
     if (ev?.type === 'response.output_text.delta' && typeof ev.delta === 'string') {
       text += ev.delta
     } else if (ev?.type === 'response.output_item.done' && ev.item) {
-      if (ev.item.type === 'function_call') {
+      if (ev.item.type === 'message' && Array.isArray(ev.item.content) && !text) {
+        for (const c of ev.item.content) {
+          if ((c?.type === 'output_text' || c?.type === 'text') && typeof c.text === 'string') text += c.text
+        }
+      } else if (ev.item.type === 'function_call') {
         calls.push({
           id: String(ev.item.call_id ?? ev.item.id ?? 'call_' + Date.now().toString(36) + calls.length),
           type: 'function',
@@ -303,6 +313,7 @@ function completionAsSseResponse(comp: Record<string, unknown>): Response {
 /** Creates a fetch wrapper that falls back from /chat/completions to /responses when a provider requires Responses API. */
 export function createResponsesFallbackFetch(innerFetch: typeof fetch = fetch): typeof fetch {
   const responsesHosts = new Set<string>()
+  const streamOnlyHosts = new Set<string>()
 
   const callResponses = async (
     baseKey: string,
@@ -311,6 +322,7 @@ export function createResponsesFallbackFetch(innerFetch: typeof fetch = fetch): 
     signal?: AbortSignal
   ): Promise<Response> => {
     const reqBody = toResponsesBody(origBody)
+    if (streamOnlyHosts.has(baseKey)) reqBody.stream = true
     const wantStream = origBody.stream === true
     const fallbackModel = String(origBody.model ?? '')
     const url = `${baseKey}/responses`
@@ -326,8 +338,9 @@ export function createResponsesFallbackFetch(innerFetch: typeof fetch = fetch): 
       if (res.ok || res.status !== 400 || attempt === 3) break
       const errTxt = await res.text()
       let changed = false
-      if (/stream\s+must\s+be\s+(?:set\s+to\s+)?true|streaming\s+is\s+required/i.test(errTxt) && reqBody.stream !== true) {
+      if (isStreamRequiredError(errTxt) && reqBody.stream !== true) {
         reqBody.stream = true
+        streamOnlyHosts.add(baseKey)
         changed = true
       } else if (/temperature/i.test(errTxt) && 'temperature' in reqBody) {
         delete reqBody.temperature
