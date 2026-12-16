@@ -6,6 +6,7 @@ import { knownPrice, type Price } from './pricing'
 import { isChatKind, normKind } from './media-custom'
 import { googleLoggedIn } from './google-gemini'
 import { googleNativeFetch } from './google-native'
+import { responsesFallbackFetch } from './responses-fetch'
 import { orderCustom, type Prefer, type ScanLite } from './custom-order'
 import { curateModels } from './model-curator'
 import { ensureOllama } from './ollama'
@@ -253,7 +254,8 @@ export function clientForCustomModel(m: CustomModel): { client: OpenAI; modelId:
     client: new OpenAI({
       baseURL: m.baseURL || hostOf('openrouter'),
       // Some local/OpenAI-compatible servers need no key; the SDK still requires a non-empty string.
-      apiKey: key || 'not-needed'
+      apiKey: key || 'not-needed',
+      fetch: responsesFallbackFetch
     }),
     modelId: m.model
   }

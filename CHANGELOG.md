@@ -1,5 +1,10 @@
 # سجل التغييرات / Changelog
 
+## 1.6.11
+
+- **دعم تلقائي لواجهة OpenAI Responses API (`/v1/responses`) للنماذج المخصصة (مثل `jarvisai.to/v1`)**:
+  - إضافة محوّل شفاف [responses-fetch.ts](src/core/responses-fetch.ts) وربطه بعميل الموديلات المخصصة في [custom-models.ts](src/core/custom-models.ts): عند إرجاع أي مزوّد خطأ بأنّه يدعم `/v1/responses` فقط (مثل بروكسيات Codex CLI / Codex Desktop)، يتحوّل Nerve تلقائياً إلى `/v1/responses` مع دعم البث الحيّ والأدوات والتكيّف مع قيود `stream: true` بدون أي تعديل يدوي.
+
 ## 1.6.10
 
 - **إزالة التقطيع وتبديل الصوت عند قراءة العربي مع كلمات إنجليزية**:
