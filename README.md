@@ -1,6 +1,14 @@
+<!-- TANA-LAB-BRAND-V2-START -->
 <p align="center">
-  <img src="docs/Nerve-banner.png" alt="Nerve — Your Digital Nervous System" width="100%">
+  <img src="https://raw.githubusercontent.com/tareknahas85-star/tareknahas85-star/main/assets/banners/nerve.png" alt="Nerve AI — TaNa Lab" width="100%">
 </p>
+
+<p align="center">
+  <a href="https://github.com/tareknahas85-star"><img src="https://img.shields.io/badge/TaNa_Lab-Open_Source-0B192C?style=for-the-badge&logo=github&logoColor=00B4D8" alt="TaNa Lab"></a>
+  <a href="https://www.youtube.com/playlist?list=PLOkqkpyhDN_E"><img src="https://img.shields.io/badge/YouTube-Playlist-F15A24?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube Playlist"></a>
+  <a href="https://github.com/tareknahas85-star/Nerve/releases/latest"><img src="https://img.shields.io/badge/Download-Latest_Release-00B4D8?style=for-the-badge&logo=github&logoColor=white" alt="Latest Release"></a>
+</p>
+<!-- TANA-LAB-BRAND-V2-END -->
 
 <h1 align="center">Nerve</h1>
 
