@@ -2795,3 +2795,87 @@ test('Nerve v1.6.7: توجيه أسئلة الميتينغ لمساعد الاج
   assert.equal(pickStandupAgent('الاجتماع هلا تقريبا بعد 45 دقيقة شو الشي الي ناقصني من داتا اعرفها قبل ما أفوت على الميتينغ؟'), 'meeting')
   assert.equal(pickStandupAgent('فوت على موقع openrouter وشوف الموديلات الجديدة'), 'research')
 })
+
+test('Nerve v1.6.11: تحويل تلقائي لواجهة OpenAI Responses API للمزودين مثل jarvisai.to', async () => {
+  const { createResponsesFallbackFetch, isResponsesOnlyError } = await import('../src/core/responses-fetch')
+
+  const jarvisErr = '{"error":{"message":"本站只支持 Responses 接口（Codex CLI / Codex Desktop），不支持 Chat Completions。请在 ~/.codex/config.toml 中设置"}}'
+  assert.equal(isResponsesOnlyError(jarvisErr), true)
+  assert.equal(isResponsesOnlyError('401 Invalid API key'), false)
+
+  const seenUrls: string[] = []
+  let forcedStreamChecked = false
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    seenUrls.push(url)
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+
+    if (url.endsWith('/chat/completions')) {
+      return new Response(jarvisErr, { status: 404, headers: { 'content-type': 'application/json' } })
+    }
+    if (url.endsWith('/responses')) {
+      if (!forcedStreamChecked && body.stream !== true) {
+        forcedStreamChecked = true
+        return new Response(JSON.stringify({ error: { message: 'Stream must be set to true' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' }
+        })
+      }
+      const sse =
+        'data: ' +
+        JSON.stringify({ type: 'response.output_text.delta', delta: 'أهلاً ' }) +
+        '\n\ndata: ' +
+        JSON.stringify({
+          type: 'response.output_item.done',
+          item: { type: 'function_call', call_id: 'call_1', name: 'readFile', arguments: '{"path":"a.txt"}' }
+        }) +
+        '\n\ndata: ' +
+        JSON.stringify({
+          type: 'response.completed',
+          response: {
+            id: 'resp_1',
+            model: 'gpt-6-astra',
+            status: 'completed',
+            usage: { input_tokens: 12, output_tokens: 5, total_tokens: 17 }
+          }
+        }) +
+        '\n\ndata: [DONE]\n\n'
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    throw new Error('unexpected url: ' + url)
+  }
+
+  const wrapped = createResponsesFallbackFetch(mockFetch)
+
+  // First call: tries /chat/completions -> 404 -> retries /responses -> 400 stream required -> retries /responses stream=true -> returns assembled chat.completion JSON
+  const r1 = await wrapped('https://jarvisai.to/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'gpt-6-astra', messages: [{ role: 'user', content: 'ping' }], stream: false })
+  })
+  assert.equal(r1.status, 200)
+  const j1 = (await r1.json()) as {
+    choices: { finish_reason: string; message: { content: string; tool_calls?: { id: string; function: { name: string } }[] } }[]
+    usage: { prompt_tokens: number; completion_tokens: number }
+  }
+  assert.equal(j1.choices[0].message.content, 'أهلاً ')
+  assert.equal(j1.choices[0].message.tool_calls?.[0]?.function.name, 'readFile')
+  assert.equal(j1.choices[0].finish_reason, 'tool_calls')
+  assert.equal(j1.usage.prompt_tokens, 12)
+  assert.equal(forcedStreamChecked, true)
+
+  // Second call on same host: goes straight to /responses (no extra 404) and translates SSE to chat.completion.chunk
+  const countBefore = seenUrls.length
+  const r2 = await wrapped('https://jarvisai.to/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'gpt-6-astra', messages: [{ role: 'user', content: 'hi' }], stream: true })
+  })
+  assert.equal(r2.status, 200)
+  const streamText = await r2.text()
+  assert.equal(seenUrls.length, countBefore + 1)
+  assert.equal(seenUrls[seenUrls.length - 1], 'https://jarvisai.to/v1/responses')
+  assert.match(streamText, /chat\.completion\.chunk/)
+  assert.match(streamText, /أهلاً /)
+  assert.match(streamText, /data: \[DONE\]/)
+})
