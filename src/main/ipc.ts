@@ -1,5 +1,5 @@
 import { ipcMain, type WebContents } from 'electron'
-import { analyzeRequest, looksToolish, type Analysis } from '../core/master'
+import { analyzeRequest, isCodeProjectDir, isProjectEditRequest, looksToolish, type Analysis } from '../core/master'
 import { normalizeOrchestratorMode, type OrchestratorMode } from '../core/orchestrator'
 import { extractStandupUserAsk, standupNeedsTools, standupPersonaPrompt } from '../core/standup-room'
 import { registerStandupHandlers } from './standup-ipc'
@@ -159,11 +159,12 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             masterMs = prev.masterMs
           } else {
             const confP = o.projectId ? listProjects().projects.find((p) => p.id === o.projectId) : null
+            const inCodeProject = !o.persona?.startsWith('standup-') && isCodeProjectDir(confP?.path)
             const orchMode = normalizeOrchestratorMode(o.orchestrator, o.master ?? o.mode.kind !== 'auto')
             // 5.21.8: الموافقة القصيرة («اي بلش») بتنحلّل مع طلبها الأصلي، ودايماً مع أدوات.
             const goAhead = isGoAhead(userMsg, history)
             const analyzed = async (): Promise<Analysis> => {
-              const a = await analyzeRequest(routingInput(userMsg, history), !!confP?.confidential, orchMode === 'off' ? 'auto' : orchMode)
+              const a = await analyzeRequest(routingInput(userMsg, history), !!confP?.confidential, orchMode === 'off' ? 'auto' : orchMode, { inCodeProject })
               return goAhead ? { ...a, need_tools: true, complexity: a.complexity === 'simple' ? 'medium' : a.complexity } : a
             }
             // عند اختيار موديل يدوي والمنسّق على «تلقائي» (الافتراضي للموديل اليدوي بدون مايسترو)، لا تحليل إلا إذا طلب المستخدم تخطيط عميق (deep).
@@ -192,7 +193,11 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             } else if (o.mode.kind === 'council') {
               analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: looksToolish(routingInput(userMsg, history)), reason: 'المجلس: وضع مباشر', source: 'none', orchestratorMode: 'off' }
             } else {
-              analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: looksToolish(routingInput(userMsg, history)), reason: 'محادثة عادية: وضع مباشر', source: 'none', orchestratorMode: 'off' }
+              const ri = routingInput(userMsg, history)
+              const codeEdit = inCodeProject && isProjectEditRequest(ri)
+              analysis = codeEdit
+                ? { complexity: 'complex', type: 'code', need_skill: 'delegate-coding', need_tools: true, reason: 'تعديل داخل مشروع برمجي: وضع مباشر', source: 'none', orchestratorMode: 'off' }
+                : { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: looksToolish(ri), reason: 'محادثة عادية: وضع مباشر', source: 'none', orchestratorMode: 'off' }
             }
             masterMs = Date.now() - started
           }

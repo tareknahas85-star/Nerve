@@ -2976,3 +2976,48 @@ test('Nerve v1.6.13: تقسية أوامر القراءة والبيئة الآ�
   assert.equal(resA, path.resolve(dirA, 'file.txt'))
   assert.equal(resB, path.resolve(dirB, 'file.txt'))
 })
+
+test('Nerve v1.6.14: تصنيف تعديلات المشاريع البرمجية كـ code/complex ومنع نزولها لنماذج مجانية ضعيفة', async () => {
+  const fsp = await import('fs/promises')
+  const { isCodeProjectDir, smartFallbackAnalysis, analyzeRequest } = await import('../src/core/master')
+  const { shouldUsePcAgentOrder } = await import('../src/core/fallback')
+
+  assert.equal(isCodeProjectDir(undefined), false)
+  const codeDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nerve-code-proj-'))
+  const docDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nerve-doc-proj-'))
+  try {
+    await fsp.writeFile(path.join(codeDir, 'build.gradle'), '// android gradle', 'utf-8')
+    await fsp.writeFile(path.join(docDir, 'STATE.md'), '# SWPC State', 'utf-8')
+    assert.equal(isCodeProjectDir(codeDir), true)
+    assert.equal(isCodeProjectDir(docDir), false)
+  } finally {
+    await fsp.rm(codeDir, { recursive: true, force: true })
+    await fsp.rm(docDir, { recursive: true, force: true })
+  }
+
+  const wallpaperAsk =
+    'خلي الخلفية الاساسية هيه يلي موجودة ب صفحة النت يلي بعتلك ياها يلي نفذت الثيم منها\nو حطلي زر اقدر غير التطلبقات المفضلة انا بختار من تطلبقاتي'
+  const a1 = smartFallbackAnalysis(wallpaperAsk, { inCodeProject: true })
+  assert.equal(a1.complexity, 'complex')
+  assert.equal(a1.type, 'code')
+  assert.equal(a1.need_skill, 'delegate-coding')
+  assert.equal(a1.need_tools, true)
+  assert.equal(shouldUsePcAgentOrder(a1, wallpaperAsk, true), true)
+
+  const a2 = await analyzeRequest('شلون بدي غير المفضلة؟', false, 'auto', { inCodeProject: true })
+  assert.equal(a2.type, 'code')
+  assert.equal(a2.complexity, 'complex')
+  assert.equal(a2.need_tools, true)
+  assert.equal(shouldUsePcAgentOrder(a2, 'شلون بدي غير المفضلة؟', true), true)
+
+  const hi = await analyzeRequest('مرحبا', false, 'auto', { inCodeProject: true })
+  assert.equal(hi.type, 'chat')
+  assert.equal(hi.complexity, 'simple')
+
+  const weather = await analyzeRequest('شو الطقس اليوم؟', false, 'auto', { inCodeProject: true })
+  assert.equal(weather.type, 'research')
+
+  const plainEdit = await analyzeRequest('خلي الخلفية زرقاء', false, 'auto')
+  assert.equal(plainEdit.type, 'chat')
+  assert.equal(plainEdit.complexity, 'simple')
+})

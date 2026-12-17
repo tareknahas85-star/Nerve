@@ -1,3 +1,5 @@
+import fs from 'fs'
+import path from 'path'
 import { hostOf } from './hosts'
 import OpenAI from 'openai'
 import { APPROVED_LOCAL_MASTERS, MASTER_MODELS } from './config'
@@ -127,7 +129,47 @@ const PROJECT_QUICK_RE = /مشروع|بناء|ابني|برمج|تطبيق|وا�
 const IMAGE_ATTACH_RE = /📎[^\n]*\.(?:png|jpe?g|webp|gif|bmp|mp3|wav|m4a|ogg|oga|flac|aac|opus|wma|amr)\b|^\s*حلل الملفات المرفقة/i
 const REPO_INSTALL_RE = /(?:github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|(?:مستودع|غيت هاب)\s+\S+)|(?:ثبّ?ت|ركّ?ب|استورد|install|setup).*(?:github|repo|مستودع)/i
 
-export function smartFallbackAnalysis(userInput: string): Analysis {
+const CODE_PROJECT_FILES = [
+  'package.json',
+  'build.gradle',
+  'build.gradle.kts',
+  'settings.gradle',
+  'settings.gradle.kts',
+  'pom.xml',
+  'Cargo.toml',
+  'pyproject.toml',
+  'requirements.txt',
+  'go.mod',
+  'Makefile',
+  'CMakeLists.txt',
+  'composer.json',
+  'pubspec.yaml',
+  'Gemfile',
+  'tsconfig.json',
+  'index.html',
+  'vite.config.ts',
+  'vite.config.js'
+]
+
+/** Detect whether a project directory is an actual software/app project rather than a general document folder. */
+export function isCodeProjectDir(dir?: string): boolean {
+  if (!dir) return false
+  try {
+    for (const f of CODE_PROJECT_FILES) {
+      if (fs.existsSync(path.join(dir, f))) return true
+    }
+    return fs.existsSync(path.join(dir, 'src')) || fs.existsSync(path.join(dir, 'app', 'src'))
+  } catch {
+    return false
+  }
+}
+
+export const PROJECT_EDIT_RE =
+  /خلي|خلّي|حطلي|حط\s*لي|حط|ضيف|أضف|اضف|عدّل|عدل|غيّر|غير|بدّل|بدل|شيل|احذف|امسح|صلّح|صلح|ظبّط|ظبط|كبّر|كبر|صغّر|صغر|لوّن|لون|ثيم|خلفية|زر|أزرار|ازرار|شاشة|واجهة|لانشر|مفضلة|أيقونة|ايقونة|قائمة|كود|بناء|ابني|بني|تحديث|حدّث|حدث|اعمل|اعملي|ساوي|سوي|نفّذ|نفذ|اربط|فعّل|فعل|\b(add|edit|change|update|fix|remove|delete|replace|set|make|create|button|theme|wallpaper|background|favorite|favourite|screen|layout|ui|apk|gradle|build|compile)\b/i
+
+export const isProjectEditRequest = (input: string): boolean => PROJECT_EDIT_RE.test(input)
+
+export function smartFallbackAnalysis(userInput: string, opts?: { inCodeProject?: boolean }): Analysis {
   if (REPO_INSTALL_RE.test(userInput)) {
     return {
       complexity: 'medium',
@@ -137,6 +179,17 @@ export function smartFallbackAnalysis(userInput: string): Analysis {
       reason: 'تصنيف فوري: تثبيت وتشغيل مستودع GitHub خارجي',
       source: 'instant',
       plan: ['استنساخ المستودع من GitHub بمجلد نيرف المعزول', 'اكتشاف وتفعيل MCP والسكيلز والاعتماديات', 'عرض ملخص التشغيل والأدوات الجاهزة']
+    }
+  }
+  if (opts?.inCodeProject && isProjectEditRequest(userInput)) {
+    return {
+      complexity: 'complex',
+      type: 'code',
+      need_skill: 'delegate-coding',
+      need_tools: true,
+      reason: 'تصنيف فوري: تعديل أو ميزة داخل مشروع برمجي فعّال',
+      source: 'instant',
+      plan: ['فحص بنية المشروع والملفات الفعلية', 'تنفيذ التعديلات المطلوبة على الكود والواجهات', 'إعادة البناء والتحقق الفعلي من النتيجة']
     }
   }
   if (IMAGE_ATTACH_RE.test(userInput) && !CODEISH.test(userInput) && !PROJECT_QUICK_RE.test(userInput)) {
@@ -381,7 +434,7 @@ export function relevantSkillsForPrompt(
     .map((x) => x.item)
 }
 
-export async function analyzeRequest(userInput: string, localOnly = false, orchestratorMode: OrchestratorMode = 'auto'): Promise<Analysis> {
+export async function analyzeRequest(userInput: string, localOnly = false, orchestratorMode: OrchestratorMode = 'auto', opts?: { inCodeProject?: boolean }): Promise<Analysis> {
   if (orchestratorMode === 'off') {
     return {
       complexity: 'medium',
@@ -393,17 +446,16 @@ export async function analyzeRequest(userInput: string, localOnly = false, orche
       orchestratorMode: 'off'
     }
   }
-  // Instant classification for short everyday chat/search questions so simple requests never wait 1-2 minutes on cloud orchestrator timeouts.
+  // Instant classification for short everyday chat/search questions (and active code-project edits) so they never wait on cloud orchestrator timeouts.
   const trimmed = userInput.trim()
   if (
     orchestratorMode === 'auto' &&
     !localOnly &&
     trimmed.length <= 180 &&
     !getPrefs().masterModel &&
-    !CODEISH.test(trimmed) &&
-    !PROJECT_QUICK_RE.test(trimmed)
+    ((opts?.inCodeProject && isProjectEditRequest(trimmed)) || (!CODEISH.test(trimmed) && !PROJECT_QUICK_RE.test(trimmed)))
   ) {
-    const instant = { ...smartFallbackAnalysis(trimmed), orchestratorMode }
+    const instant = { ...smartFallbackAnalysis(trimmed, opts), orchestratorMode }
     if (instant.plan?.length) {
       emitProgress('🗺️ خطة المنسّق (' + instant.plan.length + ' خطوات): ' + instant.plan.join(' ← '))
     }
@@ -418,10 +470,12 @@ export async function analyzeRequest(userInput: string, localOnly = false, orche
     names = []
   }
   const routed = routeNativeAppSkill(userInput, a, names)
+  const upgradeCodeEdit = !!opts?.inCodeProject && isProjectEditRequest(trimmed) && routed.type === 'chat'
   const finalAnalysis: Analysis = {
     ...routed,
+    ...(upgradeCodeEdit ? { complexity: 'complex' as const, type: 'code' as const, need_skill: 'delegate-coding' as const, need_tools: true } : {}),
     orchestratorMode,
-    ...(orchestratorMode === 'deep' && routed.complexity === 'simple' ? { complexity: 'medium' } : {})
+    ...(orchestratorMode === 'deep' && routed.complexity === 'simple' && !upgradeCodeEdit ? { complexity: 'medium' } : {})
   }
   if (finalAnalysis.plan?.length) {
     emitProgress('🗺️ خطة المنسّق (' + finalAnalysis.plan.length + ' خطوات): ' + finalAnalysis.plan.join(' ← '))

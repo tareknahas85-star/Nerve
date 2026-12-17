@@ -153,7 +153,7 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
         fresh,
         confidential: !!project?.confidential,
         recentContext: standup ? '' : recentUserCtx,
-        lean: standup || ((mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */))
+        lean: standup || ((mode?.kind === 'auto' || (!!project && (buildReq || analysis.type === 'code')) || (buildReq && computerEnabled())) && (buildReq || analysis.type === 'code' || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */))
       })
     } catch (err) {
       console.warn('[Tools] toolset failed:', err)
