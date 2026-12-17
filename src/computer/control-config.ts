@@ -68,8 +68,8 @@ export function computerState(): { enabled: boolean; sessionAllowed: boolean; au
   }
 }
 
-// 5.21.38: «تأكيد ودايماً»: أنواع الأوامر الحساسة اللي المستخدم وافق عليها دايماً (بالإعدادات بتنمسح). عمليات الأقراص والطاقة ما إلها «دايماً» أبداً.
-export const NEVER_ALWAYS = /قرص|الأقراص|طاقة|disk/i
+// 5.21.38: «تأكيد ودايماً»: أنواع الأوامر الحساسة اللي المستخدم وافق عليها دايماً (بالإعدادات بتنمسح). عمليات الأقراص والطاقة والحذف والتدمير ومستودعات GitHub ما إلها «دايماً» أبداً.
+export const NEVER_ALWAYS = /قرص|الأقراص|طاقة|disk|مدمّر|تدمير|حذف|فرمتة|destructive|مستودع GitHub/i
 export const alwaysKey = (t: string): string => t.replace(/\s*[:(].*$/s, '').trim().slice(0, 80)
 
 export const alwaysAllowList = (): string[] => (Array.isArray(readCfg().alwaysAllow) ? (readCfg().alwaysAllow as string[]) : [])

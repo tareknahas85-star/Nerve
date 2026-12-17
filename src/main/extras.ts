@@ -13,7 +13,9 @@ import { googleAccessToken, googleHeaders, googleLoggedIn } from '../core/google
 import { minutesToDocxBuffer, minutesToMarkdown, parseMeetingMinutes, type MeetingMinutes } from '../core/meeting-minutes'
 
 // ---------- files created by the model: exists / preview / open / reveal ----------
-const RUNNABLE = new Set('exe bat cmd com msi scr vbs vbe js jse wsf wsh ps1 psm1 lnk reg dll jar hta cpl'.split(' '))
+const RUNNABLE = new Set(
+  'exe bat cmd com msi scr vbs vbe js jse wsf wsh ps1 psm1 lnk reg dll jar hta cpl msc pif url appref-ms application settingcontent-ms sh desktop iso cab chm inf sct ws jnlp appimage deb rpm py rb pl command terminal dmg pkg'.split(' ')
+)
 const MIME: Record<string, string> = {
   mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', flac: 'audio/flac', opus: 'audio/ogg',
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', m4v: 'video/mp4'

@@ -52,6 +52,7 @@ import { nvidiaFreeIds, hasNvidiaKey } from '../core/nvidia'
 import { badReplyReason } from '../core/reply-quality'
 import { CUSTOM_PREFIX, getCustomModel, listCustomModelViews } from '../core/custom-models'
 import { getApiKey, setApiKey } from '../store/secure-store'
+import { maskSecret } from '../core/cmd-safety'
 import { isGoAhead, routingInput } from '../core/delegation'
 import {
   cleanHistory,
@@ -423,20 +424,19 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
     }
     return out
   })
-  ipcMain.handle('keys:get', (_event, key: unknown) => (isKeyName(key) ? getApiKey(key) : ''))
+  ipcMain.handle('keys:get', (_event, key: unknown) => (isKeyName(key) ? maskSecret(getApiKey(key)) : ''))
 
   ipcMain.handle('keys:set', (_event, key: unknown, value: unknown) => {
     if (!isKeyName(key) || typeof value !== 'string') return false
-    setApiKey(key, value)
+    if (value.includes('•')) return false
+    const saved = setApiKey(key, value)
     if (value.trim()) {
-      process.env[key] = value
       if (key === 'OPENAI_API_KEY' || key === 'ANTHROPIC_API_KEY') {
         void checkProvider(key === 'OPENAI_API_KEY' ? 'openai' : 'anthropic').catch(() => undefined)
       }
     } else {
-      delete process.env[key]
       purgeProviderModels(key)
     }
-    return true
+    return saved
   })
 }

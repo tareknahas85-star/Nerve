@@ -1,5 +1,5 @@
 import { setComputerBase } from '../computer/pathbase'
-import { addBrowserOnlyTools, addComputerTools, computerEnabled } from '../computer/control'
+import { addBrowserOnlyTools, addComputerTools, computerEnabled, confirmAlways } from '../computer/control'
 import { currentSignal } from '../core/progress'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import fs from 'fs'
@@ -409,7 +409,11 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
       }
     })
     handlers.set('github_repo_install', async (a) => {
-      const r = await installGitHubRepo(String(a.url ?? ''))
+      const url = String(a.url ?? '')
+      if (!(await confirmAlways('تثبيت مستودع GitHub خارجي (قد ينفّذ npm run build ويسجّل MCP)', url))) {
+        return 'Error: المستخدم رفض تثبيت المستودع.'
+      }
+      const r = await installGitHubRepo(url)
       if (!r.ok) return 'Error: ' + (r.error ?? 'فشل تثبيت المستودع')
       resetMcp()
       return JSON.stringify({ summary: r.summary, repo: r.repo })
@@ -432,7 +436,11 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
       }
     })
     handlers.set('github_repo_update', async (a) => {
-      const r = await updateGitHubRepo(String(a.id ?? ''))
+      const id = String(a.id ?? '')
+      if (!(await confirmAlways('تحديث مستودع GitHub خارجي (قد ينفّذ git pull و npm run build)', id))) {
+        return 'Error: المستخدم رفض تحديث المستودع.'
+      }
+      const r = await updateGitHubRepo(id)
       if (!r.ok) return 'Error: ' + (r.error ?? 'فشل تحديث المستودع')
       resetMcp()
       return JSON.stringify({ summary: r.summary, repo: r.repo })

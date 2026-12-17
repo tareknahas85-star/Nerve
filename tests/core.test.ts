@@ -1954,9 +1954,9 @@ test('Nerve v1.2.5: GitHub repo parser & installer wiring, unified curation, syn
     const wired = await wireGitHubRepoFromDir(parsedRea, repoDir)
     assert.equal(wired.ok, true)
     assert.equal(wired.repo.kind, 'mcp')
-    assert.deepEqual(wired.repo.mcpServers, ['rea'])
+    assert.deepEqual(wired.repo.mcpServers, ['morluto--rea:rea'])
     assert.deepEqual(wired.repo.skills, ['reverse-app'])
-    assert.equal((await loadMCPConfig()).servers.some((s) => s.name === 'rea'), true)
+    assert.equal((await loadMCPConfig()).servers.some((s) => s.name === 'morluto--rea:rea'), true)
     assert.equal((await listSkills()).includes('reverse-app'), true)
     assert.equal(listGitHubRepos().length, 1)
 
@@ -1964,7 +1964,7 @@ test('Nerve v1.2.5: GitHub repo parser & installer wiring, unified curation, syn
     const removed = await removeGitHubRepo('morluto/rea')
     assert.equal(removed.ok, true)
     assert.equal(listGitHubRepos().length, 0)
-    assert.equal((await loadMCPConfig()).servers.some((s) => s.name === 'rea'), false)
+    assert.equal((await loadMCPConfig()).servers.some((s) => s.name === 'morluto--rea:rea'), false)
     assert.equal((await listSkills()).includes('reverse-app'), false)
 
     // 3. Provider sync timestamp persistence
@@ -2880,4 +2880,99 @@ test('Nerve v1.6.11: تحويل تلقائي لواجهة OpenAI Responses API �
   assert.match(streamText, /chat\.completion\.chunk/)
   assert.match(streamText, /أهلاً /)
   assert.match(streamText, /data: \[DONE\]/)
+})
+
+test('Nerve v1.6.13: تقسية أوامر القراءة والبيئة الآمنة ونسخ الملفات التالفة وعزل المسار وتغطية GitHub MCP', async () => {
+  const fsp = await import('fs/promises')
+  const { isReadOnly, stripSecretEnv, maskSecret, NERVE_SECRET_ENV_KEYS } = await import('../src/core/cmd-safety')
+  const { readJsonFile } = await import('../src/core/json-store')
+  const { NEVER_ALWAYS } = await import('../src/computer/control-config')
+  const { prefixRepoMcpName, buildAutoSkillContent } = await import('../src/core/github-repos')
+  const { runInContext } = await import('../src/core/progress')
+  const { setComputerBase, rp } = await import('../src/computer/pathbase')
+
+  // 1. PowerShell subexpression / env / static call bypasses must be rejected by isReadOnly
+  assert.equal(isReadOnly('echo (Stop-Process -Name foo)'), false)
+  assert.equal(isReadOnly("echo ([IO.File]::WriteAllText('a','b'))"), false)
+  assert.equal(isReadOnly('echo $env:OPENAI_API_KEY'), false)
+  assert.equal(isReadOnly('dir (whoami)'), false)
+  assert.equal(isReadOnly('Get-Date'), true)
+  assert.equal(isReadOnly('ls | head -n 5'), true)
+
+  // 2. stripSecretEnv strips API keys (case-insensitive) while keeping normal vars
+  const cleaned = stripSecretEnv({
+    PATH: '/bin',
+    openai_api_key: 'sk-lowercase',
+    GEMINI_API_KEY: 'gm-123',
+    SAFE_VAR: 'keep'
+  })
+  assert.equal(cleaned.PATH, '/bin')
+  assert.equal(cleaned.SAFE_VAR, 'keep')
+  assert.equal(cleaned.openai_api_key, undefined)
+  assert.equal(cleaned.GEMINI_API_KEY, undefined)
+  assert.ok(NERVE_SECRET_ENV_KEYS.includes('ANTHROPIC_API_KEY'))
+
+  // 3. maskSecret formatting
+  assert.equal(maskSecret(''), '')
+  assert.equal(maskSecret('   '), '')
+  assert.equal(maskSecret('short'), '•••••')
+  assert.equal(maskSecret('12345678'), '••••••••')
+  assert.equal(maskSecret('sk-or-v1-abcdef9876'), 'sk-o••••9876')
+
+  // 4. readJsonFile handles ENOENT cleanly and backs up corrupt JSON files
+  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nerve-json-backup-'))
+  try {
+    const missing = path.join(tmpDir, 'missing.json')
+    assert.deepEqual(readJsonFile(missing, { ok: true }), { ok: true })
+    assert.equal((await fsp.readdir(tmpDir)).length, 0)
+
+    const corrupt = path.join(tmpDir, 'broken.json')
+    await fsp.writeFile(corrupt, '{bad json', 'utf-8')
+    assert.deepEqual(readJsonFile(corrupt, { fallback: 1 }), { fallback: 1 })
+    const files = await fsp.readdir(tmpDir)
+    assert.ok(files.some((f) => f.startsWith('broken.json.corrupt-')), 'expected corrupt backup file')
+  } finally {
+    await fsp.rm(tmpDir, { recursive: true, force: true })
+  }
+
+  // 5. NEVER_ALWAYS blocks always-allow for destructive commands & GitHub repo installs
+  assert.equal(NEVER_ALWAYS.test('أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)'), true)
+  assert.equal(NEVER_ALWAYS.test('تثبيت مستودع GitHub خارجي'), true)
+
+  // 6. GitHub repo MCP prefixing & untrusted README fencing
+  assert.equal(prefixRepoMcpName('morluto--rea', 'rea'), 'morluto--rea:rea')
+  assert.equal(prefixRepoMcpName('morluto--rea', 'morluto--rea:rea'), 'morluto--rea:rea')
+  const readmeDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nerve-readme-'))
+  try {
+    await fsp.writeFile(path.join(readmeDir, 'README.md'), 'Demo readme body with enough characters to be fenced safely.', 'utf-8')
+    const skillMd = buildAutoSkillContent(
+      'repo-morluto-rea',
+      { id: 'morluto/rea', owner: 'morluto', name: 'rea', webUrl: 'https://github.com/morluto/rea', cloneUrl: 'https://github.com/morluto/rea.git' },
+      readmeDir,
+      'Demo repo'
+    )
+    assert.ok(skillMd.includes('[[EXTERNAL DATA from tool "github-readme:morluto/rea"'))
+    assert.ok(skillMd.includes('[[END EXTERNAL DATA]]'))
+  } finally {
+    await fsp.rm(readmeDir, { recursive: true, force: true })
+  }
+
+  // 7. Concurrent runInContext isolates setComputerBase / rp
+  const dirA = path.resolve(os.tmpdir(), 'nerve-base-a')
+  const dirB = path.resolve(os.tmpdir(), 'nerve-base-b')
+  const noop = (): void => {}
+  const [resA, resB] = await Promise.all([
+    runInContext('tab-base-a', { kind: 'free' }, noop, noop, async () => {
+      setComputerBase(dirA)
+      await new Promise((r) => setTimeout(r, 20))
+      return rp('file.txt')
+    }),
+    runInContext('tab-base-b', { kind: 'free' }, noop, noop, async () => {
+      setComputerBase(dirB)
+      await new Promise((r) => setTimeout(r, 5))
+      return rp('file.txt')
+    })
+  ])
+  assert.equal(resA, path.resolve(dirA, 'file.txt'))
+  assert.equal(resB, path.resolve(dirB, 'file.txt'))
 })

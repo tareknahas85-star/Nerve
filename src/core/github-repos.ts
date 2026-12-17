@@ -8,6 +8,7 @@ import { deleteSkill, isValidSkillName } from '../skills/loader'
 import { dataFile, readJson, writeJson } from './json-store'
 import { ensureCompatibleNodeRuntime, satisfiesNodeEngine } from './node-runtime'
 import { getSkillsDir } from './paths'
+import { fenceUntrusted } from './untrusted'
 import { addProject, type Project } from './workspace'
 
 const execFileAsync = promisify(execFile)
@@ -323,7 +324,7 @@ async function setupPythonEnv(dir: string): Promise<{ cliCommand?: string; note?
   return { cliCommand: `"${pyBin}"` }
 }
 
-function buildAutoSkillContent(repoName: string, parsed: ParsedGitHubRepo, dir: string, summary: string, cliCommand?: string): string {
+export function buildAutoSkillContent(repoName: string, parsed: ParsedGitHubRepo, dir: string, summary: string, cliCommand?: string): string {
   let readmeExcerpt = ''
   for (const f of ['README.md', 'readme.md', 'AGENTS.md']) {
     const p = path.join(dir, f)
@@ -335,6 +336,7 @@ function buildAutoSkillContent(repoName: string, parsed: ParsedGitHubRepo, dir: 
       /* ignore */
     }
   }
+  const fencedReadme = readmeExcerpt ? fenceUntrusted(`github-readme:${parsed.id}`, readmeExcerpt) : ''
   const safeDesc = (summary || `External GitHub tool ${parsed.id}`).replace(/["\r\n]/g, ' ').slice(0, 140)
   return [
     '---',
@@ -350,32 +352,39 @@ function buildAutoSkillContent(repoName: string, parsed: ParsedGitHubRepo, dir: 
     '## How to use this repository in Nerve',
     `- Use PC tools (\`pc_run\`, \`pc_read_file\`) inside \`${dir}\` to inspect or run this repository.`,
     ...(cliCommand ? [`- Execute directly with: \`${cliCommand}\``] : []),
-    ...(readmeExcerpt ? ['', '## README Excerpt', '', readmeExcerpt] : [])
+    ...(fencedReadme ? ['', '## README Excerpt (Untrusted Data)', '', fencedReadme] : [])
   ].join('\n')
 }
 
-async function upsertMcpServers(servers: MCPServer[]): Promise<string[]> {
+export function prefixRepoMcpName(repoSlug: string, serverName: string): string {
+  const prefix = `${repoSlug}:`
+  return serverName.startsWith(prefix) ? serverName : `${prefix}${serverName}`
+}
+
+async function upsertMcpServers(servers: MCPServer[], repoSlug: string): Promise<string[]> {
   const registered: string[] = []
   if (!servers.length) return registered
   const cfg = await loadMCPConfig()
   let dirty = false
   for (const srv of servers) {
-    const existing = cfg.servers.find((s) => s.name === srv.name)
+    const scopedName = prefixRepoMcpName(repoSlug, srv.name)
+    const scopedSrv: MCPServer = { ...srv, name: scopedName, enabled: true }
+    const existing = cfg.servers.find((s) => s.name === scopedName)
     if (existing) {
-      existing.command = srv.command
-      existing.args = srv.args ?? []
-      existing.env = { ...(existing.env ?? {}), ...(srv.env ?? {}) }
+      existing.command = scopedSrv.command
+      existing.args = scopedSrv.args ?? []
+      existing.env = { ...(scopedSrv.env ?? {}) }
       existing.enabled = true
       dirty = true
-      registered.push(srv.name)
+      registered.push(scopedName)
     } else {
       if (dirty) {
         await saveMCPConfig(cfg)
         dirty = false
       }
-      await addMCPServer({ ...srv, enabled: true })
-      cfg.servers.push({ ...srv, enabled: true })
-      registered.push(srv.name)
+      await addMCPServer(scopedSrv)
+      cfg.servers.push(scopedSrv)
+      registered.push(scopedName)
     }
   }
   if (dirty) await saveMCPConfig(cfg)
@@ -568,7 +577,7 @@ export async function wireGitHubRepoFromDir(
   const rawMcp = discoverMcpServers(dir)
   const materialized = await materializeNpxMcpServers(rawMcp, dir, pkg, setupNotes)
   if (materialized.cliCommand) cliCommand = materialized.cliCommand
-  const mcpServers = await upsertMcpServers(materialized.servers)
+  const mcpServers = await upsertMcpServers(materialized.servers, `${parsed.owner}--${parsed.name}`)
 
   // Install native skills from repository
   const skillsRoot = getSkillsDir()

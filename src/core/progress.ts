@@ -13,7 +13,7 @@ type StepsSink = (steps: PlanStep[]) => void
 // How the user wants this run to pick models: free chain only, free+paid chain, or one explicit model.
 export type RunMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
 
-type Ctx = { injectedLog?: string[]; tabId?: string; progress: Sink; stream: StreamSink; tool?: ToolSink; stepsSink?: StepsSink; steps?: PlanStep[]; stepsSource?: 'seed' | 'live'; ctl: AbortController; mode: RunMode; muted?: boolean; unattended?: boolean; master?: boolean; stages?: { label: string; ms: number }[] }
+type Ctx = { injectedLog?: string[]; tabId?: string; baseDir?: string; progress: Sink; stream: StreamSink; tool?: ToolSink; stepsSink?: StepsSink; steps?: PlanStep[]; stepsSource?: 'seed' | 'live'; ctl: AbortController; mode: RunMode; muted?: boolean; unattended?: boolean; master?: boolean; stages?: { label: string; ms: number }[] }
 
 // Every chat request runs inside its own async context, so several tabs can work in parallel
 // without sharing progress/stream sinks, cancel signals or the model mode.
@@ -106,6 +106,13 @@ export const getSteps = (): PlanStep[] => als.getStore()?.steps ?? []
 
 export const currentTabId = (): string => als.getStore()?.tabId ?? ''
 export const isStandupRun = (): boolean => currentTabId().startsWith('standup-')
+export const setRunBaseDir = (dir?: string): boolean => {
+  const c = als.getStore()
+  if (!c) return false
+  c.baseDir = dir || ''
+  return true
+}
+export const currentBaseDir = (): string => als.getStore()?.baseDir ?? ''
 
 export const advanceStepsToStage = (stage: 'review' | 'repair' | 'done'): void => {
   const c = als.getStore()

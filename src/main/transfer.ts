@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import { getSkillsDir } from '../core/paths'
-import { exportKeysFile } from '../store/secure-store'
+import { exportKeysFile, importKeysFile } from '../store/secure-store'
 
 // Manual settings transfer (Windows <-> Ubuntu). Never automatic. The bundle holds API keys, so it is
 // always encrypted with a password you choose (scrypt + AES-256-GCM). Nothing leaves the machine.
@@ -95,6 +95,11 @@ export function registerTransferHandlers(onImported?: () => void): void {
       let files = 0
       for (const [n, data] of Object.entries(b.files ?? {})) {
         if (!allowed.has(n)) continue // never write anything outside the known list
+        if (n === 'secure-keys.json') {
+          importKeysFile(Buffer.from(data, 'base64'))
+          files++
+          continue
+        }
         const dst = ud(n)
         if (fs.existsSync(dst)) fs.copyFileSync(dst, dst + '.bak-' + ts)
         fs.writeFileSync(dst, Buffer.from(data, 'base64'))

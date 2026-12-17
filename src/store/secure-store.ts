@@ -93,7 +93,7 @@ export function getApiKey(key: keyof StoreSchema): string {
   }
 }
 
-export function setApiKey(key: keyof StoreSchema, value: string): void {
+export function setApiKey(key: keyof StoreSchema, value: string): boolean {
   const trimmed = value.trim()
   if (trimmed) {
     process.env[key] = trimmed
@@ -102,8 +102,10 @@ export function setApiKey(key: keyof StoreSchema, value: string): void {
   }
   try {
     init().set(key, trimmed)
-  } catch {
-    // ignore: store unavailable
+    return mode !== 'memory'
+  } catch (e) {
+    console.error('[secure-store] failed to save API key:', key, e)
+    return false
   }
 }
 
@@ -124,12 +126,14 @@ export function getSecret(name: string): string {
   }
 }
 
-export function setSecret(name: string, value: string): void {
+export function setSecret(name: string, value: string): boolean {
   try {
     if (value) init().set(`secret:${name}`, value)
     else init().delete(`secret:${name}`)
-  } catch {
-    // ignore: store unavailable
+    return mode !== 'memory'
+  } catch (e) {
+    console.error('[secure-store] failed to save secret:', name, e)
+    return false
   }
 }
 /** Keys as a legacy-format file (fixed key) so a password-protected settings bundle can be moved to another machine/OS. */
@@ -149,5 +153,32 @@ export function exportKeysFile(): Buffer | null {
     return buf
   } catch {
     return null
+  }
+}
+
+/** Import keys from an exported legacy-format buffer directly into the live in-memory store. */
+export function importKeysFile(rawBuf: Buffer): number {
+  const tmpName = `secure-keys-import-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  const tmpFile = path.join(app.getPath('userData'), `${tmpName}.json`)
+  try {
+    fs.mkdirSync(path.dirname(tmpFile), { recursive: true })
+    fs.writeFileSync(tmpFile, rawBuf)
+    const C = ctor()
+    const tmp = new C({ name: tmpName, encryptionKey: LEGACY_KEY })
+    let count = 0
+    for (const [k, v] of Object.entries(tmp.store as Record<string, unknown>)) {
+      if (typeof v !== 'string') continue
+      if (k.startsWith('secret:')) {
+        if (setSecret(k.slice('secret:'.length), v)) count++
+      } else {
+        if (setApiKey(k as KeyName, v)) count++
+      }
+    }
+    return count
+  } catch (e) {
+    console.error('[secure-store] importKeysFile failed:', e)
+    return 0
+  } finally {
+    fs.rmSync(tmpFile, { force: true })
   }
 }

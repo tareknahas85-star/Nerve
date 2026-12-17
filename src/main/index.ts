@@ -1,7 +1,8 @@
-import 'dotenv/config'
+import dotenv from 'dotenv'
 import { app, shell, BrowserWindow, ipcMain, Tray, Menu, nativeImage, globalShortcut } from 'electron'
 import fs from 'fs'
 import { join } from 'path'
+import { pathToFileURL } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { registerIpcHandlers, hydrateEnvFromStore } from './ipc'
@@ -22,7 +23,10 @@ process.on('uncaughtException', (e: NodeJS.ErrnoException) => {
   throw e
 })
 
-if (process.env.NERVE_CDP_PORT && /^\d{4,5}$/.test(process.env.NERVE_CDP_PORT)) {
+if (is.dev) {
+  dotenv.config()
+}
+if (is.dev && process.env.NERVE_CDP_PORT && /^\d{4,5}$/.test(process.env.NERVE_CDP_PORT)) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.NERVE_CDP_PORT)
   app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1')
   app.commandLine.appendSwitch('remote-allow-origins', '*')
@@ -128,6 +132,14 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  const rendererBaseUrl = pathToFileURL(join(__dirname, '../renderer')).href.replace(/\/?$/, '/')
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const devUrl = is.dev ? process.env['ELECTRON_RENDERER_URL'] : undefined
+    if ((devUrl && url.startsWith(devUrl)) || url.startsWith(rendererBaseUrl)) return
+    event.preventDefault()
+    if (isSafeExternalUrl(url)) void shell.openExternal(url)
+  })
+
   // Electron ما بيعرض قائمة الماوس اليمين تلقائياً، فمنعرض قائمة نسخ/لصق/قص بخانات الكتابة.
   mainWindow.webContents.on('context-menu', (_e, params) => {
     const ef = params.editFlags
@@ -178,9 +190,6 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     devUrl: is.dev ? process.env['ELECTRON_RENDERER_URL'] : undefined,
     rendererDir: join(__dirname, '../renderer')
   })
-
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
 
   hydrateEnvFromStore()
   registerIpcHandlers()

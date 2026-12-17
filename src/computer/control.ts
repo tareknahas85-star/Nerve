@@ -87,7 +87,7 @@ export async function runVoiceApproved<T>(confirmed: boolean, fn: () => Promise<
   return { result, pending: ctx.pending }
 }
 
-async function confirmAlways(title: string, detail: string, voiceOk = false): Promise<boolean> {
+export async function confirmAlways(title: string, detail: string, voiceOk = false): Promise<boolean> {
   const v = voiceAls.getStore()
   if (v) {
     if (voiceOk && v.confirmed) return true

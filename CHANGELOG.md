@@ -1,5 +1,13 @@
 # سجل التغييرات / Changelog
 
+## 1.6.13
+
+- **تقسية أمان شاملة وحماية المفاتيح والتشغيل (المجموعتان 1 و 3)**:
+  - **تأكيد تثبيت وتحديث مستودعات GitHub** ([runtime.ts](src/mcp/runtime.ts), [github-repos.ts](src/core/github-repos.ts)): اشتراط موافقة صريحة من المستخدم قبل التثبيت/التحديث، عزل أسماء سيرفرات MCP المستضافة ببادئة `owner--repo:` دون الكتابة فوق سيرفرات المستخدم أو وراثة بيئتها، وتغليف مقتطف `README` بـ `fenceUntrusted`.
+  - **تقسية أوامر القراءة والبيئة وعزل المسار** ([cmd-safety.ts](src/core/cmd-safety.ts), [process-runner.ts](src/computer/process-runner.ts), [pathbase.ts](src/computer/pathbase.ts), [control-config.ts](src/computer/control-config.ts)): رفض تعبيرات PowerShell الفرعية (`()`, `::`, `$env:`, `[]`) في `isReadOnly`، حذف مفاتيح API من بيئة عمليات `runPs` و`runBash`، عزل `setComputerBase` لكل جلسة عبر `AsyncLocalStorage`، ومنع «تأكيد ودايماً» للأوامر المدمّرة ومستودعات GitHub.
+  - **حماية المفاتيح والاستيراد والتخزين ونافذة Electron** ([secure-store.ts](src/store/secure-store.ts), [transfer.ts](src/main/transfer.ts), [ipc.ts](src/main/ipc.ts), [KeyField.tsx](src/ui/KeyField.tsx), [index.ts](src/main/index.ts), [extras.ts](src/main/extras.ts), [json-store.ts](src/core/json-store.ts)): إخفاء المفاتيح في `keys:get` (إرجاع معاينة مموّهة فقط)، استيراد `secure-keys.json` إلى المخزن الحي، إرجاع حالة حفظ صريحة في `secure-store`، نسخ الملفات التالفة احتياطياً في `readJsonFile`، قصر `dotenv`/`NERVE_CDP_PORT` على التطوير، حارس `will-navigate`، وتوسيع قائمة الملفات التنفيذية الممنوعة في `file:open`.
+  - **تنظيف الحزم وأتمتة CI والتحقق من SHA256** ([package.json](package.json), [ci.yml](.github/workflows/ci.yml), [release-assets.yml](.github/workflows/release-assets.yml), [install-linux.sh](scripts/install-linux.sh), [PRIVACY.md](docs/PRIVACY.md), [README.md](README.md)): إزالة الحزم والسكربتات غير المستخدمة، إضافة `esbuild` إلى `devDependencies` واختبارات وحدة جديدة، تثبيت صلاحيات وإصدارات GitHub Actions بالـ SHA، والتحقق التلقائي من `SHA256SUMS.txt` في مثبت أوبونتو.
+
 ## 1.6.12
 
 - **دعم البث الإجباري (`stream: true`) لبروكسيات Responses مثل `jarvisai.to`**:

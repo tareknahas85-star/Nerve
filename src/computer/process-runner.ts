@@ -3,6 +3,7 @@ import { app } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { stripSecretEnv } from '../core/cmd-safety'
 import { emitProgress } from '../core/progress'
 
 export function killTree(p: { pid?: number; kill: (signal?: NodeJS.Signals | number) => boolean }): void {
@@ -56,6 +57,7 @@ export function runPs(script: string, args: unknown = {}, timeoutMs = 60000, sig
   const enc = Buffer.from(full, 'utf16le').toString('base64')
   return new Promise((resolve) => {
     const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], {
+      env: stripSecretEnv(process.env),
       windowsHide: true
     })
     let out = ''
@@ -148,7 +150,11 @@ export function runBash(cmd: string, cwd = '', timeoutMs = 60000, signal?: Abort
   }
   const workDir = cwd || os.homedir()
   return new Promise((resolve) => {
-    const p = spawn(shellBin, ['-lc', cmd], { cwd: workDir, detached: process.platform !== 'win32' })
+    const p = spawn(shellBin, ['-lc', cmd], {
+      cwd: workDir,
+      env: stripSecretEnv(process.env),
+      detached: process.platform !== 'win32'
+    })
     let out = ''
     let err = ''
     let done = false
