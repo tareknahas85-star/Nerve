@@ -1179,7 +1179,7 @@ export function ChatWindow({
                 key={i}
                 data-turn-anchor={i}
                 className={
-                  'group ms-auto w-fit max-w-[80%] scroll-mt-4 rounded-3xl transition-all duration-500' +
+                  'group ms-auto min-w-0 w-fit max-w-[80%] scroll-mt-4 rounded-3xl transition-all duration-500' +
                   (flashTurnIndex === i ? ' bg-primary/5 ring-2 ring-primary/50' : '')
                 }
               >
@@ -1222,7 +1222,7 @@ export function ChatWindow({
                   </div>
                 ) : (
                   <>
-                    <div className="whitespace-pre-wrap rounded-[22px] rounded-te-md border border-outline/60 bg-bubble px-4 py-3 shadow-sm">{msg.content}</div>
+                    <div className="max-w-full overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-[22px] rounded-te-md border border-outline/60 bg-bubble px-4 py-3 shadow-sm">{msg.content}</div>
                     <div className="flex items-center justify-end gap-1.5">
                       {!loading && (
                         <button
@@ -1246,7 +1246,7 @@ export function ChatWindow({
             ) : (
               <div key={i} className="flex gap-3">
                 <Avatar model={msg.meta ? parseMeta(msg.meta).model : undefined} pin={msg.pin} />
-                <div className="min-w-0 flex-1 rounded-card border border-outline/90 bg-surface/95 p-5 shadow-card">
+                <div className="min-w-0 flex-1 overflow-hidden [overflow-wrap:anywhere] rounded-card border border-outline/90 bg-surface/95 p-5 shadow-card">
                   {(() => {
                     const mm = parseMediaMsg(msg.content)
                     return mm ? (
@@ -1281,7 +1281,7 @@ export function ChatWindow({
           {loading && streamText && (
             <div className="flex gap-3">
               <Avatar />
-              <div className="min-w-0 flex-1 rounded-card border border-outline bg-surface p-4 shadow-card">
+              <div className="min-w-0 flex-1 overflow-hidden [overflow-wrap:anywhere] rounded-card border border-outline bg-surface p-4 shadow-card">
                 <Markdown text={streamText} />
                 <span className="inline-block h-4 w-1.5 animate-pulse bg-primary align-middle" />
               </div>

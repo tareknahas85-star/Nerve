@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import type { CSSProperties, ReactElement } from 'react'
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react'
 import type { PlanStepInfo } from '../../preload/index.d'
 
@@ -21,26 +21,37 @@ function ActiveDots(): ReactElement {
 function StepNode({ status }: { status: PlanStepInfo['status'] }): ReactElement {
   if (status === 'done') {
     return (
-      <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-secondary bg-secondary/20 text-secondary shadow-glowSecondary">
+      <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-secondary bg-secondary/15 text-secondary shadow-glowSecondary">
         <Check size={14} strokeWidth={2.75} />
       </span>
     )
   }
   if (status === 'in_progress') {
     return (
-      <span className="relative z-10 flex h-8 w-8 shrink-0 animate-pulse items-center justify-center rounded-full border-2 border-primary bg-primary/20 text-primary shadow-glow">
+      <span className="relative z-10 flex h-8 w-8 shrink-0 animate-pulse items-center justify-center rounded-full border-2 border-primary bg-primary/15 text-primary shadow-glow">
         <ActiveDots />
       </span>
     )
   }
   if (status === 'failed') {
     return (
-      <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-danger bg-danger/20 text-danger">
+      <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-danger bg-danger/15 text-danger">
         <X size={14} strokeWidth={2.75} />
       </span>
     )
   }
   return <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-outline bg-surface2 text-muted" />
+}
+
+function connectorStyle(cur: PlanStepInfo['status'], next: PlanStepInfo['status']): { className: string; style?: CSSProperties } {
+  if (cur === 'done' && next === 'done') return { className: 'bg-secondary' }
+  if (cur === 'done' && next === 'in_progress') {
+    return { className: '', style: { background: 'linear-gradient(to left, rgb(var(--secondary)), rgb(var(--primary)))' } }
+  }
+  if (next === 'failed') {
+    return { className: '', style: { background: 'linear-gradient(to left, rgb(var(--secondary)), rgb(var(--danger)))' } }
+  }
+  return { className: 'bg-outline/70' }
 }
 
 export function LiveStepCard({
@@ -83,37 +94,43 @@ export function LiveStepCard({
           </div>
 
           <div className="relative">
-            {steps.length > 1 && singleRow && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-6 top-4 hidden h-1 rounded-full sm:block"
-                style={{
-                  background: 'linear-gradient(to left, rgb(var(--secondary) / 0.55), rgb(var(--highlight) / 0.55), rgb(var(--primary) / 0.55))'
-                }}
-              />
-            )}
-            <div className={singleRow ? 'grid grid-cols-2 gap-3 sm:flex sm:items-start sm:justify-between' : 'grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 md:grid-cols-4'}>
-              {steps.map((step, i) => (
-                <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
-                  <StepNode status={step.status} />
-                  <span
-                    dir="auto"
-                    title={step.title}
-                    className={
-                      'line-clamp-2 w-full break-words [overflow-wrap:anywhere] text-[12px] leading-snug ' +
-                      (step.status === 'in_progress'
-                        ? 'font-semibold text-fg'
-                        : step.status === 'failed'
-                          ? 'text-danger'
-                          : step.status === 'done'
-                            ? 'text-fg/90'
-                            : 'text-muted')
-                    }
-                  >
-                    {step.title}
-                  </span>
-                </div>
-              ))}
+            <div className={singleRow ? 'grid grid-cols-2 gap-3 sm:flex sm:items-start sm:gap-0' : 'grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 md:grid-cols-4'}>
+              {steps.map((step, i) => {
+                const conn = singleRow && i < steps.length - 1 ? connectorStyle(step.status, steps[i + 1].status) : null
+                return (
+                  <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-2 px-1.5 text-center">
+                    <div className="relative flex h-8 w-full items-center justify-center">
+                      <StepNode status={step.status} />
+                      {conn && (
+                        <span
+                          aria-hidden="true"
+                          className={
+                            'pointer-events-none absolute top-1/2 hidden h-1 -translate-y-1/2 rounded-full transition-all duration-300 sm:block start-[calc(50%+22px)] w-[calc(100%-44px)] ' +
+                            conn.className
+                          }
+                          style={conn.style}
+                        />
+                      )}
+                    </div>
+                    <span
+                      dir="auto"
+                      title={step.title}
+                      className={
+                        'line-clamp-2 w-full break-words [overflow-wrap:anywhere] text-[12px] leading-snug ' +
+                        (step.status === 'in_progress'
+                          ? 'font-semibold text-fg'
+                          : step.status === 'failed'
+                            ? 'text-danger'
+                            : step.status === 'done'
+                              ? 'text-fg/90'
+                              : 'text-muted')
+                      }
+                    >
+                      {step.title}
+                    </span>
+                  </div>
+                )
+              })}
             </div>
           </div>
         </div>
