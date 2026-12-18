@@ -1,22 +1,29 @@
 import type { AttachmentInfo, ChatMode } from '../../preload/index.d'
+import { getCurrentLang } from '../language-context'
 
 export const fmtSize = (n: number): string =>
   n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'
 
 export const currentTimeMs = (): number => Date.now()
 
-export const attBlock = (a: AttachmentInfo): string =>
-  '--- ' +
-  a.name +
-  ' [' +
-  a.kind +
-  ', ' +
-  fmtSize(a.size) +
-  ']\npath: ' +
-  a.path +
-  '\n' +
-  (a.text ?? '') +
-  (a.note ? '\n[ملاحظة] ' + a.note : a.kind === 'image' && a.pending ? '\n[ملاحظة] الصورة مرفقة على المسار أعلاه.' : '')
+export const attBlock = (a: AttachmentInfo): string => {
+  const isEn = getCurrentLang() === 'en'
+  const notePrefix = isEn ? '\n[Note] ' : '\n[ملاحظة] '
+  const pendingNote = isEn ? '\n[Note] The image is attached at the path above.' : '\n[ملاحظة] الصورة مرفقة على المسار أعلاه.'
+  return (
+    '--- ' +
+    a.name +
+    ' [' +
+    a.kind +
+    ', ' +
+    fmtSize(a.size) +
+    ']\npath: ' +
+    a.path +
+    '\n' +
+    (a.text ?? '') +
+    (a.note ? notePrefix + a.note : a.kind === 'image' && a.pending ? pendingNote : '')
+  )
+}
 
 export type PersonaId = 'everyday' | 'designer' | 'architect' | 'developer'
 
@@ -72,6 +79,56 @@ export const PERSONAS: {
     ]
   }
 ]
+
+const PERSONAS_EN: typeof PERSONAS = [
+  {
+    id: 'everyday',
+    label: '🌟 General Everyday',
+    desc: 'Smart chat, file summaries, emails, and spreadsheets',
+    templates: [
+      { label: '📎 Summarize attached file', text: 'Summarize the attached file in clear bullet points and extract decisions and action items:\n\n' },
+      { label: '✉️ Draft or review email', text: 'Draft or polish this email in a clear, professional tone and suggest improvements:\n\n' },
+      { label: '📊 Structured Excel report', text: 'Create an Excel file with a formatted table and summary for the following data:\n\n' },
+      { label: '📄 Ready-to-use Word doc', text: 'Write a clean, well-formatted Word document about:\n\n' },
+      { label: '🌐 Translate & simplify text', text: 'Translate this text and explain its key ideas simply:\n\n' }
+    ]
+  },
+  {
+    id: 'designer',
+    label: '🎨 Designer & Creative',
+    desc: 'Visual identities, color palettes, image prompts, and ad copy',
+    templates: [
+      { label: '🎯 Brand identity & palette', text: 'Propose a complete visual identity (Hex colors, typography, and overall vibe) for a brand in:\n\n' },
+      { label: '🖼️ Craft detailed image prompt', text: 'Turn this idea into a detailed image generation prompt (lighting, camera, materials):\n\n' },
+      { label: '📱 Critique attached UI', text: 'Analyze the attached design and suggest clear visual and UX improvements:\n\n' },
+      { label: '📣 Campaign ideas & script', text: 'Write engaging campaign ideas and a short Reels/ad script for:\n\n' }
+    ]
+  },
+  {
+    id: 'architect',
+    label: '🏛️ Architect & Interior',
+    desc: 'Floor plan analysis, space planning, materials, and BOQs',
+    templates: [
+      { label: '📐 Analyze floor plan', text: 'Analyze the attached architectural plan: orientation, circulation, zoning, and space optimization notes:\n\n' },
+      { label: '🛋️ Materials & lighting moodboard', text: 'Suggest a cohesive materials, finishes, and lighting palette for an interior design in the style of:\n\n' },
+      { label: '📊 Excel BOQ table', text: 'Prepare a preliminary Excel Bill of Quantities (BOQ) and specs table for the following works:\n\n' },
+      { label: '📑 Client proposal & quote', text: 'Write a formal architectural design proposal and price quote in a Word document for:\n\n' }
+    ]
+  },
+  {
+    id: 'developer',
+    label: '💻 Developer & Tech',
+    desc: 'Coding, building projects, terminal, and pro dev tools',
+    templates: [
+      { label: '🛠️ Build feature or project', text: 'Build inside the following project folder (with real tests):\n\n' },
+      { label: '🐞 Diagnose & fix bug', text: 'Inspect this bug in the project files, explain the root cause, and fix it:\n\n' },
+      { label: '⚙️ PowerShell automation script', text: 'Write a clean, safe PowerShell script that does the following:\n\n' },
+      { label: '🔍 Code & architecture review', text: 'Review the attached code or project files for performance, security, and architecture:\n\n' }
+    ]
+  }
+]
+
+export const getPersonas = (isEn = getCurrentLang() === 'en'): typeof PERSONAS => (isEn ? PERSONAS_EN : PERSONAS)
 
 export function pickerForMode<T extends { tier: string }>(mode: ChatMode, picker: T[]): T[] {
   if (mode.kind === 'council' && !mode.author && !mode.critic) {

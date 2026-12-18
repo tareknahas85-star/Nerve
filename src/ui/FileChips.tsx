@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { Eye, ExternalLink, FileText, FolderOpen, X } from 'lucide-react'
 import { extractFilePaths } from '../core/file-paths'
 import type { FilePreviewInfo } from '../preload/index.d'
+import { useLang } from './language-context'
 
 const base = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
 export function FileChips({ text }: { text: string }): ReactElement | null {
+  const { tr } = useLang()
   const cands = useMemo(() => extractFilePaths(text), [text])
   const [paths, setPaths] = useState<string[]>([])
   const [view, setView] = useState<{ path: string; data: FilePreviewInfo | null } | null>(null)
@@ -31,12 +33,12 @@ export function FileChips({ text }: { text: string }): ReactElement | null {
     try {
       setView({ path: p, data: await window.api.files.preview(p) })
     } catch {
-      setView({ path: p, data: { ok: false, note: 'فشلت المعاينة' } })
+      setView({ path: p, data: { ok: false, note: tr('فشلت المعاينة', 'Preview failed') } })
     }
   }
   const openFile = async (p: string): Promise<void> => {
     const r = await window.api.files.open(p)
-    setErr(r.ok ? '' : (r.error ?? 'ما انفتح'))
+    setErr(r.ok ? '' : (r.error ?? tr('ما انفتح', 'Could not open')))
   }
 
   return (
@@ -48,13 +50,13 @@ export function FileChips({ text }: { text: string }): ReactElement | null {
             <span dir="ltr" className="max-w-[220px] truncate" title={p}>
               {base(p)}
             </span>
-            <button onClick={() => void openPreview(p)} title="معاينة" aria-label="معاينة" className="rounded-full p-1.5 hover:bg-outline">
+            <button onClick={() => void openPreview(p)} title={tr('معاينة', 'Preview')} aria-label={tr('معاينة', 'Preview')} className="rounded-full p-1.5 hover:bg-outline">
               <Eye size={13} />
             </button>
-            <button onClick={() => void openFile(p)} title="فتح بالبرنامج الافتراضي" aria-label="فتح" className="rounded-full p-1.5 hover:bg-outline">
+            <button onClick={() => void openFile(p)} title={tr('فتح بالبرنامج الافتراضي', 'Open with default app')} aria-label={tr('فتح', 'Open')} className="rounded-full p-1.5 hover:bg-outline">
               <ExternalLink size={13} />
             </button>
-            <button onClick={() => void window.api.files.reveal(p)} title="أظهرو بالمجلد" aria-label="أظهرو بالمجلد" className="rounded-full p-1.5 hover:bg-outline">
+            <button onClick={() => void window.api.files.reveal(p)} title={tr('أظهرو بالمجلد', 'Show in folder')} aria-label={tr('أظهرو بالمجلد', 'Show in folder')} className="rounded-full p-1.5 hover:bg-outline">
               <FolderOpen size={13} />
             </button>
           </div>
@@ -68,12 +70,12 @@ export function FileChips({ text }: { text: string }): ReactElement | null {
               <span dir="ltr" className="truncate font-medium">
                 {base(view.path)}
               </span>
-              <button onClick={() => setView(null)} aria-label="سكّر" className="rounded-full p-1 hover:bg-surface2">
+              <button onClick={() => setView(null)} aria-label={tr('سكّر', 'Close')} className="rounded-full p-1 hover:bg-surface2">
                 <X size={16} />
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-auto p-4 text-sm">
-              {!view.data && <div className="text-muted">عم يحمّل…</div>}
+              {!view.data && <div className="text-muted">{tr('عم يحمّل…', 'Loading…')}</div>}
               {view.data && !view.data.ok && <div className="text-warning">{view.data.note}</div>}
               {view.data?.ok && view.data.kind === 'image' && view.data.dataUrl && <img src={view.data.dataUrl} alt={base(view.path)} className="mx-auto max-h-[70vh] max-w-full" />}
               {view.data?.ok && view.data.kind === 'video' && view.data.dataUrl && <video src={view.data.dataUrl} controls className="mx-auto max-h-[70vh] max-w-full" />}
@@ -83,15 +85,15 @@ export function FileChips({ text }: { text: string }): ReactElement | null {
                   {view.data.text}
                 </pre>
               )}
-              {view.data?.ok && !view.data.text && !view.data.dataUrl && <div className="text-muted">{view.data.note ?? 'ما في معاينة لهالنوع، افتحو بالزر.'}</div>}
+              {view.data?.ok && !view.data.text && !view.data.dataUrl && <div className="text-muted">{view.data.note ?? tr('ما في معاينة لهالنوع، افتحو بالزر.', 'No preview available for this file type; use Open.')}</div>}
               {view.data?.ok && view.data.note && (view.data.text || view.data.dataUrl) && <div className="mt-2 text-[11px] text-muted">{view.data.note}</div>}
             </div>
             <div className="flex gap-2 border-t border-outline px-4 py-2 text-xs">
               <button onClick={() => void openFile(view.path)} className="rounded-full border border-outline px-3 py-1 hover:bg-surface2">
-                فتح
+                {tr('فتح', 'Open')}
               </button>
               <button onClick={() => void window.api.files.reveal(view.path)} className="rounded-full border border-outline px-3 py-1 hover:bg-surface2">
-                أظهرو بالمجلد
+                {tr('أظهرو بالمجلد', 'Show in folder')}
               </button>
             </div>
           </div>

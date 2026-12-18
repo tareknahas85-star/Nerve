@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
+import { useLang } from './language-context'
 
 type Series = { days: string[]; engines: { engine: string; points: { day: string; runs: number; minutes: number }[]; totalRuns: number; totalMinutes: number }[] }
 
@@ -10,6 +11,7 @@ const H = 220
 const P = 32
 
 export function UsageChart(): ReactElement {
+  const { tr } = useLang()
   const [s, setS] = useState<Series | null>(null)
   const [metric, setMetric] = useState<'runs' | 'minutes'>('runs')
 
@@ -32,20 +34,20 @@ export function UsageChart(): ReactElement {
   return (
     <div className="mb-6 rounded-lg border border-line p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">الاستخدام لكل نموذج (آخر 14 يوم)</h3>
+        <h3 className="text-sm font-semibold">{tr('الاستخدام لكل نموذج (آخر 14 يوم)', 'Usage per model (last 14 days)')}</h3>
         <div className="flex gap-1 text-xs">
           <button className={'rounded px-2 py-1 ' + (metric === 'runs' ? 'bg-[#2563eb] text-white' : 'border border-line')} onClick={() => setMetric('runs')}>
-            تشغيلات
+            {tr('تشغيلات', 'Runs')}
           </button>
           <button className={'rounded px-2 py-1 ' + (metric === 'minutes' ? 'bg-[#2563eb] text-white' : 'border border-line')} onClick={() => setMetric('minutes')}>
-            دقايق
+            {tr('دقايق', 'Minutes')}
           </button>
         </div>
       </div>
       {!s ? (
-        <p className="text-sm text-muted">جاري التحميل...</p>
+        <p className="text-sm text-muted">{tr('جاري التحميل...', 'Loading...')}</p>
       ) : s.engines.length === 0 ? (
-        <p className="text-sm text-muted">ما في استخدام مسجّل لسا. بيبلّش يتسجّل بأول تشغيل.</p>
+        <p className="text-sm text-muted">{tr('ما في استخدام مسجّل لسا. بيبلّش يتسجّل بأول تشغيل.', 'No usage recorded yet. Starts recording on your first run.')}</p>
       ) : (
         <>
           <ul className="mb-3 space-y-2 text-sm">
@@ -64,7 +66,8 @@ export function UsageChart(): ReactElement {
                 </li>
               )
             })}
-          </ul>          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="خط استخدام لكل نموذج">
+          </ul>
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={tr('خط استخدام لكل نموذج', 'Usage chart per model')}>
             <line x1={P} y1={H - P} x2={W - P} y2={H - P} stroke="currentColor" opacity={0.3} />
             {s.engines.map((e, idx) => {
               const vals = e.points.map((p) => p[metric])
@@ -85,12 +88,12 @@ export function UsageChart(): ReactElement {
                 <span className="inline-block h-2 w-4 rounded" style={{ background: COLORS[idx % COLORS.length] }} />
                 <span className="font-medium">{NAMES[e.engine] ?? e.engine}</span>
                 <span className="text-muted">
-                  {e.totalRuns} تشغيل · {e.totalMinutes} دقيقة
+                  {e.totalRuns} {tr('تشغيل', 'runs')} · {e.totalMinutes} {tr('دقيقة', 'min')}
                 </span>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-muted">هذا عدّاد محلي من تشغيلات البرنامج، مو رصيد الحساب.</p>
+          <p className="mt-2 text-xs text-muted">{tr('هذا عدّاد محلي من تشغيلات البرنامج، مو رصيد الحساب.', 'This is a local counter of app runs, not your account balance.')}</p>
         </>
       )}
     </div>

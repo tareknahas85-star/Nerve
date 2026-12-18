@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { Chip, Toggle, cardCls, ghostBtn, primaryBtn } from './components/ui'
+import { useLang } from './language-context'
 
 type St = Awaited<ReturnType<typeof window.api.claudeAcct.get>>
 type EngSt = Awaited<ReturnType<typeof window.api.engineAccounts.status>>
 type EngKey = 'claude' | 'codex' | 'gemini'
 
 export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = {}) {
+  const { tr } = useLang()
   const [s, setS] = useState<St | null>(null)
   const [ac, setAc] = useState<EngSt | null>(null)
   const [msg, setMsg] = useState('')
@@ -45,7 +47,11 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
 
   const launchLogin = async (kind: EngKey, personal = false): Promise<void> => {
     const r = personal ? await window.api.claudeAcct.login() : await window.api.engineAccounts.login(kind)
-    setMsg(r.ok ? 'انفتحت نافذة تسجيل الدخول بالمتصفح — كمّل التسجيل وبعدها اضغط «تحديث».' : (r.error ?? 'تعذّر فتح تسجيل الدخول'))
+    setMsg(
+      r.ok
+        ? tr('انفتحت نافذة تسجيل الدخول بالمتصفح — كمّل التسجيل وبعدها اضغط «تحديث».', 'Browser sign-in window opened — finish signing in, then click "Refresh Status".')
+        : (r.error ?? tr('تعذّر فتح تسجيل الدخول', 'Could not open sign-in'))
+    )
     if (r.ok) pollRefresh()
   }
 
@@ -75,15 +81,15 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
           <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
             <span>{title}</span>
             {st.loggedIn ? (
-              <Chip cls="bg-success/15 text-success">متصل ✓</Chip>
+              <Chip cls="bg-success/15 text-success">{tr('متصل ✓', 'Connected ✓')}</Chip>
             ) : (
-              <Chip cls="bg-surface2 text-muted">{st.installed ? 'غير مسجّل' : 'الأداة غير مثبّتة'}</Chip>
+              <Chip cls="bg-surface2 text-muted">{st.installed ? tr('غير مسجّل', 'Not signed in') : tr('الأداة غير مثبّتة', 'CLI not installed')}</Chip>
             )}
           </div>
-          <div dir="ltr" className="truncate text-start text-xs text-muted">
+          <div dir="auto" className="truncate text-start text-xs text-muted">
             {st.loggedIn
-              ? [st.email, st.plan].filter(Boolean).join(' · ') || 'اشتراك مفعّل عبر Claude Code'
-              : 'سجّل الدخول لتشغيل المحادثات والوكيل من رصيد اشتراكك'}
+              ? [st.email, st.plan].filter(Boolean).join(' · ') || tr('اشتراك مفعّل عبر Claude Code', 'Subscription active via Claude Code')
+              : tr('سجّل الدخول لتشغيل المحادثات والوكيل من رصيد اشتراكك', 'Sign in to run chats and agents from your subscription quota')}
           </div>
         </div>
       </label>
@@ -93,7 +99,7 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
         disabled={!st.installed}
         onClick={() => void launchLogin('claude', id === 'personal')}
       >
-        {st.loggedIn ? 'تبديل / إعادة تسجيل' : 'تسجيل الدخول'}
+        {st.loggedIn ? tr('تبديل / إعادة تسجيل', 'Switch / Re-sign in') : tr('تسجيل الدخول', 'Sign In')}
       </button>
     </div>
   )
@@ -104,17 +110,26 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 rounded-card border border-primary/30 bg-primary/5 p-4">
         <div>
-          <div className="text-sm font-semibold">تفعيل محركات الاشتراك (Claude / ChatGPT / Google)</div>
-          <div className="text-xs text-muted">تظهر نماذج اشتراكاتك في القائمة وتعمل مباشرة من رصيد الاشتراك الأسبوعي/الشهري دون سحب من مفاتيح API.</div>
+          <div className="text-sm font-semibold">{tr('تفعيل محركات الاشتراك (Claude / ChatGPT / Google)', 'Enable Subscription Engines (Claude / ChatGPT / Google)')}</div>
+          <div className="text-xs text-muted">
+            {tr(
+              'تظهر نماذج اشتراكاتك في القائمة وتعمل مباشرة من رصيد الاشتراك الأسبوعي/الشهري دون سحب من مفاتيح API.',
+              'Your subscription models appear in the list and run directly on your weekly/monthly quota without using API key credits.'
+            )}
+          </div>
         </div>
         <Toggle
           checked={subOn}
-          label="تفعيل محركات الاشتراك"
+          label={tr('تفعيل محركات الاشتراك', 'Enable subscription engines')}
           onChange={() => {
             const v = !subOn
             void window.api.prefs.set({ subscriptionEngines: v }).then((next) => {
               setSubOn(next.subscriptionEngines !== false)
-              setMsg(next.subscriptionEngines !== false ? 'تم تفعيل حسابات الاشتراك في قائمة النماذج.' : 'تم إيقاف محركات الاشتراك مؤقتاً.')
+              setMsg(
+                next.subscriptionEngines !== false
+                  ? tr('تم تفعيل حسابات الاشتراك في قائمة النماذج.', 'Subscription accounts enabled in the model list.')
+                  : tr('تم إيقاف محركات الاشتراك مؤقتاً.', 'Subscription engines paused.')
+              )
             })
           }}
         />
@@ -124,8 +139,13 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
       <section className={cardCls + ' space-y-3'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold">1. Claude (حساب الاشتراك — الشغل والشخصي)</h3>
-            <p className="text-xs text-muted">اختر الحساب الأساسي (Pro / Max / Team). يمكنك إضافة مفتاح API احتياطي من تبويب «Anthropic».</p>
+            <h3 className="text-sm font-semibold">{tr('1. Claude (حساب الاشتراك — الشغل والشخصي)', '1. Claude (Subscription Account — Work & Personal)')}</h3>
+            <p className="text-xs text-muted">
+              {tr(
+                'اختر الحساب الأساسي (Pro / Max / Team). يمكنك إضافة مفتاح API احتياطي من تبويب «Anthropic».',
+                'Choose your primary account (Pro / Max / Team). You can add a fallback API key in the "Anthropic" tab.'
+              )}
+            </p>
           </div>
           <button
             type="button"
@@ -133,16 +153,19 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
             disabled={testing !== null || (!s.work.loggedIn && !s.personal.loggedIn)}
             onClick={() => void runTest('claude')}
           >
-            {testing === 'claude' ? 'جاري الاختبار…' : 'اختبار الاتصال'}
+            {testing === 'claude' ? tr('جاري الاختبار…', 'Testing…') : tr('اختبار الاتصال', 'Test Connection')}
           </button>
         </div>
         <div className="space-y-2">
-          {claudeRow('work', 'الحساب الافتراضي (الشغل)', s.work)}
-          {claudeRow('personal', 'الحساب الثاني (معزول / شخصي)', s.personal)}
+          {claudeRow('work', tr('الحساب الافتراضي (الشغل)', 'Default Account (Work)'), s.work)}
+          {claudeRow('personal', tr('الحساب الثاني (معزول / شخصي)', 'Second Account (Isolated / Personal)'), s.personal)}
         </div>
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={s.cfg.auto} onChange={(e) => window.api.claudeAcct.set({ auto: e.target.checked }).then(load)} />
-          إذا انتهى الحد الأسبوعي أو رصيد الحساب المختار، حوّل تلقائياً للحساب الثاني (إن كان مسجّلاً)
+          {tr(
+            'إذا انتهى الحد الأسبوعي أو رصيد الحساب المختار، حوّل تلقائياً للحساب الثاني (إن كان مسجّلاً)',
+            'If the selected account hits its weekly limit or quota, automatically switch to the second account (if signed in)'
+          )}
         </label>
         {testRes.claude && (
           <div className={`text-xs ${testRes.claude.ok ? 'text-success' : 'text-danger'}`}>{testRes.claude.message}</div>
@@ -154,17 +177,21 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold">2. ChatGPT / OpenAI (تسجيل دخول عبر Codex)</h3>
+              <h3 className="text-sm font-semibold">{tr('2. ChatGPT / OpenAI (تسجيل دخول عبر Codex)', '2. ChatGPT / OpenAI (Sign in via Codex)')}</h3>
               {ac?.codex?.loggedIn ? (
-                <Chip cls="bg-success/15 text-success">متصل ✓</Chip>
+                <Chip cls="bg-success/15 text-success">{tr('متصل ✓', 'Connected ✓')}</Chip>
               ) : (
-                <Chip cls="bg-surface2 text-muted">{ac?.codex?.installed ? 'غير مسجّل' : 'أداة codex غير مثبّتة'}</Chip>
+                <Chip cls="bg-surface2 text-muted">{ac?.codex?.installed ? tr('غير مسجّل', 'Not signed in') : tr('أداة codex غير مثبّتة', 'codex CLI not installed')}</Chip>
               )}
             </div>
-            <div dir="ltr" className="mt-0.5 text-start text-xs text-muted">
+            <div dir="auto" className="mt-0.5 text-start text-xs text-muted">
               {ac?.codex?.loggedIn
-                ? [ac.codex.email, ac.codex.plan ? 'خطة ' + ac.codex.plan : ''].filter(Boolean).join(' · ') || 'مسجّل الدخول بحساب ChatGPT'
-                : 'سجّل الدخول بحسابك للاستفادة من رصيد ChatGPT Plus / Pro، وبجانبه يعمل مفتاح OpenAI API'}
+                ? [ac.codex.email, ac.codex.plan ? tr('خطة ' + ac.codex.plan, ac.codex.plan + ' plan') : ''].filter(Boolean).join(' · ') ||
+                  tr('مسجّل الدخول بحساب ChatGPT', 'Signed in with ChatGPT account')
+                : tr(
+                    'سجّل الدخول بحسابك للاستفادة من رصيد ChatGPT Plus / Pro، وبجانبه يعمل مفتاح OpenAI API',
+                    'Sign in to use your ChatGPT Plus / Pro quota alongside your OpenAI API key'
+                  )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -174,7 +201,7 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
               disabled={!ac?.codex?.installed}
               onClick={() => void launchLogin('codex')}
             >
-              {ac?.codex?.loggedIn ? 'تبديل / إعادة تسجيل' : 'تسجيل الدخول'}
+              {ac?.codex?.loggedIn ? tr('تبديل / إعادة تسجيل', 'Switch / Re-sign in') : tr('تسجيل الدخول', 'Sign In')}
             </button>
             <button
               type="button"
@@ -182,7 +209,7 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
               disabled={testing !== null || !ac?.codex?.loggedIn}
               onClick={() => void runTest('codex')}
             >
-              {testing === 'codex' ? 'جاري الاختبار…' : 'اختبار الاتصال'}
+              {testing === 'codex' ? tr('جاري الاختبار…', 'Testing…') : tr('اختبار الاتصال', 'Test Connection')}
             </button>
           </div>
         </div>
@@ -196,19 +223,22 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold">3. Google Gemini (تسجيل دخول بحساب Google)</h3>
+              <h3 className="text-sm font-semibold">{tr('3. Google Gemini (تسجيل دخول بحساب Google)', '3. Google Gemini (Sign in with Google)')}</h3>
               {gemMode === 'subscription' ? (
-                <Chip cls="bg-success/15 text-success">اشتراك Google متصل ✓</Chip>
+                <Chip cls="bg-success/15 text-success">{tr('اشتراك Google متصل ✓', 'Google Subscription Connected ✓')}</Chip>
               ) : gemMode === 'key' ? (
-                <Chip cls="bg-warning/15 text-warning">يعمل بمفتاح API فقط</Chip>
+                <Chip cls="bg-warning/15 text-warning">{tr('يعمل بمفتاح API فقط', 'Using API Key Only')}</Chip>
               ) : (
-                <Chip cls="bg-surface2 text-muted">{ac?.gemini?.installed ? 'غير مسجّل' : 'أداة agy غير مثبّتة'}</Chip>
+                <Chip cls="bg-surface2 text-muted">{ac?.gemini?.installed ? tr('غير مسجّل', 'Not signed in') : tr('أداة agy غير مثبّتة', 'agy CLI not installed')}</Chip>
               )}
             </div>
-            <div dir="ltr" className="mt-0.5 text-start text-xs text-muted">
+            <div dir="auto" className="mt-0.5 text-start text-xs text-muted">
               {gemMode === 'subscription'
-                ? [ac?.gemini?.email, ac?.gemini?.plan].filter(Boolean).join(' · ') || 'متصل بحساب Google (Antigravity)'
-                : 'سجّل الدخول بحساب Google لتشغيل نماذج Gemini بدون مفتاح، ويمكن إضافة مفتاح API بجانبه من تبويب Gemini'}
+                ? [ac?.gemini?.email, ac?.gemini?.plan].filter(Boolean).join(' · ') || tr('متصل بحساب Google (Antigravity)', 'Connected to Google account (Antigravity)')
+                : tr(
+                    'سجّل الدخول بحساب Google لتشغيل نماذج Gemini بدون مفتاح، ويمكن إضافة مفتاح API بجانبه من تبويب Gemini',
+                    'Sign in with Google to run Gemini models without an API key; you can also add an API key in the Gemini tab'
+                  )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -218,7 +248,7 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
               disabled={!ac?.gemini?.installed}
               onClick={() => void launchLogin('gemini')}
             >
-              {gemMode === 'subscription' ? 'تبديل / إعادة تسجيل' : 'تسجيل الدخول بحساب Google'}
+              {gemMode === 'subscription' ? tr('تبديل / إعادة تسجيل', 'Switch / Re-sign in') : tr('تسجيل الدخول بحساب Google', 'Sign in with Google')}
             </button>
             <button
               type="button"
@@ -226,7 +256,7 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
               disabled={testing !== null || !ac?.gemini?.loggedIn}
               onClick={() => void runTest('gemini')}
             >
-              {testing === 'gemini' ? 'جاري الاختبار…' : 'اختبار الاتصال'}
+              {testing === 'gemini' ? tr('جاري الاختبار…', 'Testing…') : tr('اختبار الاتصال', 'Test Connection')}
             </button>
           </div>
         </div>
@@ -237,12 +267,15 @@ export function ClaudeAccountsPanel({ onChanged }: { onChanged?: () => void } = 
 
       <label className="flex items-center gap-2 px-1 text-xs text-muted">
         <input type="checkbox" checked={full} onChange={(e) => void window.api.agentMode.set(e.target.checked).then(setFull)} />
-        وضع الاستقلال الكامل للوكلاء: Claude وCodex وGemini ينفّذون مهام المشاريع بدون سؤال صلاحيات (مطفي = محدود بمجلد المشروع)
+        {tr(
+          'وضع الاستقلال الكامل للوكلاء: Claude وCodex وGemini ينفّذون مهام المشاريع بدون سؤال صلاحيات (مطفي = محدود بمجلد المشروع)',
+          'Full Agent Autonomy: Claude, Codex, and Gemini run project tasks without permission prompts (off = restricted to project folder)'
+        )}
       </label>
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className={ghostBtn + ' border border-outline'} onClick={refreshAll}>
-          تحديث الحالة
+          {tr('تحديث الحالة', 'Refresh Status')}
         </button>
         {msg && <span className="text-xs text-primary">{msg}</span>}
       </div>

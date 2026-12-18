@@ -47,7 +47,10 @@ import { captureVoiceUtterance } from './voice-capture'
 import {
   AGENT_ICON,
   WAVE_HEIGHTS,
+  agentDisplayName,
   agentFromTabId,
+  agentQuickLabel,
+  agentRole,
   defaultRoomCfg,
   emptyTiles,
   formatDuration,
@@ -55,8 +58,10 @@ import {
   type ProjectBriefView
 } from './standup/standup-ui-helpers'
 import { StandupConfigModal } from './standup/StandupConfigModal'
+import { useLang } from './language-context'
 
 export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => void } = {}): ReactElement {
+  const { isEn, tr } = useLang()
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [projectId, setProjectId] = useState<string>('')
   const [scopePicked, setScopePicked] = useState(false)
@@ -465,7 +470,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           if (!res.ok || !res.url) {
             if (res.error && !notedFallback && mountedRef.current) {
               notedFallback = true
-              setNotice({ kind: 'err', text: `تعذّر تشغيل الصوت: ${res.error}` })
+              setNotice({ kind: 'err', text: tr(`تعذّر تشغيل الصوت: ${res.error}`, `Could not play audio: ${res.error}`) })
             }
             break
           }
@@ -484,7 +489,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         }
       }
     },
-    [calmWave, playAudioUrl, stopAudio]
+    [calmWave, playAudioUrl, stopAudio, tr]
   )
 
   const persistMemories = useCallback(
@@ -547,7 +552,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         liveToolsRef.current[agentId] = []
         setTiles((prev) => ({
           ...prev,
-          [agentId]: { ...prev[agentId], streamText: '', progress: 'عم يفكّر وينفّذ…', tools: [] }
+          [agentId]: { ...prev[agentId], streamText: '', progress: tr('عم يفكّر وينفّذ…', 'Thinking & running…'), tools: [] }
         }))
 
         const recentHuddle =
@@ -593,8 +598,8 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               id: 'stop-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
               kind: 'route',
               speaker: agentId,
-              speakerName: spec.nameAr,
-              text: `⏹️ تم إيقاف رد ${spec.nameAr}`,
+              speakerName: agentDisplayName(spec, isEn),
+              text: tr(`⏹️ تم إيقاف رد ${spec.nameAr}`, `⏹️ Stopped ${spec.nameEn}'s reply`),
               at: Date.now()
             }
             entriesRef.current = [...entriesRef.current, stopEntry]
@@ -602,13 +607,13 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             setTiles((prev) => ({ ...prev, [agentId]: { ...prev[agentId], streamText: '', progress: '' } }))
             return { cleanText: lastCleanReply, canceled: true }
           }
-          const raw = res.content?.trim() || 'ما وصل رد واضح، جرّب تعيد السؤال.'
+          const raw = res.content?.trim() || tr('ما وصل رد واضح، جرّب تعيد السؤال.', 'No clear reply received, try asking again.')
           const parsed = parseStandupDirectives(raw, agentId)
           cleanReply = parsed.cleanText || raw
           handoffTo = parsed.handoff
 
           const usedTools = [...liveToolsRef.current[agentId]]
-          const savedKeys = await persistMemories(parsed.memories, spec.nameAr)
+          const savedKeys = await persistMemories(parsed.memories, agentDisplayName(spec, isEn))
 
           if (parsed.actions.length) {
             setActions((prev) => [...prev, ...parsed.actions].slice(-8))
@@ -629,7 +634,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             id: 'a-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
             kind: 'agent',
             speaker: agentId,
-            speakerName: spec.nameAr,
+            speakerName: agentDisplayName(spec, isEn),
             text: cleanReply,
             at: Date.now(),
             tools: usedTools,
@@ -639,7 +644,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           setEntries((prev) => [...prev, agentEntry])
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e)
-          cleanReply = '❌ تعذّر الرد: ' + msg
+          cleanReply = tr('❌ تعذّر الرد: ', '❌ Reply failed: ') + msg
           setTiles((prev) => ({
             ...prev,
             [agentId]: { ...prev[agentId], latestText: cleanReply, streamText: '', progress: '' }
@@ -648,7 +653,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             id: 'err-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
             kind: 'agent',
             speaker: agentId,
-            speakerName: spec.nameAr,
+            speakerName: agentDisplayName(spec, isEn),
             text: cleanReply,
             at: Date.now()
           }
@@ -674,8 +679,11 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           kind: 'handoff',
           speaker: agentId,
           toSpeaker: handoffTo.to,
-          speakerName: spec.nameAr,
-          text: `${spec.nameAr} ← سلّم ${nextSpec.nameAr}: «${handoffTo.task}»`,
+          speakerName: agentDisplayName(spec, isEn),
+          text: tr(
+            `${spec.nameAr} ← سلّم ${nextSpec.nameAr}: «${handoffTo.task}»`,
+            `${spec.nameEn} → handed off to ${nextSpec.nameEn}: "${handoffTo.task}"`
+          ),
           at: Date.now()
         }
         entriesRef.current = [...entriesRef.current, handoffEntry]
@@ -688,7 +696,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
       return { cleanText: lastCleanReply, canceled: false }
     },
-    [autoSpeak, persistMemories, projectBriefContextText, projectId, runMode, scopePicked, speakForAgent, stopAudio]
+    [autoSpeak, isEn, persistMemories, projectBriefContextText, projectId, runMode, scopePicked, speakForAgent, stopAudio, tr]
   )
 
   const handleSendText = useCallback(
@@ -704,7 +712,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         id: 'u-' + now + '-' + Math.random().toString(36).slice(2, 6),
         kind: 'user',
         speaker: 'user',
-        speakerName: 'أنت',
+        speakerName: tr('أنت', 'You'),
         text: (displayOverride ?? clean).trim(),
         at: now
       }
@@ -712,8 +720,11 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         id: 'r-' + now + '-' + Math.random().toString(36).slice(2, 6),
         kind: 'route',
         speaker: target,
-        speakerName: 'الموجّه',
-        text: pinnedTarget === 'auto' ? `الموجّه ← حوّل الطلب إلى ${targetSpec.nameAr}` : `توجيه مباشر ← ${targetSpec.nameAr}`,
+        speakerName: tr('الموجّه', 'Router'),
+        text:
+          pinnedTarget === 'auto'
+            ? tr(`الموجّه ← حوّل الطلب إلى ${targetSpec.nameAr}`, `Router → routed request to ${targetSpec.nameEn}`)
+            : tr(`توجيه مباشر ← ${targetSpec.nameAr}`, `Direct → ${targetSpec.nameEn}`),
         at: now
       }
       const nextEntries = [...entriesRef.current, userEntry, routeEntry]
@@ -722,7 +733,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
       await invokeSingleAgent(target, clean)
     },
-    [busyAgent, invokeSingleAgent, pinnedTarget, prepBusy]
+    [busyAgent, invokeSingleAgent, pinnedTarget, prepBusy, scopePicked, tr]
   )
 
   useEffect(() => {
@@ -753,8 +764,8 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           id: 'u-prep-' + now,
           kind: 'user',
           speaker: 'user',
-          speakerName: 'أنت',
-          text: '☀️ حضّروا إحاطة الاجتماع الصباحي ونسّقوا مع بعض قبل ما نبدأ.',
+          speakerName: tr('أنت', 'You'),
+          text: tr('☀️ حضّروا إحاطة الاجتماع الصباحي ونسّقوا مع بعض قبل ما نبدأ.', '☀️ Prepare the morning standup briefing and coordinate together before we start.'),
           at: now
         }
       ])
@@ -819,7 +830,13 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       })
       if (mountedRef.current) {
         setRoomCfg(updatedCfg)
-        setNotice({ kind: 'ok', text: '✅ الفريق خلّص التحضير والتنسيق! اضغط «🎙️ اسمع الإحاطة» أو اسأل أي سؤال.' })
+        setNotice({
+          kind: 'ok',
+          text: tr(
+            '✅ الفريق خلّص التحضير والتنسيق! اضغط «🎙️ اسمع الإحاطة» أو اسأل أي سؤال.',
+            '✅ Team finished prepping & coordinating! Press "🎙️ Listen to Briefing" or ask anything.'
+          )
+        })
       }
     } finally {
       if (mountedRef.current) setPrepBusy(false)
@@ -830,7 +847,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const playTeamBriefing = async (): Promise<void> => {
     const readyAgents = STANDUP_AGENTS.filter((a) => tilesRef.current[a.id].latestText.trim())
     if (!readyAgents.length) {
-      setNotice({ kind: 'err', text: 'اضغط «☀️ حضّر الاجتماع» أولاً لتجهيز تقارير الوكلاء.' })
+      setNotice({
+        kind: 'err',
+        text: tr('اضغط «☀️ حضّر الاجتماع» أولاً لتجهيز تقارير الوكلاء.', 'Press "☀️ Prep Meeting" first to prepare agent reports.')
+      })
       return
     }
     stopAudio()
@@ -839,7 +859,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     try {
       for (const a of readyAgents) {
         if (!mountedRef.current || briefingTokenRef.current !== myBriefToken) break
-        await speakForAgent(a.id, `${a.nameAr}: ${tilesRef.current[a.id].latestText}`)
+        await speakForAgent(a.id, `${agentDisplayName(a, isEn)}: ${tilesRef.current[a.id].latestText}`)
       }
     } finally {
       if (mountedRef.current && briefingTokenRef.current === myBriefToken) setBriefingVoiceBusy(false)
@@ -904,7 +924,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           const r = await window.api.voice.transcribe(await blob.arrayBuffer())
           txt = r.ok ? (r.text ?? '').trim() : ''
           if (!txt && mountedRef.current) {
-            setNotice({ kind: 'err', text: r.error || 'ما قدر يسمع كلام واضح، جرّب تاني.' })
+            setNotice({ kind: 'err', text: r.error || tr('ما قدر يسمع كلام واضح، جرّب تاني.', "Couldn't hear clear speech, try again.") })
           }
         } finally {
           if (mountedRef.current) setTranscribing(false)
@@ -916,7 +936,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       setPttRec(true)
       setNotice(null)
     } catch {
-      setNotice({ kind: 'err', text: 'تعذّر فتح الميكروفون. تأكد من صلاحية المايك.' })
+      setNotice({ kind: 'err', text: tr('تعذّر فتح الميكروفون. تأكد من صلاحية المايك.', 'Could not open microphone. Check mic permissions.') })
     }
   }
 
@@ -932,7 +952,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     try {
       liveStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
     } catch {
-      setNotice({ kind: 'err', text: 'تعذّر فتح الميكروفون للاجتماع المستمر.' })
+      setNotice({ kind: 'err', text: tr('تعذّر فتح الميكروفون للاجتماع المستمر.', 'Could not open microphone for live meeting.') })
       return
     }
     liveOnRef.current = true
@@ -958,11 +978,11 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const runActionCard = async (card: StandupActionCard): Promise<void> => {
     if (card.kind === 'todo') {
       await window.api.todo.op({ op: 'add', lines: [card.title] })
-      setDoneActions((d) => ({ ...d, [card.id]: '✅ أضيفت لقائمة المهام' }))
+      setDoneActions((d) => ({ ...d, [card.id]: tr('✅ أضيفت لقائمة المهام', '✅ Added to To-Do list') }))
       return
     }
     if (card.kind === 'email_draft') {
-      setDoneActions((d) => ({ ...d, [card.id]: '📨 عم ينبعت عبر وكيل الإيميلات…' }))
+      setDoneActions((d) => ({ ...d, [card.id]: tr('📨 عم ينبعت عبر وكيل الإيميلات…', '📨 Sending via Email Agent…') }))
       const prompt =
         `المستخدم وافق صراحة الآن على إرسال الإيميل التالي:\nالعنوان: ${card.title}\n` +
         (card.body ? `المحتوى المقترح:\n${card.body}\n` : '') +
@@ -971,7 +991,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       setPinnedTarget('email')
       await invokeSingleAgent('email', prompt)
       setPinnedTarget(prevPinned)
-      setDoneActions((d) => ({ ...d, [card.id]: '✅ تم تسليم طلب الإرسال' }))
+      setDoneActions((d) => ({ ...d, [card.id]: tr('✅ تم تسليم طلب الإرسال', '✅ Send request delivered') }))
     }
   }
 
@@ -982,41 +1002,41 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       .slice(-6)
       .map((e) => `- **${e.speakerName}**: ${e.text.replace(/\s+/g, ' ').trim().slice(0, 220)}`)
     const memLines = roomCfg.memories.slice(-6).map((m) => `- [${m.key}]: ${m.value}`)
-    const block = [...summaryLines, ...(memLines.length ? ['\n**الذاكرة المشتركة:**', ...memLines] : [])].join('\n')
+    const block = [...summaryLines, ...(memLines.length ? [tr('\n**الذاكرة المشتركة:**', '\n**Shared Memory:**'), ...memLines] : [])].join('\n')
     if (!block.trim()) {
-      setNotice({ kind: 'err', text: 'ما في نتائج اجتماع لحفظها بـ STATE.md بعد.' })
+      setNotice({ kind: 'err', text: tr('ما في نتائج اجتماع لحفظها بـ STATE.md بعد.', 'No meeting results to save to STATE.md yet.') })
       return
     }
     const r = await window.api.standup.appendState(projectId, block)
     if (!r.ok) {
-      setNotice({ kind: 'err', text: r.error || 'فشل تحديث STATE.md' })
+      setNotice({ kind: 'err', text: r.error || tr('فشل تحديث STATE.md', 'Failed to update STATE.md') })
       return
     }
-    setNotice({ kind: 'ok', text: `تم إضافة ملخص الاجتماع إلى ${r.path}`, path: r.path })
+    setNotice({ kind: 'ok', text: tr(`تم إضافة ملخص الاجتماع إلى ${r.path}`, `Appended meeting summary to ${r.path}`), path: r.path })
   }
 
   const exportMinutes = async (format: 'docx' | 'md'): Promise<void> => {
     const transcript = formatStandupTranscript(entries)
     if (!transcript) {
-      setNotice({ kind: 'err', text: 'ما في محادثة بعد لتصدير محضر الاجتماع.' })
+      setNotice({ kind: 'err', text: tr('ما في محادثة بعد لتصدير محضر الاجتماع.', 'No conversation yet to export meeting minutes.') })
       return
     }
     const res = await window.api.minutes.export({
       text: transcript,
-      title: activeProject ? `اجتماع فريق — ${activeProject.name}` : 'اجتماع الفريق الصباحي',
+      title: activeProject ? tr(`اجتماع فريق — ${activeProject.name}`, `Team Standup — ${activeProject.name}`) : tr('اجتماع الفريق الصباحي', 'Morning Team Standup'),
       format,
       isTranscript: true
     })
     if (!res.ok || !res.path) {
-      setNotice({ kind: 'err', text: res.error || 'تعذّر إنشاء محضر الاجتماع.' })
+      setNotice({ kind: 'err', text: res.error || tr('تعذّر إنشاء محضر الاجتماع.', 'Could not create meeting minutes.') })
       return
     }
-    setNotice({ kind: 'ok', text: `تم حفظ محضر الاجتماع: ${res.path}`, path: res.path })
+    setNotice({ kind: 'ok', text: tr(`تم حفظ محضر الاجتماع: ${res.path}`, `Saved meeting minutes: ${res.path}`), path: res.path })
   }
 
   const saveConversation = async (): Promise<void> => {
     if (!entries.length) {
-      setNotice({ kind: 'err', text: 'ما في رسائل للحفظ بعد.' })
+      setNotice({ kind: 'err', text: tr('ما في رسائل للحفظ بعد.', 'No messages to save yet.') })
       return
     }
     const msgs = entries
@@ -1027,13 +1047,16 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         at: e.at
       }))
     const saved = await window.api.conversations.save({ messages: msgs, projectId: projectId || null })
-    setNotice({ kind: 'ok', text: `انحفظت الجلسة في قائمة المحادثات (${saved.title}).` })
+    setNotice({
+      kind: 'ok',
+      text: tr(`انحفظت الجلسة في قائمة المحادثات (${saved.title}).`, `Saved session to conversations (${saved.title}).`)
+    })
     onOpenConv?.(saved.id)
   }
 
   const addManualMemory = async (): Promise<void> => {
     if (!memKey.trim() || !memVal.trim()) return
-    await persistMemories([{ key: memKey.trim(), value: memVal.trim() }], 'أنت')
+    await persistMemories([{ key: memKey.trim(), value: memVal.trim() }], tr('أنت', 'You'))
     setMemKey('')
     setMemVal('')
   }
@@ -1055,8 +1078,11 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     setNotice({
       kind: 'ok',
       text: saved.autoPrepEnabled
-        ? `تم حفظ تعليمات الصباح وجدولة التحضير اليومي الساعة ${saved.autoPrepTime}.`
-        : 'تم حفظ تعليمات التحضير الصباحي.'
+        ? tr(
+            `تم حفظ تعليمات الصباح وجدولة التحضير اليومي الساعة ${saved.autoPrepTime}.`,
+            `Saved morning instructions and scheduled daily prep at ${saved.autoPrepTime}.`
+          )
+        : tr('تم حفظ تعليمات التحضير الصباحي.', 'Saved morning prep instructions.')
     })
   }
 
@@ -1077,7 +1103,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
     setPrepBusy(false)
     setTranscribing(false)
     setAudioPaused(false)
-    setNotice({ kind: 'ok', text: '⏹️ تم إيقاف كل العمليات والصوت الجارية.' })
+    setNotice({ kind: 'ok', text: tr('⏹️ تم إيقاف كل العمليات والصوت الجارية.', '⏹️ Stopped all running tasks and audio.') })
   }
 
   const isAnythingActive = !!busyAgent || prepBusy || !!speakingAgent || speechLoading || pttRec || !!livePhase || transcribing || briefingVoiceBusy
@@ -1087,47 +1113,58 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
   return (
     <PageShell
-      title="غرفة اجتماع الفريق الصباحي"
-      subtitle="فريق وكلاء مترابط بأدوات Nerve الفعلية: بينسّقوا مع بعض، بيقرأوا من ذاكرة المشروع المشتركة، وبيحكوا بأصوات شامية مختلفة."
+      title={tr('غرفة اجتماع الفريق الصباحي', 'Morning Team Standup Room')}
+      subtitle={tr(
+        'فريق وكلاء مترابط بأدوات Nerve الفعلية: بينسّقوا مع بعض، بيقرأوا من ذاكرة المشروع المشتركة، وبيحكوا بأصوات شامية مختلفة.',
+        'Connected agent team with real Nerve tools: they coordinate together, read shared project memory, and speak in distinct voices.'
+      )}
       action={
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip cls={pttRec || livePhase === 'listen' ? 'bg-danger/15 text-danger' : 'bg-secondary/15 text-secondary'}>
             <span className={`h-2 w-2 rounded-full ${isWaveActive || !!busyAgent ? 'animate-pulse bg-current' : 'bg-current'}`} />
-            {pttRec || livePhase === 'listen' ? 'مباشر · عم يسمع' : audioPaused && speakingAgent ? `متوقف مؤقتاً: ${getStandupAgent(speakingAgent).nameAr}` : speakingAgent ? `يتكلم: ${getStandupAgent(speakingAgent).nameAr}` : busyAgent ? `يشتغل: ${getStandupAgent(busyAgent).nameAr}` : 'مباشر'}
+            {pttRec || livePhase === 'listen'
+              ? tr('مباشر · عم يسمع', 'Live · Listening')
+              : audioPaused && speakingAgent
+                ? tr(`متوقف مؤقتاً: ${getStandupAgent(speakingAgent).nameAr}`, `Paused: ${getStandupAgent(speakingAgent).nameEn}`)
+                : speakingAgent
+                  ? tr(`يتكلم: ${getStandupAgent(speakingAgent).nameAr}`, `Speaking: ${getStandupAgent(speakingAgent).nameEn}`)
+                  : busyAgent
+                    ? tr(`يشتغل: ${getStandupAgent(busyAgent).nameAr}`, `Working: ${getStandupAgent(busyAgent).nameEn}`)
+                    : tr('مباشر', 'Live')}
           </Chip>
           {speakingAgent && !speechLoading && (
             <button
               type="button"
               onClick={togglePause}
               className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}
-              title={audioPaused ? 'متابعة الصوت' : 'إيقاف الصوت مؤقتاً'}
+              title={audioPaused ? tr('متابعة الصوت', 'Resume audio') : tr('إيقاف الصوت مؤقتاً', 'Pause audio')}
             >
               {audioPaused ? <Play size={13} /> : <Pause size={13} />}
-              {audioPaused ? 'متابعة' : 'إيقاف مؤقت'}
+              {audioPaused ? tr('متابعة', 'Resume') : tr('إيقاف مؤقت', 'Pause')}
             </button>
           )}
           <button
             type="button"
             disabled={!isAnythingActive}
             onClick={cancelAll}
-            title="وقف كل شي عم يصير الآن (وكلاء + تحضير + صوت + مايك)"
+            title={tr('وقف كل شي عم يصير الآن (وكلاء + تحضير + صوت + مايك)', 'Stop everything running now (agents + prep + audio + mic)')}
             className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
               isAnythingActive
                 ? 'border-danger bg-danger text-white shadow-sm hover:opacity-90'
                 : 'border-outline text-muted opacity-50'
             }`}
           >
-            <Square size={12} /> وقف الكل
+            <Square size={12} /> {tr('وقف الكل', 'Stop All')}
           </button>
           <button
             type="button"
             disabled={!scopePicked || !!busyAgent || prepBusy}
             onClick={() => void runCoordinatedPrep()}
             className={primaryBtn + ' flex items-center gap-1.5 py-1.5 text-xs'}
-            title={!scopePicked ? 'اختر المشروع أو اجتماع عام أولاً' : undefined}
+            title={!scopePicked ? tr('اختر المشروع أو اجتماع عام أولاً', 'Choose a project or general meeting first') : undefined}
           >
             {prepBusy ? <Loader2 size={14} className="animate-spin" /> : <Sun size={14} />}
-            حضّر الاجتماع
+            {tr('حضّر الاجتماع', 'Prep Meeting')}
           </button>
           <button
             type="button"
@@ -1136,7 +1173,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}
           >
             <Volume2 size={13} />
-            {briefingVoiceBusy || speakingAgent ? 'إيقاف الصوت' : 'اسمع الإحاطة'}
+            {briefingVoiceBusy || speakingAgent ? tr('إيقاف الصوت', 'Stop Audio') : tr('اسمع الإحاطة', 'Listen to Briefing')}
           </button>
           <button type="button" onClick={() => void exportMinutes('docx')} className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}>
             <FileText size={13} /> Word
@@ -1146,11 +1183,11 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           </button>
           {projectId && (
             <button type="button" onClick={() => void appendToProjectState()} className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}>
-              <Pin size={13} /> حدّث STATE.md
+              <Pin size={13} /> {tr('حدّث STATE.md', 'Update STATE.md')}
             </button>
           )}
           <button type="button" onClick={() => void saveConversation()} className={ghostBtn + ' flex items-center gap-1 border border-outline py-1.5 text-xs'}>
-            <MessageSquarePlus size={13} /> حفظ
+            <MessageSquarePlus size={13} /> {tr('حفظ', 'Save')}
           </button>
         </div>
       }
@@ -1165,9 +1202,9 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-secondary/20 text-secondary">
                   <Users size={15} />
                 </span>
-                <span className="text-sm font-bold">فريق وكلاء</span>
+                <span className="text-sm font-bold">{tr('فريق وكلاء', 'Agent Team')}</span>
               </div>
-              <span className="text-[11px] text-muted">المشاركون (4)</span>
+              <span className="text-[11px] text-muted">{tr('المشاركون (4)', 'Participants (4)')}</span>
             </div>
 
             <div className="space-y-2">
@@ -1191,7 +1228,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                         type="button"
                         onClick={() => setPinnedTarget((cur) => (cur === agent.id ? 'auto' : agent.id))}
                         className="flex min-w-0 flex-1 items-center gap-2.5 text-start"
-                        title="اضغط لتثبيت الكلام مع هذا الوكيل أو الرجوع للتوجيه التلقائي"
+                        title={tr('اضغط لتثبيت الكلام مع هذا الوكيل أو الرجوع للتوجيه التلقائي', 'Click to pin this agent or return to auto-routing')}
                       >
                         <span
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
@@ -1201,21 +1238,21 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                         </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="truncate text-xs font-bold">{agent.nameAr}</span>
+                            <span className="truncate text-xs font-bold">{agentDisplayName(agent, isEn)}</span>
                             {isPinned && (
                               <span className="rounded-full px-1.5 py-0.5 text-[9px] font-semibold text-white" style={{ backgroundColor: agent.accent }}>
-                                موجّه
+                                {tr('موجّه', 'Pinned')}
                               </span>
                             )}
                           </div>
-                          <div className="truncate text-[10px] text-muted">{agent.roleAr}</div>
+                          <div className="truncate text-[10px] text-muted">{agentRole(agent, isEn)}</div>
                         </div>
                       </button>
                       <button
                         type="button"
                         disabled={!scopePicked || !!busyAgent || prepBusy}
-                        onClick={() => void handleSendText(agent.quickPrompt, `${agent.quickLabel} (${agent.nameAr})`)}
-                        title={!scopePicked ? 'اختر المشروع أو اجتماع عام أولاً' : agent.quickLabel}
+                        onClick={() => void handleSendText(agent.quickPrompt, `${agentQuickLabel(agent, isEn)} (${agentDisplayName(agent, isEn)})`)}
+                        title={!scopePicked ? tr('اختر المشروع أو اجتماع عام أولاً', 'Choose a project or general meeting first') : agentQuickLabel(agent, isEn)}
                         className="rounded-full p-1 text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"
                       >
                         <Sparkles size={13} style={{ color: agent.accent }} />
@@ -1228,21 +1265,21 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                       >
                         <span className={`h-1.5 w-1.5 rounded-full ${isSpeaking || isBusy ? 'animate-pulse bg-current' : 'bg-muted/60'}`} />
                         {isSpeaking
-                          ? 'يتكلم الآن'
+                          ? tr('يتكلم الآن', 'Speaking now')
                           : isBusy
                             ? tile.tools.length
-                              ? `يشتغل: ${tile.tools[tile.tools.length - 1]}`
-                              : tile.progress || 'يشتغل…'
+                              ? tr(`يشتغل: ${tile.tools[tile.tools.length - 1]}`, `Running: ${tile.tools[tile.tools.length - 1]}`)
+                              : tile.progress || tr('يشتغل…', 'Working…')
                             : tile.latestText
-                              ? 'جاهز · عنده ملخص'
-                              : 'ينتظر'}
+                              ? tr('جاهز · عنده ملخص', 'Ready · has summary')
+                              : tr('ينتظر', 'Waiting')}
                       </span>
                       {tile.latestText && !isBusy && (
                         <button
                           type="button"
                           onClick={() => (isSpeaking ? stopAudio() : void speakForAgent(agent.id, tile.latestText))}
                           className="text-muted hover:text-fg"
-                          title="اسمع آخر رد"
+                          title={tr('اسمع آخر رد', 'Listen to last reply')}
                         >
                           {isSpeaking ? '⏹️' : '🔊'}
                         </button>
@@ -1257,17 +1294,17 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           {/* Router Card */}
           <div className={cardCls + ' space-y-2 p-3.5 text-xs'}>
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-fg">الموجّه (Router)</span>
+              <span className="font-semibold text-fg">{tr('الموجّه (Router)', 'Router')}</span>
               {pinnedTarget !== 'auto' && (
                 <button type="button" onClick={() => setPinnedTarget('auto')} className="rounded-full border border-outline px-2 py-0.5 text-[10px] hover:bg-surface2">
-                  تلقائي
+                  {tr('تلقائي', 'Auto')}
                 </button>
               )}
             </div>
             <p className="text-[11px] text-muted">
               {pinnedTarget === 'auto'
-                ? 'يختار الوكيل المناسب حسب الطلب ويحافظ على تسليم المهام بين الفريق.'
-                : `موجّه حالياً إلى ${getStandupAgent(pinnedTarget).nameAr} يدوياً.`}
+                ? tr('يختار الوكيل المناسب حسب الطلب ويحافظ على تسليم المهام بين الفريق.', 'Picks the right agent for the request and maintains team handoffs.')
+                : tr(`موجّه حالياً إلى ${getStandupAgent(pinnedTarget).nameAr} يدوياً.`, `Manually routed to ${getStandupAgent(pinnedTarget).nameEn}.`)}
             </p>
             <div className="flex items-center justify-between gap-1.5 pt-1">
               <button
@@ -1276,10 +1313,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 className="rounded-full border border-outline bg-bg/70 px-2.5 py-1 text-[11px] hover:bg-surface2"
               >
                 {activeProject?.confidential
-                  ? '🔒 حماية سري (قوي)'
+                  ? tr('🔒 حماية سري (قوي)', '🔒 Confidential Guard (Strong)')
                   : runMode === 'free'
-                    ? '🟢 مجاني قوي'
-                    : '⚡ نماذج قوية (Orchestrator)'}
+                    ? tr('🟢 مجاني قوي', '🟢 Strong Free')
+                    : tr('⚡ نماذج قوية (Orchestrator)', '⚡ Strong Models (Orchestrator)')}
               </button>
               <button
                 type="button"
@@ -1299,23 +1336,23 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           {/* Shared Team Memory Card */}
           <div className={cardCls + ' space-y-2 p-3.5 text-xs'}>
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-secondary">✦ الذاكرة المشتركة</span>
+              <span className="font-semibold text-secondary">{tr('✦ الذاكرة المشتركة', '✦ Shared Memory')}</span>
               <span className="text-[10px] text-muted">{roomCfg.memories.length}</span>
             </div>
-            <p className="text-[10px] text-muted">ملف واحد يقرأ منه كل الوكلاء ويكتبون فيه تلقائياً</p>
+            <p className="text-[10px] text-muted">{tr('ملف واحد يقرأ منه كل الوكلاء ويكتبون فيه تلقائياً', 'One shared file all agents read from and write to automatically')}</p>
             <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
               {roomCfg.memories.length === 0 ? (
-                <span className="text-[11px] text-muted">لسا ما انحفظت حقائق بهالمجال.</span>
+                <span className="text-[11px] text-muted">{tr('لسا ما انحفظت حقائق بهالمجال.', 'No facts saved in this scope yet.')}</span>
               ) : (
                 roomCfg.memories.map((m) => (
                   <span
                     key={m.id}
                     className="inline-flex items-center gap-1 rounded-full border border-outline bg-bg/70 px-2.5 py-1 text-[10px]"
-                    title={`بواسطة: ${m.by}`}
+                    title={tr(`بواسطة: ${m.by}`, `By: ${m.by}`)}
                   >
                     <strong className="text-secondary">{m.key}:</strong>
                     <span className="max-w-[140px] truncate">{m.value}</span>
-                    <button type="button" onClick={() => void removeMemory(m.id)} aria-label="حذف" className="text-muted hover:text-danger">
+                    <button type="button" onClick={() => void removeMemory(m.id)} aria-label={tr('حذف', 'Delete')} className="text-muted hover:text-danger">
                       <X size={10} />
                     </button>
                   </span>
@@ -1326,7 +1363,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               <input
                 value={memKey}
                 onChange={(e) => setMemKey(e.target.value)}
-                placeholder="مفتاح…"
+                placeholder={tr('مفتاح…', 'Key…')}
                 className={memInputCls + ' w-24 shrink-0 px-2.5 py-1 text-[11px]'}
               />
               <input
@@ -1335,10 +1372,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void addManualMemory()
                 }}
-                placeholder="معلومة للفريق…"
+                placeholder={tr('معلومة للفريق…', 'Note for the team…')}
                 className={memInputCls + ' min-w-0 flex-1 px-2.5 py-1 text-[11px]'}
               />
-              <button type="button" onClick={() => void addManualMemory()} className="shrink-0 rounded-full border border-outline p-1.5 hover:bg-surface2" title="إضافة للذاكرة المشتركة">
+              <button type="button" onClick={() => void addManualMemory()} className="shrink-0 rounded-full border border-outline p-1.5 hover:bg-surface2" title={tr('إضافة للذاكرة المشتركة', 'Add to shared memory')}>
                 <Plus size={12} />
               </button>
             </div>
@@ -1353,22 +1390,29 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm font-bold">
-                    {!scopePicked ? 'غرفة اجتماع الفريق — اختر السياق' : `اجتماع: ${activeProject ? activeProject.name : 'الفريق الصباحي العام'}`}
+                    {!scopePicked
+                      ? tr('غرفة اجتماع الفريق — اختر السياق', 'Team Standup Room — Choose Scope')
+                      : tr(
+                          `اجتماع: ${activeProject ? activeProject.name : 'الفريق الصباحي العام'}`,
+                          `Meeting: ${activeProject ? activeProject.name : 'General Morning Standup'}`
+                        )}
                   </h3>
                   {activeProject?.confidential && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
-                      <Lock size={10} /> مشروع سري
+                      <Lock size={10} /> {tr('مشروع سري', 'Confidential')}
                     </span>
                   )}
-                  <span className="text-[11px] text-muted" dir="ltr">
-                    4 وكلاء · {formatDuration(sessionSec)}
+                  <span className="text-[11px] text-muted">
+                    {tr('4 وكلاء', '4 agents')} · <span dir="ltr">{formatDuration(sessionSec)}</span>
                   </span>
                 </div>
                 {projectBrief && (
                   <p className="mt-1 line-clamp-1 text-[11px] text-muted">
                     {projectBrief.gitBranch ? `(${projectBrief.gitBranch}) ` : ''}
-                    {projectBrief.stateSummary || 'المشروع متصل — كل الوكلاء عندهم وصول لملفاته وحالته.'}
-                    {projectBrief.pendingTasks.length > 0 ? ` · ${projectBrief.pendingTasks.length} مهام عالقة` : ''}
+                    {projectBrief.stateSummary || tr('المشروع متصل — كل الوكلاء عندهم وصول لملفاته وحالته.', 'Project connected — all agents have access to its files and state.')}
+                    {projectBrief.pendingTasks.length > 0
+                      ? tr(` · ${projectBrief.pendingTasks.length} مهام عالقة`, ` · ${projectBrief.pendingTasks.length} pending tasks`)
+                      : ''}
                   </p>
                 )}
               </div>
@@ -1377,7 +1421,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 <div className="flex items-center gap-1.5">
                   <FolderOpen size={13} className="text-muted" />
                   <select
-                    aria-label="المشروع النشط"
+                    aria-label={tr('المشروع النشط', 'Active project')}
                     value={scopePicked ? projectId : '__unset__'}
                     onChange={(e) => {
                       const nextId = e.target.value
@@ -1386,8 +1430,8 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                     }}
                     className={inputCls + ' w-auto py-1 text-xs'}
                   >
-                    {!scopePicked && <option value="__unset__">— اختر المشروع أو عام —</option>}
-                    <option value="">بدون مشروع (عام)</option>
+                    {!scopePicked && <option value="__unset__">{tr('— اختر المشروع أو عام —', '— Choose project or general —')}</option>}
+                    <option value="">{tr('بدون مشروع (عام)', 'No project (General)')}</option>
                     {projects.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
@@ -1408,7 +1452,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   className="flex items-center gap-1.5 rounded-full border border-outline bg-bg/70 px-3 py-1 font-medium hover:bg-surface2"
                 >
                   <Settings2 size={13} className="text-primary" />
-                  تعليمات الصباح
+                  {tr('تعليمات الصباح', 'Morning Instructions')}
                   {roomCfg.autoPrepEnabled && (
                     <span className="rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] text-success" dir="ltr">
                       <Clock size={9} className="inline" /> {roomCfg.autoPrepTime}
@@ -1422,12 +1466,12 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               <div className="flex flex-wrap items-center gap-2 border-t border-outline/60 pt-2 text-[11px] text-muted">
                 {roomCfg.instructions && (
                   <span className="truncate">
-                    📋 <strong className="text-fg">تعليمات التحضير:</strong> {roomCfg.instructions}
+                    📋 <strong className="text-fg">{tr('تعليمات التحضير:', 'Prep Instructions:')}</strong> {roomCfg.instructions}
                   </span>
                 )}
                 {roomCfg.lastBriefAt && (
                   <span className="ms-auto shrink-0 text-[10px]">
-                    🕒 آخر تحضير: {new Date(roomCfg.lastBriefAt).toLocaleString('ar', { dateStyle: 'short', timeStyle: 'short' })}
+                    {tr('🕒 آخر تحضير:', '🕒 Last prep:')} {new Date(roomCfg.lastBriefAt).toLocaleString(isEn ? 'en-US' : 'ar', { dateStyle: 'short', timeStyle: 'short' })}
                   </span>
                 )}
               </div>
@@ -1447,7 +1491,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   onClick={() => void window.api.files.open(notice.path!)}
                   className="rounded-full border border-current px-3 py-0.5 font-semibold hover:opacity-80"
                 >
-                  فتح الملف
+                  {tr('فتح الملف', 'Open File')}
                 </button>
               )}
             </div>
@@ -1456,7 +1500,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           {/* Interleaved Conversational Feed + Router/Handoff Pills */}
           <div className={cardCls + ' flex min-h-[340px] flex-1 flex-col justify-between p-4'}>
             <div className="mb-2 flex items-center justify-between gap-2 border-b border-outline/60 pb-2 text-xs">
-              <span className="font-semibold text-muted">حوار الفريق المباشر</span>
+              <span className="font-semibold text-muted">{tr('حوار الفريق المباشر', 'Live Team Conversation')}</span>
               {entries.length > 0 && (
                 <button
                   type="button"
@@ -1473,7 +1517,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   }}
                   className="flex items-center gap-1 text-muted hover:text-danger disabled:opacity-40"
                 >
-                  <Trash2 size={12} /> جلسة جديدة
+                  <Trash2 size={12} /> {tr('جلسة جديدة', 'New Session')}
                 </button>
               )}
             </div>
@@ -1485,9 +1529,12 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                     <Users size={20} />
                   </div>
                   <div className="space-y-1">
-                    <h4 className="text-sm font-bold text-fg">اختر سياق الاجتماع قبل ما نبلّش</h4>
+                    <h4 className="text-sm font-bold text-fg">{tr('اختر سياق الاجتماع قبل ما نبلّش', 'Choose meeting scope before starting')}</h4>
                     <p className="max-w-md text-xs leading-relaxed text-muted">
-                      حدّد مشروع معيّن أو افتح اجتماع عام بدون مشروع حتى ما ينبعت أي طلب بالغلط لمشروع تاني.
+                      {tr(
+                        'حدّد مشروع معيّن أو افتح اجتماع عام بدون مشروع حتى ما ينبعت أي طلب بالغلط لمشروع تاني.',
+                        'Pick a specific project or start a general meeting without a project so requests are never sent to the wrong project.'
+                      )}
                     </p>
                   </div>
                   <div className="flex w-full max-w-lg flex-wrap items-center justify-center gap-2">
@@ -1496,7 +1543,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                       onClick={() => selectScope('')}
                       className="flex items-center gap-2 rounded-2xl border border-secondary/50 bg-secondary/10 px-4 py-2.5 text-xs font-semibold text-secondary transition hover:bg-secondary/20"
                     >
-                      🌐 اجتماع عام (بدون مشروع)
+                      {tr('🌐 اجتماع عام (بدون مشروع)', '🌐 General Meeting (No Project)')}
                     </button>
                     {projects.map((p) => (
                       <button
@@ -1513,12 +1560,12 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                         <span>{p.name}</span>
                         {p.confidential && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning">
-                            <Lock size={9} /> سري
+                            <Lock size={9} /> {tr('سري', 'Confidential')}
                           </span>
                         )}
                         {p.id === activeProjectHintId && (
                           <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">
-                            نشط بالمحادثة
+                            {tr('نشط بالمحادثة', 'Active in chat')}
                           </span>
                         )}
                       </button>
@@ -1531,7 +1578,15 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 text-center text-xs text-muted">
                   <Sparkles size={22} className="text-secondary" />
                   <p className="max-w-md leading-relaxed">
-                    اضغط <strong className="text-fg">«☀️ حضّر الاجتماع»</strong> ليشتغل الفريق مع بعض (الإيميلات ← المواعيد ← البحث ← المحرّر) ويجهّزوا الإحاطة والذاكرة المشتركة، أو اضغط <strong className="text-fg">زر الصوت</strong> تحت واحكي معهم فوراً.
+                    {isEn ? (
+                      <>
+                        Press <strong className="text-fg">“☀️ Prep Meeting”</strong> so the team works together (Email → Calendar → Research → Editor) and prepares the briefing and shared memory, or press the <strong className="text-fg">voice button</strong> below to talk right away.
+                      </>
+                    ) : (
+                      <>
+                        اضغط <strong className="text-fg">«☀️ حضّر الاجتماع»</strong> ليشتغل الفريق مع بعض (الإيميلات ← المواعيد ← البحث ← المحرّر) ويجهّزوا الإحاطة والذاكرة المشتركة، أو اضغط <strong className="text-fg">زر الصوت</strong> تحت واحكي معهم فوراً.
+                      </>
+                    )}
                   </p>
                 </div>
               )}
@@ -1551,7 +1606,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 if (e.kind === 'user' || e.speaker === 'user') {
                   return (
                     <div key={e.id} className="flex flex-col items-start">
-                      <span className="mb-1 text-[10px] text-muted">أنت</span>
+                      <span className="mb-1 text-[10px] text-muted">{tr('أنت', 'You')}</span>
                       <div className="max-w-[85%] rounded-2xl bg-gradient-to-l from-secondary to-primary px-4 py-2.5 text-xs leading-relaxed text-white shadow-sm">
                         {e.text}
                       </div>
@@ -1566,10 +1621,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   <div key={e.id} className="flex flex-col items-end">
                     <div className="mb-1 flex items-center gap-2 text-[11px]">
                       <span className="text-muted">
-                        {new Date(e.at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })}
+                        {new Date(e.at).toLocaleTimeString(isEn ? 'en-US' : 'ar', { hour: '2-digit', minute: '2-digit' })}
                       </span>
                       <span className="font-bold" style={{ color: spec.accent }}>
-                        {spec.nameAr}
+                        {agentDisplayName(spec, isEn)}
                       </span>
                       <span className="flex h-5 w-5 items-center justify-center rounded-lg text-white" style={{ backgroundColor: spec.accent }}>
                         <Icon size={11} />
@@ -1590,7 +1645,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                           ))}
                           {!!e.savedMemoryKeys?.length && (
                             <span className="rounded-full bg-secondary/15 px-2 py-0.5 text-secondary">
-                              ✦ حفظ بالذاكرة: {e.savedMemoryKeys.join('، ')}
+                              {tr(`✦ حفظ بالذاكرة: ${e.savedMemoryKeys.join('، ')}`, `✦ Saved to memory: ${e.savedMemoryKeys.join(', ')}`)}
                             </span>
                           )}
                         </div>
@@ -1599,7 +1654,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                           onClick={() => (isSpeakingNow ? stopAudio() : void speakForAgent(spec.id, e.text))}
                           className="rounded-full border border-outline px-2 py-0.5 hover:bg-surface2 hover:text-fg"
                         >
-                          {isSpeakingNow ? '⏹️ إيقاف' : '🔊 اسمع'}
+                          {isSpeakingNow ? tr('⏹️ إيقاف', '⏹️ Stop') : tr('🔊 اسمع', '🔊 Listen')}
                         </button>
                       </div>
                     </div>
@@ -1612,7 +1667,8 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 <div className="flex flex-col items-end">
                   <div className="mb-1 flex items-center gap-2 text-[11px]">
                     <span className="font-bold" style={{ color: getStandupAgent(busyAgent).accent }}>
-                      {getStandupAgent(busyAgent).nameAr} · يشتغل الآن{busySec > 0 ? ` (${busySec}ث)` : ''}
+                      {agentDisplayName(getStandupAgent(busyAgent), isEn)} · {tr('يشتغل الآن', 'Working now')}
+                      {busySec > 0 ? tr(` (${busySec}ث)`, ` (${busySec}s)`) : ''}
                     </span>
                     <Loader2 size={12} className="animate-spin" style={{ color: getStandupAgent(busyAgent).accent }} />
                   </div>
@@ -1623,7 +1679,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                     {tiles[busyAgent].streamText ? (
                       <Markdown text={tiles[busyAgent].streamText} />
                     ) : (
-                      <span className="text-muted">{tiles[busyAgent].progress || 'عم يجهّز الرد…'}</span>
+                      <span className="text-muted">{tiles[busyAgent].progress || tr('عم يجهّز الرد…', 'Preparing reply…')}</span>
                     )}
                     {tiles[busyAgent].tools.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
@@ -1647,7 +1703,9 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                       <div key={act.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-xs">
                         <div className="min-w-0 flex-1">
                           <div className="font-bold text-fg">
-                            {act.kind === 'email_draft' ? '✉️ مسودة إيميل جاهزة للموافقة: ' : '📌 مهمة مقترحة: '}
+                            {act.kind === 'email_draft'
+                              ? tr('✉️ مسودة إيميل جاهزة للموافقة: ', '✉️ Email draft ready for approval: ')
+                              : tr('📌 مهمة مقترحة: ', '📌 Suggested task: ')}
                             {act.title}
                           </div>
                           {act.body && <div className="mt-0.5 line-clamp-2 text-[11px] text-muted">{act.body}</div>}
@@ -1660,7 +1718,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                               onClick={() => void runActionCard(act)}
                               className="flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-white hover:opacity-90"
                             >
-                              <Check size={12} /> {act.kind === 'email_draft' ? 'ابعت الإيميل' : 'أضف للـ Todo'}
+                              <Check size={12} /> {act.kind === 'email_draft' ? tr('ابعت الإيميل', 'Send Email') : tr('أضف للـ Todo', 'Add to To-Do')}
                             </button>
                             {act.kind === 'email_draft' && (
                               <button
@@ -1668,18 +1726,18 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                                 onClick={() => {
                                   setPinnedTarget('editor')
                                   setShowTextDock(true)
-                                  setInput(`عدّل مسودة "${act.title}": `)
+                                  setInput(tr(`عدّل مسودة "${act.title}": `, `Edit draft "${act.title}": `))
                                 }}
                                 className="rounded-full border border-outline bg-surface px-2.5 py-1 text-[11px] hover:bg-surface2"
                               >
-                                ✏️ عدّل
+                                {tr('✏️ عدّل', '✏️ Edit')}
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={() => setActions((prev) => prev.filter((x) => x.id !== act.id))}
                               className="rounded-full p-1 text-muted hover:text-danger"
-                              title="تجاهل"
+                              title={tr('تجاهل', 'Dismiss')}
                             >
                               <X size={13} />
                             </button>
@@ -1723,22 +1781,22 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               </div>
               <span className="max-w-full truncate text-[11px] text-muted">
                 {!scopePicked
-                  ? '👆 اختر المشروع أو اجتماع عام فوق أولاً'
+                  ? tr('👆 اختر المشروع أو اجتماع عام فوق أولاً', '👆 Choose a project or general meeting above first')
                   : transcribing
-                    ? '⚡ عم يحلّل صوتك عبر Google / Gemini…'
+                    ? tr('⚡ عم يحلّل صوتك عبر Google / Gemini…', '⚡ Transcribing your voice via Google / Gemini…')
                     : pttRec
-                      ? '🎙️ عم يسمعلك — اضغط الزر مرة تانية للإرسال'
+                      ? tr('🎙️ عم يسمعلك — اضغط الزر مرة تانية للإرسال', '🎙️ Listening — press button again to send')
                       : livePhase === 'listen'
-                        ? '🗣️ عم يسمع تلقائياً — احكي مباشرة…'
+                        ? tr('🗣️ عم يسمع تلقائياً — احكي مباشرة…', '🗣️ Auto-listening — speak now…')
                         : audioPaused && activeAgentSpec
-                          ? `⏸️ الصوت متوقف مؤقتاً (${activeAgentSpec.nameAr})`
+                          ? tr(`⏸️ الصوت متوقف مؤقتاً (${activeAgentSpec.nameAr})`, `⏸️ Audio paused (${activeAgentSpec.nameEn})`)
                           : speechLoading && activeAgentSpec
-                            ? `⏳ ${activeAgentSpec.nameAr} عم يجهّز الصوت…`
+                            ? tr(`⏳ ${activeAgentSpec.nameAr} عم يجهّز الصوت…`, `⏳ ${activeAgentSpec.nameEn} is preparing audio…`)
                             : speakingAgent && activeAgentSpec
-                              ? `🔊 ${activeAgentSpec.nameAr} عم يحكي…`
+                              ? tr(`🔊 ${activeAgentSpec.nameAr} عم يحكي…`, `🔊 ${activeAgentSpec.nameEn} is speaking…`)
                               : busyAgent && activeAgentSpec
-                                ? `⚙️ ${activeAgentSpec.nameAr} عم يشتغل…`
-                                : 'اضغط للتحدث · أو اكتب رسالة للفريق'}
+                                ? tr(`⚙️ ${activeAgentSpec.nameAr} عم يشتغل…`, `⚙️ ${activeAgentSpec.nameEn} is working…`)
+                                : tr('اضغط للتحدث · أو اكتب رسالة للفريق', 'Press to talk · or type a message for the team')}
               </span>
             </div>
 
@@ -1749,7 +1807,13 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   type="button"
                   disabled={(!pttRec && !scopePicked) || !!busyAgent || prepBusy || transcribing}
                   onClick={() => void togglePushToTalk()}
-                  title={!scopePicked ? 'اختر المشروع أو اجتماع عام أولاً' : pttRec ? 'أوقف وأرسل الكلام' : 'اضغط واحكي (Google Fast STT)'}
+                  title={
+                    !scopePicked
+                      ? tr('اختر المشروع أو اجتماع عام أولاً', 'Choose a project or general meeting first')
+                      : pttRec
+                        ? tr('أوقف وأرسل الكلام', 'Stop and send speech')
+                        : tr('اضغط واحكي (Google Fast STT)', 'Press & speak (Google Fast STT)')
+                  }
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-all disabled:opacity-40 ${
                     pttRec
                       ? 'animate-pulse bg-danger shadow-[0_0_24px_rgba(239,68,68,0.65)]'
@@ -1762,13 +1826,17 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   type="button"
                   disabled={(!livePhase && !scopePicked) || prepBusy}
                   onClick={() => void toggleLiveMeeting()}
-                  title={!scopePicked ? 'اختر المشروع أو اجتماع عام أولاً' : 'اجتماع حيّ مستمر (استماع ونطق متواصل)'}
+                  title={
+                    !scopePicked
+                      ? tr('اختر المشروع أو اجتماع عام أولاً', 'Choose a project or general meeting first')
+                      : tr('اجتماع حيّ مستمر (استماع ونطق متواصل)', 'Continuous live meeting (hands-free listen & speak)')
+                  }
                   className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-40 ${
                     livePhase ? 'border-secondary bg-secondary text-white' : 'border-outline bg-bg/70 hover:bg-surface2'
                   }`}
                 >
                   <Radio size={13} className={livePhase === 'listen' ? 'animate-pulse' : ''} />
-                  {livePhase ? 'إيقاف الحيّ' : 'حيّ مستمر'}
+                  {livePhase ? tr('إيقاف الحيّ', 'Stop Live') : tr('حيّ مستمر', 'Live Mode')}
                 </button>
               </div>
 
@@ -1780,7 +1848,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                     className="flex items-center gap-1 rounded-full border border-outline bg-bg/70 px-3 py-1.5 text-xs font-semibold hover:bg-surface2"
                   >
                     {audioPaused ? <Play size={12} /> : <Pause size={12} />}
-                    {audioPaused ? 'متابعة' : 'إيقاف مؤقت'}
+                    {audioPaused ? tr('متابعة', 'Resume') : tr('إيقاف مؤقت', 'Pause')}
                   </button>
                 )}
                 {isAnythingActive && (
@@ -1789,7 +1857,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                     onClick={cancelAll}
                     className="flex items-center gap-1 rounded-full bg-danger px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-90"
                   >
-                    <Square size={12} /> وقف الكل
+                    <Square size={12} /> {tr('وقف الكل', 'Stop All')}
                   </button>
                 )}
                 <button
@@ -1799,7 +1867,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                     showTextDock ? 'border-primary/40 bg-primary/15 text-primary' : 'border-outline bg-bg/70 hover:bg-surface2'
                   }`}
                 >
-                  <Keyboard size={14} /> نص
+                  <Keyboard size={14} /> {tr('نص', 'Text')}
                 </button>
               </div>
             </div>
@@ -1807,15 +1875,15 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             {showTextDock && (
               <div className="flex flex-wrap items-center gap-2 border-t border-outline/60 pt-2">
                 <select
-                  aria-label="توجيه الرسالة لوكيل"
+                  aria-label={tr('توجيه الرسالة لوكيل', 'Route message to agent')}
                   value={pinnedTarget}
                   onChange={(e) => setPinnedTarget(e.target.value as StandupAgentId | 'auto')}
                   className={inputCls + ' w-auto py-1.5 text-xs'}
                 >
-                  <option value="auto">🎯 الموجّه التلقائي</option>
+                  <option value="auto">{tr('🎯 الموجّه التلقائي', '🎯 Auto Router')}</option>
                   {STANDUP_AGENTS.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.nameAr}
+                      {agentDisplayName(a, isEn)}
                     </option>
                   ))}
                 </select>
@@ -1828,7 +1896,10 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                       void handleSendText(input)
                     }
                   }}
-                  placeholder="اكتب طلبك للفريق (مثلاً: جهّزلي ملخص عن عميل كذا وشيك إذا بعت إيميل)…"
+                  placeholder={tr(
+                    'اكتب طلبك للفريق (مثلاً: جهّزلي ملخص عن عميل كذا وشيك إذا بعت إيميل)…',
+                    'Write your request for the team (e.g., prepare a summary on client X and check if an email was sent)…'
+                  )}
                   className={inputCls + ' min-w-[220px] flex-1 py-1.5 text-xs'}
                 />
                 <button
@@ -1837,7 +1908,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   onClick={() => void handleSendText(input)}
                   className={primaryBtn + ' flex items-center gap-1 py-1.5 text-xs'}
                 >
-                  <Send size={13} /> إرسال
+                  <Send size={13} /> {tr('إرسال', 'Send')}
                 </button>
               </div>
             )}

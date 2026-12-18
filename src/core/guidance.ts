@@ -6,6 +6,14 @@ export const SHAMI_HINT =
   'NEVER use Gulf/Khaleeji dialect words ("أبغى، إيش، وش، الحين، زين، واجد، يبغى، ما عاد فيه"), NEVER use Egyptian dialect ("عايز، إزاي، دلوقتي، كويس، عشان"), and avoid stiff MSA openers ("سأقوم، يمكنني، يتعين عليك") unless the user explicitly asks. ' +
   'STRICT SCRIPT RULE: write Arabic strictly with Arabic letters plus English technical terms/commands/file paths ONLY. NEVER output Hebrew characters (like באמצע), Russian/Cyrillic characters, Chinese/Japanese/Korean characters, or any other non-Arabic foreign script words anywhere in your reply.'
 
+export const EN_HINT =
+  '\n\nREPLY LANGUAGE: default to clear, concise, natural English unless the user writes in another language (if the user writes Arabic, reply in natural spoken Levantine/Syrian Arabic without foreign scripts).'
+
+/** Pick the reply-language system instruction based on the selected app language. */
+export function replyLanguageHint(lang: 'ar' | 'en'): string {
+  return lang === 'en' ? EN_HINT : SHAMI_HINT
+}
+
 // Things that change over time must come from a tool, never from the model's memory.
 export const FRESH_HINT =
   '\n\nFRESHNESS RULE: this request depends on information that can change or that lives outside the chat (current versions, prices, news, weather, places, a link, a file or a service). Do NOT answer it from memory. First call the matching tool (web search, page fetch, location, places or the relevant connector), answer from what it returns, and say in one short line which tool or source you used. If no suitable tool is available this turn, say so plainly instead of guessing. For "latest / newest / current" questions: (1) never put a version or model number from your own memory into the search query (search "Huawei Watch GT latest model", not "GT 6"), because that only confirms what you already believe; (2) run at least two differently worded searches and look for anything NEWER than your assumption; (3) when the user asks you to double-check, search for evidence AGAINST your answer (a newer release), not for the same claim again; (4) every search result carries its page date (📅) and today\'s date: prefer the newest dated source, state the date of the source you rely on in your answer, and if the sources are old or undated say that clearly instead of calling the answer confirmed; (5) SOURCES: search results are numbered [1], [2]... , so put the number of the supporting source right next to each factual claim you took from them (e.g. "... [2]"), end with a short line listing the numbers you used and their site names, and mark any claim no result supports as "غير مؤكد" instead of stating it as fact.'

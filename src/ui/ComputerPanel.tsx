@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { Toggle, cardCls, ghostBtn, inputCls } from './components/ui'
+import { useLang } from './language-context'
 
 export function ComputerPanel() {
+  const { dir, tr } = useLang()
   const [st, setSt] = useState<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean; alwaysAllow?: string[] }>({
     enabled: false,
     sessionAllowed: false,
@@ -30,47 +32,56 @@ export function ComputerPanel() {
   const reset = async (): Promise<void> => setSt(await window.api.computer.reset())
 
   return (
-    <div className={cardCls + ' mb-4 space-y-3 border-primary/30 bg-primary/5'} dir="rtl">
+    <div className={cardCls + ' mb-4 space-y-3 border-primary/30 bg-primary/5'} dir={dir}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold">
             <ShieldCheck size={16} className="text-primary" />
-            التحكم بالجهاز (Computer Control)
+            {tr('التحكم بالجهاز (Computer Control)', 'Computer Control')}
           </h3>
           <p className="mt-1 text-xs text-muted">
-            يخلي الموديلات تشغّل أوامر PowerShell، تقرأ الملفات، تفتح البرامج، وتضغط وتكتب على الشاشة. مطفي افتراضي وكل إجراء بيطلب موافقتك.
+            {tr(
+              'يخلي الموديلات تشغّل أوامر PowerShell، تقرأ الملفات، تفتح البرامج، وتضغط وتكتب على الشاشة. مطفي افتراضي وكل إجراء بيطلب موافقتك.',
+              'Lets models run PowerShell commands, read files, open apps, and click or type on screen. Off by default and every action asks your approval.'
+            )}
           </p>
         </div>
-        <Toggle checked={st.enabled} label={st.enabled ? 'مفعّل ✓' : 'معطّل'} onChange={() => !unsupported && void toggle()} />
+        <Toggle checked={st.enabled} label={st.enabled ? tr('مفعّل ✓', 'Enabled ✓') : tr('معطّل', 'Disabled')} onChange={() => !unsupported && void toggle()} />
       </div>
 
-      {unsupported && <p className="text-xs text-warning">التحكم بالجهاز خاص بويندوز هلق، مش متاح على هالنظام.</p>}
+      {unsupported && <p className="text-xs text-warning">{tr('التحكم بالجهاز خاص بويندوز هلق، مش متاح على هالنظام.', 'Computer Control is currently Windows-only and not available on this OS.')}</p>}
 
       <div className={'flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3 py-2 text-xs ' + (st.fullAccess ? 'border-danger/40 bg-danger/10 text-danger' : 'border-outline bg-surface2 text-muted')}>
         <span className="flex-1">
           {st.fullAccess
-            ? '⚠ الصلاحية الكاملة شغالة: التيرمينال، تثبيت وتنزيل، الخدمات، الريجستري، والتحكم بالماوس والكيبورد بدون أسئلة. الأوامر المدمّرة تبقى بموافقتك.'
-            : 'الصلاحية الكاملة: تنفيذ مباشر للأوامر القرائية والآمنة بدون ما يسألك عن كل خطوة. الأوامر الحساسة والمدمّرة تبقى بموافقتك.'}
+            ? tr(
+                '⚠ الصلاحية الكاملة شغالة: التيرمينال، تثبيت وتنزيل، الخدمات، الريجستري، والتحكم بالماوس والكيبورد بدون أسئلة. الأوامر المدمّرة تبقى بموافقتك.',
+                '⚠ Full access enabled: terminal, installs/downloads, services, registry, and mouse/keyboard control without prompts. Destructive commands still require approval.'
+              )
+            : tr(
+                'الصلاحية الكاملة: تنفيذ مباشر للأوامر القرائية والآمنة بدون ما يسألك عن كل خطوة. الأوامر الحساسة والمدمّرة تبقى بموافقتك.',
+                'Full access: runs read-only and safe commands directly without asking at every step. Sensitive and destructive commands still require approval.'
+              )}
         </span>
-        <Toggle checked={st.fullAccess} label={st.fullAccess ? 'كاملة ✓' : 'تلقائي آمن'} onChange={() => !unsupported && void window.api.computer.setFull(!st.fullAccess).then(setSt)} />
+        <Toggle checked={st.fullAccess} label={st.fullAccess ? tr('كاملة ✓', 'Full ✓') : tr('تلقائي آمن', 'Safe auto')} onChange={() => !unsupported && void window.api.computer.setFull(!st.fullAccess).then(setSt)} />
       </div>
 
       {st.enabled && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
           <span className="flex-1">
             {st.autoApprove
-              ? 'موافقة تلقائية مفعّلة: البرنامج بينفّذ بدون ما يسألك (المحجوب يبقى محجوب).'
+              ? tr('موافقة تلقائية مفعّلة: البرنامج بينفّذ بدون ما يسألك (المحجوب يبقى محجوب).', 'Auto-approve enabled: executes without asking (blocked actions remain blocked).')
               : st.sessionAllowed
-                ? 'الموافقة لكل الجلسة مفعّلة (ما رح يسألك مرة تانية).'
-                : 'كل إجراء بيطلب موافقتك.'}
+                ? tr('الموافقة لكل الجلسة مفعّلة (ما رح يسألك مرة تانية).', 'Session-wide approval enabled (will not ask again).')
+                : tr('كل إجراء بيطلب موافقتك.', 'Every action requires your approval.')}
           </span>
           <div className="flex items-center gap-2">
             <button onClick={() => void window.api.computer.setAuto(!st.autoApprove).then(setSt)} className={ghostBtn + ' !py-1 !text-xs'}>
-              {st.autoApprove ? 'رجّع السؤال' : 'فعّل الموافقة التلقائية'}
+              {st.autoApprove ? tr('رجّع السؤال', 'Ask again') : tr('فعّل الموافقة التلقائية', 'Enable auto-approve')}
             </button>
             {st.sessionAllowed && (
               <button onClick={() => void reset()} className={ghostBtn + ' !py-1 !text-xs'}>
-                إلغاء موافقة الجلسة
+                {tr('إلغاء موافقة الجلسة', 'Revoke session approval')}
               </button>
             )}
           </div>
@@ -79,17 +90,20 @@ export function ComputerPanel() {
 
       {(st.alwaysAllow?.length ?? 0) > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
-          <span>موافق عليها دايماً (ما بنسألك عنها): {st.alwaysAllow?.join('، ')}</span>
+          <span>{tr('موافق عليها دايماً (ما بنسألك عنها): ', 'Always allowed (no prompts): ')}{st.alwaysAllow?.join(tr('، ', ', '))}</span>
           <button onClick={() => void window.api.computer.clearAlways().then(setSt)} className={ghostBtn + ' !py-1 !text-xs'}>
-            رجّع السؤال عنها
+            {tr('رجّع السؤال عنها', 'Reset prompts')}
           </button>
         </div>
       )}
 
       <div className="rounded-xl border border-outline bg-surface2 px-3 py-2.5 text-xs">
-        <div className="font-medium text-fg">التطبيقات المسموحة للكتابة والضغط</div>
+        <div className="font-medium text-fg">{tr('التطبيقات المسموحة للكتابة والضغط', 'Apps allowed for typing & clicking')}</div>
         <p className="mt-0.5 text-[11px] text-muted">
-          أي تطبيق مو بالقائمة بيسألك قبل ما الوكيل يكتب أو يضغط فيه. تطبيقات كلمات السر وregedit ممنوعة دايماً.
+          {tr(
+            'أي تطبيق مو بالقائمة بيسألك قبل ما الوكيل يكتب أو يضغط فيه. تطبيقات كلمات السر وregedit ممنوعة دايماً.',
+            'Any app not on the list will ask before the agent types or clicks in it. Password managers and regedit are always blocked.'
+          )}
         </p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {apps.defaults.map((a) => (
@@ -100,7 +114,7 @@ export function ComputerPanel() {
           {apps.extra.map((a) => (
             <span key={a} dir="ltr" className="flex items-center gap-1 rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-[11px] text-success">
               {a}
-              <button onClick={() => void delApp(a)} aria-label={'حذف ' + a} className="hover:text-danger">
+              <button onClick={() => void delApp(a)} aria-label={tr('حذف ', 'Remove ') + a} className="hover:text-danger">
                 ×
               </button>
             </span>
@@ -113,19 +127,24 @@ export function ComputerPanel() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') void addApp()
             }}
-            placeholder="اسم التطبيق (مثلاً telegram)"
+            placeholder={tr('اسم التطبيق (مثلاً telegram)', 'App name (e.g. telegram)')}
             className={inputCls + ' !py-1 !text-xs'}
           />
           <button onClick={() => void addApp()} className={ghostBtn + ' shrink-0 !py-1 !text-xs'}>
-            ضيف
+            {tr('ضيف', 'Add')}
           </button>
         </div>
       </div>
 
-      <ul className="list-disc space-y-1 pr-5 text-[11px] text-muted">
-        <li>الأوامر للقراءة بس (Get-*, dir...) بتشتغل مباشرة، وغيرها بيسألك.</li>
-        <li>بدون الصلاحية الكاملة محجوب: الحذف، حذف الريجستري، التنزيل، وتغيير سياسات النظام. الإطفاء وإعادة التشغيل والسكون بأداة الطاقة وبتسألك قبل التنفيذ.</li>
-        <li>ما بيتعامل مع نوافذ UAC وكلمات السر وأمان ويندوز، ولا بيقرأ ملفات المفاتيح.</li>
+      <ul className="list-disc space-y-1 ps-5 text-[11px] text-muted">
+        <li>{tr('الأوامر للقراءة بس (Get-*, dir...) بتشتغل مباشرة، وغيرها بيسألك.', 'Read-only commands (Get-*, dir...) run directly; others ask first.')}</li>
+        <li>
+          {tr(
+            'بدون الصلاحية الكاملة محجوب: الحذف، حذف الريجستري، التنزيل، وتغيير سياسات النظام. الإطفاء وإعادة التشغيل والسكون بأداة الطاقة وبتسألك قبل التنفيذ.',
+            'Without full access, deletes, registry removal, downloads, and system policy changes are blocked. Shutdown, restart, and sleep use the power tool and ask before running.'
+          )}
+        </li>
+        <li>{tr('ما بيتعامل مع نوافذ UAC وكلمات السر وأمان ويندوز، ولا بيقرأ ملفات المفاتيح.', 'Never interacts with UAC prompts, passwords, or Windows Security, and never reads key files.')}</li>
       </ul>
     </div>
   )

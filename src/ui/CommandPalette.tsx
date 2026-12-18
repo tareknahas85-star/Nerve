@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MessageSquare, Search, Sparkles, SquarePen } from 'lucide-react'
+import { useLang } from './language-context'
 
 type Item = { id: string; label: string; hint: string; icon: 'page' | 'chat' | 'action'; run: () => void }
 
@@ -16,6 +17,7 @@ export function CommandPalette({
   onOpenConv: (id: string) => void
   onNewChat: () => void
 }) {
+  const { tr, dir } = useLang()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
@@ -44,12 +46,12 @@ export function CommandPalette({
       f()
     }
     return [
-      { id: 'new', label: 'محادثة جديدة', hint: 'إجراء', icon: 'action', run: done(onNewChat) },
-      { id: 'whatsnew', label: 'شو الجديد بهالنسخة', hint: 'إجراء', icon: 'action', run: done(() => window.dispatchEvent(new Event('air:whatsnew'))) },
-      ...pages.map((p) => ({ id: 'p-' + p.id, label: p.label, hint: 'صفحة', icon: 'page' as const, run: done(() => onPage(p.id)) })),
-      ...convs.map((c) => ({ id: 'c-' + c.id, label: c.title, hint: 'محادثة', icon: 'chat' as const, run: done(() => onOpenConv(c.id)) }))
+      { id: 'new', label: tr('محادثة جديدة', 'New chat'), hint: tr('إجراء', 'Action'), icon: 'action', run: done(onNewChat) },
+      { id: 'whatsnew', label: tr('شو الجديد بهالنسخة', "What's new in this version"), hint: tr('إجراء', 'Action'), icon: 'action', run: done(() => window.dispatchEvent(new Event('air:whatsnew'))) },
+      ...pages.map((p) => ({ id: 'p-' + p.id, label: p.label, hint: tr('صفحة', 'Page'), icon: 'page' as const, run: done(() => onPage(p.id)) })),
+      ...convs.map((c) => ({ id: 'c-' + c.id, label: c.title, hint: tr('محادثة', 'Chat'), icon: 'chat' as const, run: done(() => onOpenConv(c.id)) }))
     ]
-  }, [pages, convs, onPage, onOpenConv, onNewChat])
+  }, [pages, convs, onPage, onOpenConv, onNewChat, tr])
 
   const needle = q.trim().toLowerCase()
   const shown = (needle ? items.filter((i) => i.label.toLowerCase().includes(needle)) : items).slice(0, 30)
@@ -58,7 +60,7 @@ export function CommandPalette({
   if (!open) return null
   const Icon = { page: Sparkles, chat: MessageSquare, action: SquarePen }
   return (
-    <div data-side-overlay className="fixed inset-0 z-[70] flex items-start justify-center bg-black/50 p-4 pt-[12vh]" dir="rtl" onClick={() => setOpen(false)}>
+    <div data-side-overlay className="fixed inset-0 z-[70] flex items-start justify-center bg-black/50 p-4 pt-[12vh]" dir={dir} onClick={() => setOpen(false)}>
       <div className="w-full max-w-lg overflow-hidden rounded-card bg-surface text-fg shadow-card ring-1 ring-outline" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 border-b border-outline px-4 py-3">
           <Search size={16} className="shrink-0 text-muted" />
@@ -76,14 +78,14 @@ export function CommandPalette({
                 setSel((s) => Math.max(s - 1, 0))
               } else if (e.key === 'Enter') shown[sel]?.run()
             }}
-            placeholder="دوّر على محادثة أو صفحة أو إجراء…"
+            placeholder={tr('دوّر على محادثة أو صفحة أو إجراء…', 'Search chats, pages, or actions…')}
             className="w-full bg-transparent text-sm outline-none placeholder:text-muted"
             dir="auto"
           />
           <kbd className="shrink-0 rounded border border-outline px-1.5 text-[10px] text-muted">Esc</kbd>
         </div>
         <div className="max-h-[50vh] overflow-y-auto py-1">
-          {shown.length === 0 && <div className="px-4 py-8 text-center text-sm text-muted">ما لقيت شي.</div>}
+          {shown.length === 0 && <div className="px-4 py-8 text-center text-sm text-muted">{tr('ما لقيت شي.', 'Nothing found.')}</div>}
           {shown.map((it, i) => {
             const I = Icon[it.icon]
             return (

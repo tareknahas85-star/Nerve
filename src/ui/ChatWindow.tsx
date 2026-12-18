@@ -7,7 +7,7 @@ import { captureVoiceUtterance } from './voice-capture'
 import { ArrowUp, AudioLines, Check, Copy, FileText, Headphones, Ear, Volume2, FolderOpen, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Play, RotateCcw, Sparkles, Split, Square, Video as VideoIcon, X } from 'lucide-react'
 import { AgentPanel } from './chat/AgentPanel'
 import { Avatar } from './chat/ChatAvatars'
-import { AGENT_TAG, PERSONAS, attBlock, currentTimeMs, parseMeta, pickerForMode, type AgentCard, type PersonaId, type Stats } from './chat/chat-helpers'
+import { AGENT_TAG, attBlock, currentTimeMs, getPersonas, parseMeta, pickerForMode, type AgentCard, type PersonaId, type Stats } from './chat/chat-helpers'
 import { LiveToolFeed } from './chat/LiveToolFeed'
 import { mergeToolEvent, type LiveToolItem } from './chat/live-tool-utils'
 import { LiveStepCard } from './chat/LiveStepCard'
@@ -22,10 +22,11 @@ import { Chip } from './components/ui'
 import { FileChips } from './FileChips'
 import type { AttachmentInfo, ChatMode, PlanStepInfo, ProjectInfo, StoredMessage } from '../preload/index.d'
 import { brandOf } from '../core/brands'
+import { getCurrentLang, useLang } from './language-context'
 
 type ChatMessage = StoredMessage
 
-function spendBadge(m: { model: string; saved: string; stats: Stats | null }): { label: string; cls: string; tip: string } {
+function spendBadge(m: { model: string; saved: string; stats: Stats | null }, tr: (ar: string, en: string) => string): { label: string; cls: string; tip: string } {
   const kind: 'free' | 'personal' | 'key' =
     m.stats?.spendKind ??
     (m.saved.includes('اشتراكك') || m.model.includes('حسابك') || m.model.includes('حساب شخصي')
@@ -35,22 +36,22 @@ function spendBadge(m: { model: string; saved: string; stats: Stats | null }): {
         : 'key')
   if (kind === 'free') {
     return {
-      label: '🟢 مجاني',
+      label: tr('🟢 مجاني', '🟢 Free'),
       cls: 'border border-emerald-500/30 bg-emerald-500/10 font-medium text-emerald-600 dark:text-emerald-400',
-      tip: 'مجاني بالكامل (0$) — لم يُسحب شيء من مفاتيحك المدفوعة'
+      tip: tr('مجاني بالكامل (0$) — لم يُسحب شيء من مفاتيحك المدفوعة', 'Completely free ($0) — nothing charged to your paid keys')
     }
   }
   if (kind === 'personal') {
     return {
-      label: '🔵 رصيد اشتراكك الأسبوعي',
+      label: tr('🔵 رصيد اشتراكك الأسبوعي', '🔵 Weekly Subscription Quota'),
       cls: 'border border-sky-500/30 bg-sky-500/10 font-medium text-sky-600 dark:text-sky-400',
-      tip: 'تم الرد من رصيد اشتراكك الشخصي المسجّل مباشرة (0$ من المفاتيح)'
+      tip: tr('تم الرد من رصيد اشتراكك الشخصي المسجّل مباشرة (0$ من المفاتيح)', 'Answered directly from your signed-in personal subscription (0$ API cost)')
     }
   }
   return {
-    label: '🟡 مفتاح API مدفوع',
+    label: tr('🟡 مفتاح API مدفوع', '🟡 Paid API Key'),
     cls: 'border border-amber-500/30 bg-amber-500/10 font-medium text-amber-600 dark:text-amber-400',
-    tip: 'تم الرد باستخدام مفتاح API مدفوع'
+    tip: tr('تم الرد باستخدام مفتاح API مدفوع', 'Answered using a paid API key')
   }
 }
 
@@ -100,7 +101,7 @@ async function speakText(text: string, h: { onPlay?: () => void; onNote?: (n: st
   }
   const r = await window.api.voice.speak(text.slice(0, 1200))
   if (my !== speechToken) return { ok: true }
-  if (!r.ok || !r.url) return { ok: false, error: r.error ?? 'ما قدرت أقرأ' }
+  if (!r.ok || !r.url) return { ok: false, error: r.error ?? (getCurrentLang() === 'en' ? 'Could not read aloud' : 'ما قدرت أقرأ') }
   if (r.note) h.onNote?.(r.note)
   h.onPlay?.()
   await playUrl(r.url)
@@ -116,6 +117,7 @@ function playSpeech(text: string, skip: { current: (() => void) | null }): Promi
 }
 
 function MsgFooter({ text, at, onFork }: { text: string; at?: number; onFork?: () => void }): ReactElement {
+  const { isEn, tr } = useLang()
   const [ok, setOk] = useState(false)
   const [say, setSay] = useState<'' | 'load' | 'play'>('')
   const [sayErr, setSayErr] = useState('')
@@ -138,7 +140,7 @@ function MsgFooter({ text, at, onFork }: { text: string; at?: number; onFork?: (
     setSay('load'); setSayErr('')
     const r = await speakText(text, { onPlay: () => setSay('play'), onNote: (n) => setSayErr(n) })
     setSay('')
-    if (!r.ok) setSayErr(r.error ?? 'ما قدرت أقرأ')
+    if (!r.ok) setSayErr(r.error ?? tr('ما قدرت أقرأ', 'Could not read aloud'))
   }
   const copy = async (): Promise<void> => {
     try {
@@ -156,28 +158,29 @@ function MsgFooter({ text, at, onFork }: { text: string; at?: number; onFork?: (
   }
   return (
     <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted">
-      <button onClick={copy} title="انسخ الرسالة كاملة" aria-label="انسخ الرسالة كاملة" className="rounded-full p-1 hover:bg-surface2">
+      <button onClick={copy} title={tr('انسخ الرسالة كاملة', 'Copy full message')} aria-label={tr('انسخ الرسالة كاملة', 'Copy full message')} className="rounded-full p-1 hover:bg-surface2">
         {ok ? <Check size={13} /> : <Copy size={13} />}
       </button>
       {onFork && (
-        <button type="button" onClick={onFork} title="فرّع المحادثة من هنا (Fork)" aria-label="فرّع المحادثة من هنا" className="rounded-full p-1 hover:bg-surface2 hover:text-primary">
+        <button type="button" onClick={onFork} title={tr('فرّع المحادثة من هنا (Fork)', 'Fork conversation from here')} aria-label={tr('فرّع المحادثة من هنا', 'Fork conversation from here')} className="rounded-full p-1 hover:bg-surface2 hover:text-primary">
           <Split size={13} />
         </button>
       )}
-      <button type="button" onClick={() => void exportMinutes()} title="تصدير كمحضر Word (DOCX)" aria-label="تصدير كمحضر Word" className="rounded-full p-1 hover:bg-surface2 hover:text-primary">
+      <button type="button" onClick={() => void exportMinutes()} title={tr('تصدير كمحضر Word (DOCX)', 'Export as Word minutes (DOCX)')} aria-label={tr('تصدير كمحضر Word', 'Export as Word minutes')} className="rounded-full p-1 hover:bg-surface2 hover:text-primary">
         {exp === 'busy' ? <Loader2 size={13} className="animate-spin" /> : exp === 'ok' ? <Check size={13} className="text-success" /> : <FileText size={13} />}
       </button>
-      <button onClick={() => void speak()} title="اقرأ بصوت" aria-label="اقرأ بصوت" className="rounded-full p-1 hover:bg-surface2">
+      <button onClick={() => void speak()} title={tr('اقرأ بصوت', 'Read aloud')} aria-label={tr('اقرأ بصوت', 'Read aloud')} className="rounded-full p-1 hover:bg-surface2">
         {say === 'load' ? <Loader2 size={13} className="animate-spin" /> : <Volume2 size={13} className={say === 'play' ? 'text-primary' : ''} />}
       </button>
       {sayErr ? <span className="text-warning">{sayErr}</span> : null}
-      {at ? <span>{new Date(at).toLocaleString('ar', { dateStyle: 'medium', timeStyle: 'short' })}</span> : null}
+      {at ? <span>{new Date(at).toLocaleString(isEn ? 'en-US' : 'ar', { dateStyle: 'medium', timeStyle: 'short' })}</span> : null}
     </div>
   )
 }
 
 // تفاصيل التنفيذ: مين رد، ومين فشل وليش، والوقت. مخفية افتراضياً، بتنفتح بالضغط.
 function ExecDetails({ meta }: { meta: string }): ReactElement {
+  const { tr } = useLang()
   const m = parseMeta(meta)
   const st = m.stats as unknown as { failures?: { model: string; reason: string }[]; why?: string; complexity?: string; totalMs?: number; plan?: string[] } | null
   const failures = st?.failures ?? []
@@ -185,11 +188,13 @@ function ExecDetails({ meta }: { meta: string }): ReactElement {
   return (
     <details className="mt-3 rounded-lg border border-outline bg-surface2/60 p-3 text-[12px] leading-6">
       <summary className="cursor-pointer select-none font-semibold text-muted">
-        🔍 شو صار بالخلفية {plan.length ? `· خطة من ${plan.length} خطوات ` : ''}{failures.length ? `(${failures.length} تحويل)` : '(بدون تحويلات)'}
+        {tr('🔍 شو صار بالخلفية', '🔍 Behind the scenes')}{' '}
+        {plan.length ? tr(`· خطة من ${plan.length} خطوات `, `· ${plan.length}-step plan `) : ''}
+        {failures.length ? tr(`(${failures.length} تحويل)`, `(${failures.length} fallbacks)`) : tr('(بدون تحويلات)', '(no fallbacks)')}
       </summary>
       {plan.length > 0 && (
         <div className="mt-2 rounded-lg border border-primary/20 bg-primary/5 p-2 text-[11px]">
-          <div className="mb-1 font-semibold text-primary">🗺️ خطة المنسّق (Orchestrator):</div>
+          <div className="mb-1 font-semibold text-primary">{tr('🗺️ خطة المنسّق (Orchestrator):', '🗺️ Orchestrator plan:')}</div>
           <ol className="list-decimal space-y-0.5 ps-5">
             {plan.map((step, idx) => (
               <li key={idx}>{step}</li>
@@ -209,25 +214,26 @@ function ExecDetails({ meta }: { meta: string }): ReactElement {
         <li className="flex gap-2">
           <span>✅</span>
           <span>
-            الرد من <span dir="ltr" className="font-mono">{m.model}</span>
-            {m.tools.length > 0 && ` · أدوات: ${m.tools.length}`}
+            {tr('الرد من', 'Reply from')} <span dir="ltr" className="font-mono">{m.model}</span>
+            {m.tools.length > 0 && tr(` · أدوات: ${m.tools.length}`, ` · tools: ${m.tools.length}`)}
           </span>
         </li>
       </ul>
       <div className="mt-2 text-muted">
-        {st?.complexity && <span>التعقيد: {st.complexity} · </span>}
-        {st?.totalMs ? <span>الوقت: {(st.totalMs / 1000).toFixed(1)}s · </span> : null}
+        {st?.complexity && <span>{tr('التعقيد:', 'Complexity:')} {st.complexity} · </span>}
+        {st?.totalMs ? <span>{tr('الوقت:', 'Time:')} {(st.totalMs / 1000).toFixed(1)}s · </span> : null}
         {m.saved && <span>{m.saved} · </span>}
-        {st?.why && <span>السبب: {st.why}</span>}
+        {st?.why && <span>{tr('السبب:', 'Reason:')} {st.why}</span>}
       </div>
-      {m.council && <div className="mt-1">🏛️ المجلس: {m.council}</div>}
+      {m.council && <div className="mt-1">{tr('🏛️ المجلس:', '🏛️ Council:')} {m.council}</div>}
     </details>
   )
 }
 
 function MetaBar({ meta }: { meta: string }): ReactElement {
+  const { tr } = useLang()
   const m = parseMeta(meta)
-  const b = spendBadge(m)
+  const b = spendBadge(m, tr)
   return (
     <>
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -240,7 +246,7 @@ function MetaBar({ meta }: { meta: string }): ReactElement {
       {m.skill && m.skill !== 'none' && <Chip cls="bg-primary/10 text-primary">{m.skill}</Chip>}
       {m.tools.length > 0 && (
         <Chip cls="bg-surface2 text-muted">
-          <span title={m.tools.join('، ')} dir="ltr">
+          <span title={m.tools.join(tr('، ', ', '))} dir="ltr">
             🔧 {m.tools.slice(0, 3).map((x) => x.replace(/^mcp__/, '').replace(/__/g, ' › ')).join(' · ')}
             {m.tools.length > 3 ? `  +${m.tools.length - 3}` : ''}
           </span>
@@ -254,6 +260,7 @@ function MetaBar({ meta }: { meta: string }): ReactElement {
 }
 
 function StatusChips(): ReactElement | null {
+  const { tr } = useLang()
   // 5.21.45: internet / provider health chip (Net-Watch idea): green = fine, yellow = slow, red = no internet or a provider is down.
   const [net, setNet] = useState<Awaited<ReturnType<typeof window.api.net.probe>> | null>(null)
   const [offline, setOffline] = useState(typeof navigator !== 'undefined' && !navigator.onLine)
@@ -293,20 +300,20 @@ function StatusChips(): ReactElement | null {
   }, [])
   if (!st) return null
   const nv: { dot: string; label: string; tip: string } | null = offline
-    ? { dot: 'bg-danger', label: 'النت مقطوع', tip: 'الجهاز مو متصل بالشبكة' }
+    ? { dot: 'bg-danger', label: tr('النت مقطوع', 'Offline'), tip: tr('الجهاز مو متصل بالشبكة', 'Device is not connected to a network') }
     : !net
       ? null
       : {
           dot: net.verdict === 'ok' ? 'bg-success' : net.verdict === 'slow' ? 'bg-warning' : 'bg-danger',
           label:
             net.verdict === 'ok'
-              ? 'النت شغّال'
+              ? tr('النت شغّال', 'Online')
               : net.verdict === 'slow'
-                ? 'النت بطيء'
+                ? tr('النت بطيء', 'Slow network')
                 : net.verdict === 'internet-down'
-                  ? 'النت مقطوع'
-                  : 'واقع: ' + net.down.join('، '),
-          tip: net.message + '\n' + net.results.map((r) => r.name + ': ' + (r.ok ? r.ms + 'ms' : r.error ?? 'فشل')).join('\n')
+                  ? tr('النت مقطوع', 'Offline')
+                  : tr('واقع: ', 'Down: ') + net.down.join(tr('، ', ', ')),
+          tip: net.message + '\n' + net.results.map((r) => r.name + ': ' + (r.ok ? r.ms + 'ms' : r.error ?? tr('فشل', 'failed'))).join('\n')
         }
   const dot = (ok: boolean): string => (ok ? 'bg-success' : 'bg-danger')
   const item = (ok: boolean, label: string): ReactElement => (
@@ -325,9 +332,14 @@ function StatusChips(): ReactElement | null {
       )}
       {item(st.key, 'OpenRouter')}
       {item(st.ollama, 'Ollama')}
-      {item(st.localMaster, 'Orchestrator محلي')}
+      {item(st.localMaster, tr('Orchestrator محلي', 'Local Orchestrator'))}
       {item(st.mcpTotal === 0 || st.mcpOn > 0, `MCP ${st.mcpOn}/${st.mcpTotal}`)}
-      {item(!st.free.limited && st.free.count < st.free.limit - 5, st.free.limited ? '🆓 OpenRouter المجاني خلص اليوم (باقي المزودين شغّالين)' : `🆓 OpenRouter المجاني ${st.free.count}/${st.free.limit} اليوم`)}
+      {item(
+        !st.free.limited && st.free.count < st.free.limit - 5,
+        st.free.limited
+          ? tr('🆓 OpenRouter المجاني خلص اليوم (باقي المزودين شغّالين)', '🆓 OpenRouter free limit reached today (other providers active)')
+          : tr(`🆓 OpenRouter المجاني ${st.free.count}/${st.free.limit} اليوم`, `🆓 OpenRouter Free ${st.free.count}/${st.free.limit} today`)
+      )}
     </>
   )
 }
@@ -355,6 +367,7 @@ export function ChatWindow({
   onSaved: (id: string, title?: string) => void
   onFork?: (conv: { id: string; title: string; projectId: string | null; messages: ChatMessage[] }) => void
 }): ReactElement {
+  const { isEn, dir, tr } = useLang()
   // F17: the unsent draft is saved per tab as you type, so a crash or quit never loses it.
   const draftKey = 'air.draft.v1.' + tabId
   // وضع المنسّق (Orchestrator) لكل تبويب ولكل وضع محادثة: تلقائي / تخطيط عميق / مباشر بدون منسّق.
@@ -445,7 +458,8 @@ export function ChatWindow({
   }
   const [enhancing, setEnhancing] = useState(false)
   const [enhanceErr, setEnhanceErr] = useState('')
-  const curPersona = PERSONAS.find((p) => p.id === persona) ?? PERSONAS[0]
+  const personas = useMemo(() => getPersonas(isEn), [isEn])
+  const curPersona = personas.find((p) => p.id === persona) ?? personas[0]
   // 5.21.38: رسالة جديدة أثناء الشغل: ابعتها دغري للشغّال (بدون وقف) أو خلّيها بالطابور لحد ما يخلص.
   type Pending = { typed: string; shown: string; toModel: string }
   const [queue, setQueue] = useState<Pending[]>([])
@@ -506,7 +520,11 @@ export function ChatWindow({
   const messagesRef = useRef(messages)
   const sendVoiceRef = useRef<(t: string) => Promise<void>>(async () => undefined)
   const sendVoice = async (txt: string): Promise<void> => {
-    const toModel = txt + '\n\n[وضع محادثة صوتية: جاوب بالشامي بجمل قصيرة وطبيعية متل الحكي، بدون جداول أو قوائم أو رموز أو روابط.]'
+    const toModel =
+      txt +
+      (isEn
+        ? '\n\n[Voice conversation mode: reply in short, natural spoken sentences, with no tables, lists, symbols, or links.]'
+        : '\n\n[وضع محادثة صوتية: جاوب بالشامي بجمل قصيرة وطبيعية متل الحكي، بدون جداول أو قوائم أو رموز أو روابط.]')
     lastTypedRef.current = txt
     lastUserRef.current = toModel
     const withUser = [...messagesRef.current, { role: 'user' as const, content: txt, at: currentTimeMs() }]
@@ -560,8 +578,13 @@ export function ChatWindow({
         projectId: project?.id ?? null,
         onTool: async (request) => {
           lastReplyRef.current = ''
-          await sendVoiceRef.current(request + '\n\n[بعد التنفيذ تأكّد فعلياً من النتيجة (قائمة العمليات أو لقطة للشاشة) وبلّغ بصدق إذا ما نجح.]')
-          return lastReplyRef.current || 'تم التنفيذ بدون ردّ نصي'
+          await sendVoiceRef.current(
+            request +
+              (isEn
+                ? '\n\n[After execution, actually verify the result (process list or screenshot) and report honestly if it did not succeed.]'
+                : '\n\n[بعد التنفيذ تأكّد فعلياً من النتيجة (قائمة العمليات أو لقطة للشاشة) وبلّغ بصدق إذا ما نجح.]')
+          )
+          return lastReplyRef.current || tr('تم التنفيذ بدون ردّ نصي', 'Executed with no text reply')
         },
         onState: (s) => setTalk(s),
         onTurn: (u, m) => {
@@ -583,7 +606,7 @@ export function ChatWindow({
         return
       }
       setTalk('')
-      setMessages([...messagesRef.current, { role: 'assistant', content: 'تعذّر Gemini Live (' + (lr.error ?? '') + '). رح استعمل الوضع المحلي.', at: Date.now() }])
+      setMessages([...messagesRef.current, { role: 'assistant', content: tr('تعذّر Gemini Live (' + (lr.error ?? '') + '). رح استعمل الوضع المحلي.', 'Gemini Live unavailable (' + (lr.error ?? '') + '). Falling back to local mode.'), at: Date.now() }])
     }
     try {
       talkStream.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
@@ -614,7 +637,7 @@ export function ChatWindow({
     let dead = false
     void startWake(() => { if (!talkOn.current) void toggleTalkRef.current() }, setWakeInfo).then((r) => {
       if (dead) { r.stop(); return }
-      if (!r.ok) { setWakeErr(r.error ?? 'تعذّر تشغيل كلمة التنبيه'); setWakeOn(false); try { localStorage.setItem('wakeWord', '0') } catch { /* ignore */ } return }
+      if (!r.ok) { setWakeErr(r.error ?? tr('تعذّر تشغيل كلمة التنبيه', 'Could not start wake word')); setWakeOn(false); try { localStorage.setItem('wakeWord', '0') } catch { /* ignore */ } return }
       setWakeErr('')
       stop = r.stop
     })
@@ -647,7 +670,7 @@ export function ChatWindow({
     try {
       const title = a.name.replace(/\.[^.]+$/, '')
       const r = await window.api.minutes.export({ text: a.text, title, format, isTranscript: true })
-      if (r.ok && r.path) setMinutesNote({ ok: true, path: r.path, text: '✅ انحفظ محضر الاجتماع: ' + (r.title ?? title) })
+      if (r.ok && r.path) setMinutesNote({ ok: true, path: r.path, text: tr('✅ انحفظ محضر الاجتماع: ', '✅ Meeting minutes saved: ') + (r.title ?? title) })
       else if (r.error) setMinutesNote({ ok: false, text: '❌ ' + r.error })
     } finally {
       setMinutesBusy(false)
@@ -955,7 +978,7 @@ export function ChatWindow({
       if (r.cancelled) {
         const partial = streamRef.current.trim() ? streamRef.current : partialRef.current
         if (partial.trim()) {
-          next = [...base, { role: 'assistant', content: partial + '\n\n_⏹ انوقف_', at: Date.now() }]
+          next = [...base, { role: 'assistant', content: partial + '\n\n' + tr('_⏹ انوقف_', '_⏹ Stopped_'), at: Date.now() }]
         } else if (retry) {
           next = base
         } else {
@@ -992,9 +1015,9 @@ export function ChatWindow({
   }
 
   const buildMsg = (): Pending => {
-    const typed = input.trim() ? input : 'حلل الملفات المرفقة وقلي شو فيها.'
+    const typed = input.trim() ? input : tr('حلل الملفات المرفقة وقلي شو فيها.', 'Analyze the attached files and summarize what is inside.')
     const shown = atts.length ? typed + '\n\n' + atts.map((a) => '📎 ' + a.path).join('\n') : typed
-    const toModel = atts.length ? (typed + '\n\n[ملفات مرفقة من المستخدم]\n' + atts.map(attBlock).join('\n\n')).slice(0, 70000) : typed
+    const toModel = atts.length ? (typed + (isEn ? '\n\n[User attached files]\n' : '\n\n[ملفات مرفقة من المستخدم]\n') + atts.map(attBlock).join('\n\n')).slice(0, 70000) : typed
     return { typed, shown, toModel }
   }
 
@@ -1039,7 +1062,7 @@ export function ChatWindow({
       setQueue((q) => [...q, m])
       return
     }
-    injectedRef.current = [...injectedRef.current, { role: 'user', content: m.shown + '\n\n_↪ انبعتت أثناء الشغل_', at: Date.now() }]
+    injectedRef.current = [...injectedRef.current, { role: 'user', content: m.shown + '\n\n' + tr('_↪ انبعتت أثناء الشغل_', '_↪ Sent while running_'), at: Date.now() }]
     setInjected((x) => [...x, m.typed])
   }
 
@@ -1067,7 +1090,7 @@ export function ChatWindow({
 
   const handleResume = async (): Promise<void> => {
     if (loading) return
-    const t = 'كمّل من وين وقفت، وما تعيد اللي خلص.'
+    const t = tr('كمّل من وين وقفت، وما تعيد اللي خلص.', 'Continue from where you left off, and do not repeat what is already done.')
     lastTypedRef.current = t
     lastUserRef.current = t
     const w = [...messages, { role: 'user' as const, content: t, at: Date.now() }]
@@ -1090,7 +1113,7 @@ export function ChatWindow({
         setInput(r.text)
         taRef.current?.focus()
       } else {
-        setEnhanceErr(r.error ?? 'تعذّر تحسين الطلب')
+        setEnhanceErr(r.error ?? tr('تعذّر تحسين الطلب', 'Could not enhance prompt'))
       }
     } catch (e) {
       setEnhanceErr(e instanceof Error ? e.message : String(e))
@@ -1103,14 +1126,14 @@ export function ChatWindow({
     <div className={`${active ? 'flex' : 'hidden'} min-h-0 flex-1 flex-col bg-bg text-fg`}>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-outline bg-surface px-4 py-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold">{project ? 'ملف المشروع' : 'محادثة'}</span>
+          <span className="text-sm font-semibold">{project ? tr('ملف المشروع', 'Project') : tr('محادثة', 'Chat')}</span>
           {project && (
             <Chip cls="bg-primary/15 text-primary">
               <FolderOpen size={12} /> {project.name}
             </Chip>
           )}
           <div className="flex flex-wrap items-center gap-1 rounded-full border border-outline bg-bg p-0.5">
-            {PERSONAS.map((p) => (
+            {personas.map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -1139,10 +1162,10 @@ export function ChatWindow({
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
           {messages.length === 0 && !loading && (
             <div className="pt-8 text-center">
-              <div className="text-lg font-bold">شو حابب ننجز سوا اليوم؟</div>
-              <p className="mt-1 text-xs text-muted">اختار مجالك لتجهيز القوالب والأدوات المناسبة، أو اكتب طلبك مباشرة.</p>
+              <div className="text-lg font-bold">{tr('شو حابب ننجز سوا اليوم؟', 'What would you like to build today?')}</div>
+              <p className="mt-1 text-xs text-muted">{tr('اختار مجالك لتجهيز القوالب والأدوات المناسبة، أو اكتب طلبك مباشرة.', 'Pick your focus to load matching templates and tools, or type your request directly.')}</p>
               <div className="mx-auto mt-4 grid max-w-2xl gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                {PERSONAS.map((p) => (
+                {personas.map((p) => (
                   <button
                     key={p.id}
                     type="button"
@@ -1198,7 +1221,7 @@ export function ChatWindow({
                         onClick={() => setEditIdx(null)}
                         className="rounded-full border border-outline px-3 py-1 text-muted hover:bg-surface2"
                       >
-                        إلغاء
+                        {tr('إلغاء', 'Cancel')}
                       </button>
                       <button
                         type="button"
@@ -1216,19 +1239,19 @@ export function ChatWindow({
                         }}
                         className="rounded-full bg-primary px-3 py-1 text-white disabled:opacity-50"
                       >
-                        حفظ وإعادة إرسال
+                        {tr('حفظ وإعادة إرسال', 'Save & Resend')}
                       </button>
                     </div>
                   </div>
                 ) : (
                   <>
-                    <div className="max-w-full overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-[22px] rounded-te-md border border-outline/60 bg-bubble px-4 py-3 shadow-sm">{msg.content}</div>
+                    <div dir="auto" className="max-w-full overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-[22px] rounded-te-md border border-outline/60 bg-bubble px-4 py-3 shadow-sm">{msg.content}</div>
                     <div className="flex items-center justify-end gap-1.5">
                       {!loading && (
                         <button
                           type="button"
-                          title="تعديل وإعادة إرسال"
-                          aria-label="تعديل وإعادة إرسال"
+                          title={tr('تعديل وإعادة إرسال', 'Edit & Resend')}
+                          aria-label={tr('تعديل وإعادة إرسال', 'Edit & Resend')}
                           onClick={() => {
                             setEditIdx(i)
                             setEditText(msg.content)
@@ -1258,17 +1281,17 @@ export function ChatWindow({
                   <FileChips text={msg.content} />
                   {msg.meta && <MetaBar meta={msg.meta} />}
                   <MsgFooter text={msg.content} at={msg.at} onFork={!loading && onFork ? () => void forkFrom(i) : undefined} />
-                  {!msg.meta && i === messages.length - 1 && !loading && (msg.content.trimEnd().endsWith('_⏹ انوقف_') || msg.content.startsWith('Error:')) && (
+                  {!msg.meta && i === messages.length - 1 && !loading && (msg.content.trimEnd().endsWith('_⏹ انوقف_') || msg.content.trimEnd().endsWith('_⏹ Stopped_') || msg.content.startsWith('Error:')) && (
                     <div className="mt-2 flex items-center gap-2">
                       <button onClick={() => void handleResume()} className="flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[11px] text-white">
-                        <Play size={12} /> كمّل من وين وقفت
+                        <Play size={12} /> {tr('كمّل من وين وقفت', 'Continue from where you stopped')}
                       </button>
                     </div>
                   )}
                   {msg.meta && i === messages.length - 1 && !loading && (
                     <div className="mt-2 flex items-center gap-2">
                       <button onClick={() => handleRetry()} className="flex items-center gap-1 rounded-full border border-outline px-3 py-1 text-[11px] text-muted hover:bg-surface2">
-                        <RotateCcw size={12} /> جرّب بموديل تاني
+                        <RotateCcw size={12} /> {tr('جرّب بموديل تاني', 'Retry with another model')}
                       </button>
                       {retryNote && <span className="text-[11px] text-warning">{retryNote}</span>}
                     </div>
@@ -1336,7 +1359,7 @@ export function ChatWindow({
       >
         {skillCard && !loading && (
           <div className="mx-auto mb-2 max-w-3xl rounded-card border border-primary/40 bg-primary/5 p-3 text-xs">
-            <div className="mb-2 font-medium">المهمة كانت من {skillCard.tools.length} خطوات (أدوات). بدك أحفظها كسكيل لتتكرر أسهل؟</div>
+            <div className="mb-2 font-medium">{tr(`المهمة كانت من ${skillCard.tools.length} خطوات (أدوات). بدك أحفظها كسكيل لتتكرر أسهل؟`, `This task used ${skillCard.tools.length} tool steps. Save it as a reusable skill?`)}</div>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 dir="ltr"
@@ -1349,16 +1372,18 @@ export function ChatWindow({
                 className="rounded-full bg-primary px-3 py-1 text-white"
                 onClick={async () => {
                   const uniq = [...new Set(skillCard.tools)]
-                  const body = ['# ' + skillCard.request.slice(0, 80), '', 'استعمل هالسكيل لطلبات مشابهة لـ: ' + skillCard.request.slice(0, 300), '', 'الأدوات اللي اشتغلت المرة الماضية بالترتيب: ' + skillCard.tools.join(' ← '), '', 'الأدوات المميزة: ' + uniq.join('، '), '', 'مثال على الناتج:', skillCard.answer.slice(0, 600), '', '(مسودة انحفظت من محادثة؛ عدّلها من صفحة السكيلز.)'].join('\n')
+                  const body = isEn
+                    ? ['# ' + skillCard.request.slice(0, 80), '', 'Use this skill for requests similar to: ' + skillCard.request.slice(0, 300), '', 'Tools used in order: ' + skillCard.tools.join(' -> '), '', 'Unique tools: ' + uniq.join(', '), '', 'Example output:', skillCard.answer.slice(0, 600), '', '(Draft saved from a chat; edit it on the Skills page.)'].join('\n')
+                    : ['# ' + skillCard.request.slice(0, 80), '', 'استعمل هالسكيل لطلبات مشابهة لـ: ' + skillCard.request.slice(0, 300), '', 'الأدوات اللي اشتغلت المرة الماضية بالترتيب: ' + skillCard.tools.join(' ← '), '', 'الأدوات المميزة: ' + uniq.join('، '), '', 'مثال على الناتج:', skillCard.answer.slice(0, 600), '', '(مسودة انحفظت من محادثة؛ عدّلها من صفحة السكيلز.)'].join('\n')
                   const r = await window.api.skills.create(skillCard.name.trim(), body)
                   if (r.ok) setSkillCard(null)
-                  else setSkillCard({ ...skillCard, msg: r.error ?? 'فشل الحفظ' })
+                  else setSkillCard({ ...skillCard, msg: r.error ?? tr('فشل الحفظ', 'Failed to save') })
                 }}
               >
-                احفظ كسكيل
+                {tr('احفظ كسكيل', 'Save as Skill')}
               </button>
               <button className="rounded-full px-3 py-1 text-muted hover:bg-surface2" onClick={() => setSkillCard(null)}>
-                لا، شكراً
+                {tr('لا، شكراً', 'No, thanks')}
               </button>
               {skillCard.msg && <span className="text-danger">{skillCard.msg}</span>}
             </div>
@@ -1368,7 +1393,7 @@ export function ChatWindow({
           <div className="mx-auto mb-2 max-w-3xl rounded-card border border-primary/40 bg-primary/10 p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">
-                ⏳ سياسة المشروع «مجاني فقط»: انتظر {freeWait.left} ثانية للمحاولة التلقائية التالية ({freeWait.kind === 'quota' ? 'حد يومي/كوتا' : 'تهدئة سرعة'})
+                ⏳ {tr(`سياسة المشروع «مجاني فقط»: انتظر ${freeWait.left} ثانية للمحاولة التلقائية التالية (${freeWait.kind === 'quota' ? 'حد يومي/كوتا' : 'تهدئة سرعة'})`, `Project policy "Free only": waiting ${freeWait.left}s before next auto-retry (${freeWait.kind === 'quota' ? 'daily quota' : 'rate limit'})`)}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -1379,14 +1404,14 @@ export function ChatWindow({
                   }}
                   className="rounded-full bg-primary px-3 py-1 text-white hover:opacity-90"
                 >
-                  ⚡ جرّب هلأ
+                  {tr('⚡ جرّب هلأ', '⚡ Try now')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setFreeWait(null)}
                   className="rounded-full border border-outline px-3 py-1 text-muted hover:bg-surface2"
                 >
-                  إلغاء الانتظار
+                  {tr('إلغاء الانتظار', 'Cancel wait')}
                 </button>
               </div>
             </div>
@@ -1402,20 +1427,20 @@ export function ChatWindow({
           <div className="mx-auto mb-2 max-w-3xl rounded-card border border-warning/50 bg-warning/10 p-3 text-xs">
             <div className="mb-2 font-medium">
               {policyRefused
-                ? 'الموديلات القوية مشغولة، والطلب معقد فما نزّلناه تلقائياً.'
+                ? tr('الموديلات القوية مشغولة، والطلب معقد فما نزّلناه تلقائياً.', 'Strong models are busy and the task is complex, so we did not downgrade automatically.')
                 : mode.kind === 'model'
-                  ? 'الموديل المحدد ما رد.'
-                  : 'الموديلات المجانية خلصت أو ما ردت.'}{' '}
-              شو بتحب نعمل؟
+                  ? tr('الموديل المحدد ما رد.', 'The selected model did not respond.')
+                  : tr('الموديلات المجانية خلصت أو ما ردت.', 'Free models reached their limit or did not respond.')}{' '}
+              {tr('شو بتحب نعمل؟', 'What would you like to do?')}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {policyRefused ? (
                 <button className="rounded-full bg-warning px-3 py-1 text-white" onClick={() => handleRetry({ kind: 'auto' }, true)}>
-                  ⬇️ موافق، كمّل بموديل أخف (جواب أسرع وأقل جودة)
+                  {tr('⬇️ موافق، كمّل بموديل أخف (جواب أسرع وأقل جودة)', '⬇️ OK, continue with a lighter model (faster, lower quality)')}
                 </button>
               ) : (
                 <button className="rounded-full bg-primary px-3 py-1 text-white" onClick={() => handleRetry({ kind: 'auto' })}>
-                  ⚡ موافق، كمّل بالمدفوع (تلقائي) — مرة وحدة
+                  {tr('⚡ موافق، كمّل بالمدفوع (تلقائي) — مرة وحدة', '⚡ OK, continue with Paid (Auto) — once')}
                 </button>
               )}
               <select
@@ -1423,20 +1448,20 @@ export function ChatWindow({
                 value=""
                 onChange={(e) => e.target.value && handleRetry({ kind: 'model', id: e.target.value })}
               >
-                <option value="">🎯 اختار موديل…</option>
+                <option value="">{tr('🎯 اختار موديل…', '🎯 Choose a model…')}</option>
                 {picker.map((p) => (
                   <option key={p.value} value={p.value}>
-                    {p.label} ({p.tier === 'LOCAL' ? 'محلي' : p.tier === 'TIER_1_FREE' ? 'مجاني' : p.tier === 'SUBSCRIPTION' ? 'اشتراكك' : 'مدفوع'})
+                    {p.label} ({p.tier === 'LOCAL' ? tr('محلي', 'Local') : p.tier === 'TIER_1_FREE' ? tr('مجاني', 'Free') : p.tier === 'SUBSCRIPTION' ? tr('اشتراكك', 'Plan') : tr('مدفوع', 'Paid')})
                   </option>
                 ))}
               </select>
               {mode.kind !== 'free' && (
                 <button className="rounded-full border border-outline px-3 py-1" onClick={() => handleRetry({ kind: 'free' })}>
-                  🆓 جرّب المجاني
+                  {tr('🆓 جرّب المجاني', '🆓 Try Free')}
                 </button>
               )}
               <button className="rounded-full px-3 py-1 text-muted hover:bg-surface2" onClick={() => setNeedsChoice(false)}>
-                لا، خلص
+                {tr('لا، خلص', 'No, dismiss')}
               </button>
             </div>
           </div>
@@ -1448,8 +1473,8 @@ export function ChatWindow({
             onClick={() => setOrchFor(mode.kind, orchFor(mode.kind) === 'deep' ? 'auto' : 'deep')}
             title={
               orchFor(mode.kind) === 'deep'
-                ? 'التخطيط العميق شغّال: يحلّل ويخطّط ويراجع بعمق (اضغط للرجوع للتلقائي)'
-                : 'وضع تلقائي سريع وذكي عبر Orchestrator (اضغط لتفعيل التفكير العميق)'
+                ? tr('التخطيط العميق شغّال: يحلّل ويخطّط ويراجع بعمق (اضغط للرجوع للتلقائي)', 'Deep planning is ON: analyzes, plans, and reviews thoroughly (click to switch to Auto)')
+                : tr('وضع تلقائي سريع وذكي عبر Orchestrator (اضغط لتفعيل التفكير العميق)', 'Fast smart Auto mode via Orchestrator (click to enable Deep Thinking)')
             }
             className={
               orchFor(mode.kind) === 'deep'
@@ -1457,15 +1482,15 @@ export function ChatWindow({
                 : 'rounded-full border border-outline bg-surface px-2.5 py-0.5 text-[11px] text-fg hover:bg-surface2'
             }
           >
-            {orchFor(mode.kind) === 'deep' ? '🧠 تفكير عميق' : '⚡ تلقائي'}
+            {orchFor(mode.kind) === 'deep' ? tr('🧠 تفكير عميق', '🧠 Deep Thinking') : tr('⚡ تلقائي', '⚡ Auto')}
           </button>
           <button
             type="button"
             onClick={toggleCostLock}
             title={
               costLock === 'free-only'
-                ? 'قفل الصرف مفعّل: يستخدم المجاني ورصيد اشتراكاتك الأسبوعية فقط ويمنع المفاتيح المدفوعة نهائياً (اضغط للسماح بالمفاتيح عند الحاجة)'
-                : 'يبدأ بالمجاني ثم اشتراكاتك الأسبوعية، ويستأذنك قبل استخدام أي مفتاح API مدفوع (اضغط لقفل المفاتيح نهائياً)'
+                ? tr('قفل الصرف مفعّل: يستخدم المجاني ورصيد اشتراكاتك الأسبوعية فقط ويمنع المفاتيح المدفوعة نهائياً (اضغط للسماح بالمفاتيح عند الحاجة)', 'Spend lock ON: uses only free & weekly subscription quota and blocks paid API keys (click to allow keys when needed)')
+                : tr('يبدأ بالمجاني ثم اشتراكاتك الأسبوعية، ويستأذنك قبل استخدام أي مفتاح API مدفوع (اضغط لقفل المفاتيح نهائياً)', 'Starts with free then weekly subscriptions, and asks before using any paid API key (click to lock keys completely)')
             }
             className={
               costLock === 'free-only'
@@ -1473,19 +1498,19 @@ export function ChatWindow({
                 : 'rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-600 hover:bg-amber-500/20 dark:text-amber-400'
             }
           >
-            {costLock === 'free-only' ? '🔒 مجاني + اشتراكاتي فقط' : '⚡ المفاتيح مسموحة (باستئذان)'}
+            {costLock === 'free-only' ? tr('🔒 مجاني + اشتراكاتي فقط', '🔒 Free + My Plans only') : tr('⚡ المفاتيح مسموحة (باستئذان)', '⚡ Paid keys allowed (ask first)')}
           </button>
         </div>
         {prep > 0 && (
           <div className="mx-auto mb-1.5 flex max-w-3xl items-center gap-2 text-[11px] text-muted">
             <Loader2 size={12} className="animate-spin" />
-            <span>عم يجهّز الملفات (تفريغ الصوت أو تحضير المرفق)…</span>
+            <span>{tr('عم يجهّز الملفات (تفريغ الصوت أو تحضير المرفق)…', 'Preparing files (transcribing audio or preparing attachment)…')}</span>
             <button
               type="button"
               onClick={cancelPrep}
               className="inline-flex items-center gap-1 rounded-full border border-outline px-2 py-0.5 text-[10px] text-fg hover:border-danger hover:text-danger"
             >
-              <X size={10} /> إلغاء التحميل
+              <X size={10} /> {tr('إلغاء التحميل', 'Cancel upload')}
             </button>
           </div>
         )}
@@ -1503,13 +1528,13 @@ export function ChatWindow({
                     <img
                       src={a.previewUrl}
                       alt={a.name}
-                      title={`${a.name} — اضغط للتكبير`}
+                      title={`${a.name} — ${tr('اضغط للتكبير', 'Click to enlarge')}`}
                       onClick={() => setPreviewModal({ url: a.previewUrl!, name: a.name })}
                       className="h-full w-full cursor-zoom-in rounded-2xl border border-outline object-cover shadow-sm"
                     />
                     {a.pending && (
                       <span
-                        title="جاري تحليل تفاصيل الصورة بالخلفية (يمكنك الإرسال أو الإلغاء فوراً)"
+                        title={tr('جاري تحليل تفاصيل الصورة بالخلفية (يمكنك الإرسال أو الإلغاء فوراً)', 'Analyzing image details in background (you can send or cancel anytime)')}
                         className="absolute bottom-1 start-1 flex h-4 w-4 items-center justify-center rounded-full bg-bg/85 text-primary shadow"
                       >
                         <Loader2 size={10} className="animate-spin" />
@@ -1517,8 +1542,8 @@ export function ChatWindow({
                     )}
                     <button
                       type="button"
-                      aria-label={`إزالة ${a.name}`}
-                      title="إزالة الصورة"
+                      aria-label={tr(`إزالة ${a.name}`, `Remove ${a.name}`)}
+                      title={tr('إزالة الصورة', 'Remove image')}
                       onClick={() => removeAtt(a.path)}
                       className="absolute -end-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-outline bg-surface text-fg shadow hover:bg-danger hover:text-white"
                     >
@@ -1538,7 +1563,7 @@ export function ChatWindow({
                           type="button"
                           disabled={minutesBusy}
                           onClick={() => void exportAudioMinutes(a, 'docx')}
-                          title="تحويل التسجيل لمحضر اجتماع Word (DOCX)"
+                          title={tr('تحويل التسجيل لمحضر اجتماع Word (DOCX)', 'Convert recording to Word meeting minutes (DOCX)')}
                           className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 disabled:opacity-40"
                         >
                           {minutesBusy ? '…' : '📝 Word'}
@@ -1547,14 +1572,14 @@ export function ChatWindow({
                           type="button"
                           disabled={minutesBusy}
                           onClick={() => void exportAudioMinutes(a, 'md')}
-                          title="تصدير محضر الاجتماع كملف Markdown"
+                          title={tr('تصدير محضر الاجتماع كملف Markdown', 'Export meeting minutes as Markdown')}
                           className="rounded-full border border-outline bg-bg px-1.5 py-0.5 text-[10px] hover:bg-surface disabled:opacity-40"
                         >
                           MD
                         </button>
                       </>
                     )}
-                    <button type="button" aria-label="شيل المرفق" onClick={() => removeAtt(a.path)} className="rounded-full p-0.5 hover:bg-danger hover:text-white">
+                    <button type="button" aria-label={tr('شيل المرفق', 'Remove attachment')} onClick={() => removeAtt(a.path)} className="rounded-full p-0.5 hover:bg-danger hover:text-white">
                       <X size={11} />
                     </button>
                   </span>
@@ -1565,7 +1590,7 @@ export function ChatWindow({
                   <span>{minutesNote.text}</span>
                   {minutesNote.path && (
                     <button type="button" onClick={() => void window.api.files.open(minutesNote.path!)} className="underline">
-                      فتح الملف
+                      {tr('فتح الملف', 'Open file')}
                     </button>
                   )}
                   <button type="button" onClick={() => setMinutesNote(null)} className="opacity-70 hover:opacity-100">
@@ -1578,40 +1603,40 @@ export function ChatWindow({
           <div className="flex items-end gap-2">
           <button
             onClick={() => void pickFiles()}
-            title="إرفاق ملفات (صوت، Office، صور، PDF، نصوص...)"
-            aria-label="إرفاق ملفات"
+            title={tr('إرفاق ملفات (صوت، Office، صور، PDF، نصوص...)', 'Attach files (audio, Office, images, PDF, text...)')}
+            aria-label={tr('إرفاق ملفات', 'Attach files')}
             className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface2"
           >
             <Paperclip size={18} />
           </button>
           {talk && active && (
-            <div className="fixed bottom-36 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-outline bg-surface px-4 py-2 text-sm shadow-lg" dir="rtl">
+            <div className="fixed bottom-36 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-outline bg-surface px-4 py-2 text-sm shadow-lg" dir={dir}>
               <span className={'h-2.5 w-2.5 rounded-full ' + (talk === 'listen' ? 'animate-pulse bg-danger' : talk === 'think' ? 'animate-pulse bg-amber-500' : 'bg-green-500')} />
-              <span>{talk === 'listen' ? 'عم سمعك... احكي' : talk === 'think' ? 'عم فكّر...' : 'عم احكي...'}</span>
-              {talk === 'speak' && <button onClick={() => skipSpeech.current?.()} className="rounded-full border border-outline px-2 py-0.5 text-xs hover:bg-surface2">تخطّى</button>}
-              <button onClick={() => void toggleTalk()} className="rounded-full bg-danger px-2 py-0.5 text-xs text-white">وقّف المحادثة</button>
+              <span>{talk === 'listen' ? tr('عم سمعك... احكي', 'Listening... speak') : talk === 'think' ? tr('عم فكّر...', 'Thinking...') : tr('عم احكي...', 'Speaking...')}</span>
+              {talk === 'speak' && <button onClick={() => skipSpeech.current?.()} className="rounded-full border border-outline px-2 py-0.5 text-xs hover:bg-surface2">{tr('تخطّى', 'Skip')}</button>}
+              <button onClick={() => void toggleTalk()} className="rounded-full bg-danger px-2 py-0.5 text-xs text-white">{tr('وقّف المحادثة', 'End voice chat')}</button>
             </div>
           )}
           <button
             onClick={() => { const v = !wakeOn; setWakeOn(v); setWakeErr(''); try { localStorage.setItem('wakeWord', v ? '1' : '0') } catch { /* ignore */ } }}
-            title={wakeErr || (wakeOn ? 'كلمة التنبيه شغّالة: قول «سعاد» وبفتح المحادثة الصوتية (اضغط لتطفيها)' + (wakeInfo ? ' — ' + wakeInfo : '') : 'شغّل كلمة التنبيه (محلي): قول «سعاد» لفتح المحادثة الصوتية')}
-            aria-label="كلمة التنبيه"
+            title={wakeErr || (wakeOn ? tr('كلمة التنبيه شغّالة: قول «سعاد» وبفتح المحادثة الصوتية (اضغط لتطفيها)', 'Wake word active: say "Suaad" to start voice chat (click to disable)') + (wakeInfo ? ' — ' + wakeInfo : '') : tr('شغّل كلمة التنبيه (محلي): قول «سعاد» لفتح المحادثة الصوتية', 'Enable wake word (local): say "Suaad" to open voice chat'))}
+            aria-label={tr('كلمة التنبيه', 'Wake word')}
             className={'mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ' + (wakeErr ? 'text-danger' : wakeOn ? 'bg-green-500 text-white' : 'text-muted hover:bg-surface2')}
           >
             <Ear size={18} />
           </button>
           <button
             onClick={() => void toggleTalk()}
-            title={talk ? 'وقّف المحادثة الصوتية' : 'محادثة صوتية (احكي معي وبرد عليك بصوت)'}
-            aria-label="محادثة صوتية"
+            title={talk ? tr('وقّف المحادثة الصوتية', 'Stop voice chat') : tr('محادثة صوتية (احكي معي وبرد عليك بصوت)', 'Voice chat (talk to me and hear voice replies)')}
+            aria-label={tr('محادثة صوتية', 'Voice chat')}
             className={'mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ' + (talk ? 'bg-danger text-white' : 'text-muted hover:bg-surface2')}
           >
             <Headphones size={18} />
           </button>
           <button
             onClick={() => void toggleRec()}
-            title={rec ? 'وقّف التسجيل وفرّغو لنص' : 'فويس نوت (بيتفرّغ محلياً بـ Whisper)'}
-            aria-label="تسجيل صوت"
+            title={rec ? tr('وقّف التسجيل وفرّغو لنص', 'Stop recording & transcribe') : tr('فويس نوت (بيتفرّغ محلياً بـ Whisper)', 'Voice note (transcribed locally with Whisper)')}
+            aria-label={tr('تسجيل صوت', 'Record voice')}
             className={'mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ' + (rec ? 'animate-pulse bg-danger text-white' : 'text-muted hover:bg-surface2')}
           >
             <Mic size={18} />
@@ -1620,8 +1645,8 @@ export function ChatWindow({
             <button
               key={k}
               onClick={() => setMedia({ kind: k })}
-              title={k === 'image' ? 'توليد صورة' : k === 'video' ? 'توليد فيديو' : 'توليد صوت'}
-              aria-label={k === 'image' ? 'توليد صورة' : k === 'video' ? 'توليد فيديو' : 'توليد صوت'}
+              title={k === 'image' ? tr('توليد صورة', 'Generate image') : k === 'video' ? tr('توليد فيديو', 'Generate video') : tr('توليد صوت', 'Generate audio')}
+              aria-label={k === 'image' ? tr('توليد صورة', 'Generate image') : k === 'video' ? tr('توليد فيديو', 'Generate video') : tr('توليد صوت', 'Generate audio')}
               className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface2"
             >
               {k === 'image' ? <ImageIcon size={18} /> : k === 'video' ? <VideoIcon size={18} /> : <AudioLines size={18} />}
@@ -1646,8 +1671,8 @@ export function ChatWindow({
                 void handleSend()
               }
             }}
-            placeholder="اكتب طلبك هون…"
-            title="Enter بيبعت · Shift+Enter سطر جديد"
+            placeholder={tr('اكتب طلبك هون…', 'Type your request here…')}
+            title={tr('Enter بيبعت · Shift+Enter سطر جديد', 'Enter to send · Shift+Enter for new line')}
             className="min-h-[40px] max-h-40 flex-1 resize-none self-center overflow-y-hidden bg-transparent px-1 py-2.5 text-sm leading-5 outline-none placeholder:truncate placeholder:text-muted"
           />
           {loading ? (
@@ -1655,8 +1680,8 @@ export function ChatWindow({
               {(input.trim() || atts.length > 0) && prep === 0 && (
                 <button
                   onClick={() => setChoice(true)}
-                  aria-label="ابعت رسالة أثناء الشغل"
-                  title="ابعت رسالة أثناء الشغل (دغري أو بالطابور)"
+                  aria-label={tr('ابعت رسالة أثناء الشغل', 'Send message while running')}
+                  title={tr('ابعت رسالة أثناء الشغل (دغري أو بالطابور)', 'Send message while running (immediately or queued)')}
                   className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-white"
                 >
                   <ArrowUp size={18} />
@@ -1664,8 +1689,8 @@ export function ChatWindow({
               )}
               <button
                 onClick={handleStop}
-                aria-label="وقّف"
-                title="وقّف الطلب"
+                aria-label={tr('وقّف', 'Stop')}
+                title={tr('وقّف الطلب', 'Stop request')}
                 className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger text-white"
               >
                 <Square size={14} fill="currentColor" />
@@ -1678,8 +1703,8 @@ export function ChatWindow({
                   type="button"
                   disabled={enhancing}
                   onClick={() => void handleEnhance()}
-                  title="✨ حسّن صياغة طلبي بذكاء"
-                  aria-label="حسّن طلبي"
+                  title={tr('✨ حسّن صياغة طلبي بذكاء', '✨ Smartly enhance my prompt')}
+                  aria-label={tr('حسّن طلبي', 'Enhance my prompt')}
                   className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-primary transition hover:bg-primary/20 disabled:opacity-40"
                 >
                   {enhancing ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
@@ -1688,7 +1713,7 @@ export function ChatWindow({
               <button
                 onClick={handleSend}
                 disabled={(!input.trim() && !atts.length) || prep > 0}
-                aria-label="ابعت"
+                aria-label={tr('ابعت', 'Send')}
                 className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-opacity disabled:opacity-40"
               >
                 <ArrowUp size={18} />
@@ -1699,38 +1724,38 @@ export function ChatWindow({
         </div>
         {enhanceErr && <div className="mx-auto mt-1 max-w-3xl text-xs text-danger">{enhanceErr}</div>}
         {(choice || queue.length > 0 || injected.length > 0) && (
-          <div className="mt-2 flex flex-col gap-1 text-xs" dir="rtl">
+          <div className="mt-2 flex flex-col gap-1 text-xs" dir={dir}>
             {choice && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-outline bg-surface px-3 py-2">
-                <span>الشغّال لسا ماشي، شو بدك بهالرسالة؟</span>
+                <span>{tr('الشغّال لسا ماشي، شو بدك بهالرسالة؟', 'Worker is still running — what should we do with this message?')}</span>
                 <button onClick={() => void sendNow()} className="rounded-full bg-primary px-3 py-1 text-white">
-                  ابعتو دغري (بدون وقف)
+                  {tr('ابعتو دغري (بدون وقف)', 'Send immediately (no stop)')}
                 </button>
                 <button onClick={queueIt} className="rounded-full border border-outline px-3 py-1 hover:bg-surface2">
-                  استنّى يخلص الشغّال
+                  {tr('استنّى يخلص الشغّال', 'Wait until finished (queue)')}
                 </button>
                 <button onClick={() => setChoice(false)} className="px-2 text-muted">
-                  إلغاء
+                  {tr('إلغاء', 'Cancel')}
                 </button>
               </div>
             )}
             {injected.map((x, i) => (
               <div key={'inj' + i} className="flex items-center gap-2 rounded-lg bg-surface2 px-3 py-1">
                 <Check size={12} className="text-green-600" />
-                <span className="text-muted">انبعتت للشغّال:</span>
+                <span className="text-muted">{tr('انبعتت للشغّال:', 'Sent to worker:')}</span>
                 <span className="flex-1 truncate">{x}</span>
               </div>
             ))}
             {queue.map((q, i) => (
               <div key={'q' + i} className="flex items-center gap-2 rounded-lg bg-surface2 px-3 py-1">
-                <span className="text-muted">بالانتظار{queuePaused ? ' (متوقف)' : ''}:</span>
+                <span className="text-muted">{tr('بالانتظار', 'Queued')}{queuePaused ? tr(' (متوقف)', ' (paused)') : ''}:</span>
                 <span className="flex-1 truncate">{q.typed}</span>
                 {queuePaused && !loading && i === 0 && (
                   <button onClick={() => setQueuePaused(false)} className="rounded-full border border-outline px-2 py-0.5 hover:bg-surface">
-                    كمّل الطابور
+                    {tr('كمّل الطابور', 'Resume queue')}
                   </button>
                 )}
-                <button onClick={() => setQueue((qq) => qq.filter((_, j) => j !== i))} aria-label="إلغاء" className="text-muted hover:text-danger">
+                <button onClick={() => setQueue((qq) => qq.filter((_, j) => j !== i))} aria-label={tr('إلغاء', 'Cancel')} className="text-muted hover:text-danger">
                   <X size={12} />
                 </button>
               </div>
@@ -1749,7 +1774,7 @@ export function ChatWindow({
               const at = Date.now()
               const next: ChatMessage[] = [
                 ...messages,
-                { role: 'user', content: (kind === 'image' ? 'ولّد صورة: ' : kind === 'video' ? 'ولّد فيديو: ' : 'حوّل لصوت: ') + prompt, at },
+                { role: 'user', content: (kind === 'image' ? tr('ولّد صورة: ', 'Generate image: ') : kind === 'video' ? tr('ولّد فيديو: ', 'Generate video: ') : tr('حوّل لصوت: ', 'Generate audio: ')) + prompt, at },
                 { role: 'assistant', content: encodeMediaMsg({ k: kind, p: r.path, m: r.model ?? '', i: r.modelId ?? '', q: prompt, c: r.color }), at }
               ]
               setMessages(next)
@@ -1772,7 +1797,7 @@ export function ChatWindow({
                   onClick={() => setPreviewModal(null)}
                   className="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 text-fg shadow"
                 >
-                  <X size={12} /> إغلاق
+                  <X size={12} /> {tr('إغلاق', 'Close')}
                 </button>
               </div>
             </div>

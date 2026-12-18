@@ -1,8 +1,10 @@
 import { useState, type ReactElement } from 'react'
 import { Check, ChevronDown, ChevronUp, Loader2, Terminal, X } from 'lucide-react'
 import type { LiveToolItem } from './live-tool-utils'
+import { useLang } from '../language-context'
 
 export function LiveToolFeed({ tools }: { tools: LiveToolItem[] }): ReactElement | null {
+  const { tr } = useLang()
   const [open, setOpen] = useState(true)
   const [expanded, setExpanded] = useState<string | null>(null)
   if (!tools.length) return null
@@ -19,9 +21,9 @@ export function LiveToolFeed({ tools }: { tools: LiveToolItem[] }): ReactElement
       >
         <span className="flex items-center gap-2">
           <Terminal size={13} className="text-primary" />
-          <span>تنفيذ الأدوات</span>
+          <span>{tr('تنفيذ الأدوات', 'Tool Execution')}</span>
           <span className="rounded-full bg-surface2 px-2 py-0.5 text-[10px] text-muted">
-            {running > 0 ? `${running} شغّال · ${done} خلص` : `${done} مكتمل`}
+            {running > 0 ? tr(`${running} شغّال · ${done} خلص`, `${running} running · ${done} done`) : tr(`${done} مكتمل`, `${done} completed`)}
           </span>
         </span>
         {open ? <ChevronUp size={14} className="text-muted" /> : <ChevronDown size={14} className="text-muted" />}

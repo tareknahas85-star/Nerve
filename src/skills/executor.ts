@@ -14,7 +14,8 @@ import { currentMode, currentSignal, isStandupRun } from '../core/progress'
 import { extractStandupUserAsk, standupNeedsTools } from '../core/standup-room'
 import { isTrivialChat, localSuitable, liveContext, tryLocalChat, preferGood, noteResult, WEATHER_RE, isWeatherError } from '../core/trivial'
 import { computerEnabled } from '../computer/control'
-import { BROWSER_HINT, FRESH_HINT, LOCATION_HINT, SHAMI_HINT, needsBrowser, needsFreshInfo, needsLocation } from '../core/guidance'
+import { BROWSER_HINT, FRESH_HINT, LOCATION_HINT, replyLanguageHint, needsBrowser, needsFreshInfo, needsLocation } from '../core/guidance'
+import { getPrefs } from '../core/prefs'
 import { delegationHint, isGoAhead, modelInput, routingInput } from '../core/delegation'
 import { formatBlueprintForExecutor } from '../core/orchestrator'
 
@@ -84,7 +85,7 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   const go = isGoAhead(askInput, history)
   const ri = routingInput(askInput, history)
   const fresh = needsFreshInfo(ri)
-  systemPrompt += SHAMI_HINT + (fresh ? FRESH_HINT : '') + (needsBrowser(ri) && !project?.confidential ? BROWSER_HINT : '') + (needsLocation(ri) && !project?.confidential ? LOCATION_HINT : '')
+  systemPrompt += replyLanguageHint(getPrefs().language) + (fresh ? FRESH_HINT : '') + (needsBrowser(ri) && !project?.confidential ? BROWSER_HINT : '') + (needsLocation(ri) && !project?.confidential ? LOCATION_HINT : '')
   systemPrompt += delegationHint(userInput, history)
 
   const mode = currentMode()

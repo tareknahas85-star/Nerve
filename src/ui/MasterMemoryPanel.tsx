@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import type { MasterMemoryView, ProjectMemoryInfo } from '../preload/index.d'
 import { Chip, Empty, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
+import { useLang } from './language-context'
 
 function ProjectCard({ p, onSaved }: { p: ProjectMemoryInfo; onSaved: () => void }) {
+  const { isEn, tr } = useLang()
   const [summary, setSummary] = useState(p.summary)
   const [ports, setPorts] = useState(p.ports.join(', '))
   const [tech, setTech] = useState(p.tech.join(', '))
@@ -17,22 +19,22 @@ function ProjectCard({ p, onSaved }: { p: ProjectMemoryInfo; onSaved: () => void
   return (
     <div className={cardCls + ' space-y-2'}>
       <div className="flex items-center justify-between">
-        <span className="font-semibold">{p.name}</span>
-        <span className="text-[11px] text-muted">{new Date(p.updatedAt).toLocaleString('ar')}</span>
+        <span className="font-semibold" dir="auto">{p.name}</span>
+        <span className="text-[11px] text-muted">{new Date(p.updatedAt).toLocaleString(isEn ? 'en-US' : 'ar')}</span>
       </div>
-      <textarea className={inputCls + ' min-h-[60px]'} placeholder="ملخص المشروع" value={summary} onChange={(e) => setSummary(e.target.value)} />
+      <textarea className={inputCls + ' min-h-[60px]'} dir="auto" placeholder={tr('ملخص المشروع', 'Project summary')} value={summary} onChange={(e) => setSummary(e.target.value)} />
       <div className="flex gap-2">
         <input className={inputCls} dir="ltr" placeholder="tech: docker, node…" value={tech} onChange={(e) => setTech(e.target.value)} />
         <input className={inputCls} dir="ltr" placeholder="ports: 3000, 8080" value={ports} onChange={(e) => setPorts(e.target.value)} />
       </div>
       {p.decisions.length > 0 && (
         <div className="space-y-1">
-          <div className="text-xs text-muted">قرارات مسجّلة:</div>
+          <div className="text-xs text-muted">{tr('قرارات مسجّلة:', 'Recorded decisions:')}</div>
           {p.decisions.map((d, i) => (
             <div key={i} className="flex items-start justify-between gap-2 rounded-xl bg-surface2 px-3 py-1.5 text-xs">
-              <span>{d}</span>
+              <span dir="auto">{d}</span>
               <button
-                aria-label="حذف القرار"
+                aria-label={tr('حذف القرار', 'Delete decision')}
                 className="text-muted hover:text-danger"
                 onClick={async () => {
                   await window.api.masterMemory.update(p.id, { decisions: p.decisions.filter((_, j) => j !== i) })
@@ -57,7 +59,7 @@ function ProjectCard({ p, onSaved }: { p: ProjectMemoryInfo; onSaved: () => void
             onSaved()
           }}
         >
-          حفظ
+          {tr('حفظ', 'Save')}
         </button>
       )}
     </div>
@@ -65,6 +67,7 @@ function ProjectCard({ p, onSaved }: { p: ProjectMemoryInfo; onSaved: () => void
 }
 
 export function MasterMemoryPanel() {
+  const { tr } = useLang()
   const [data, setData] = useState<MasterMemoryView | null>(null)
   const load = useCallback(() => window.api.masterMemory.get().then(setData), [])
   useEffect(() => {
@@ -73,19 +76,22 @@ export function MasterMemoryPanel() {
   if (!data) return null
   return (
     <section className="mb-6">
-      <h3 className="mb-1 text-base font-semibold">الذاكرة الرئيسية (كل المشاريع)</h3>
+      <h3 className="mb-1 text-base font-semibold">{tr('الذاكرة الرئيسية (كل المشاريع)', 'Master Memory (All Projects)')}</h3>
       <p className="mb-3 text-xs text-muted">
-        نظرة شاملة عن كل مشاريعك بتنحقن بكل محادثة، فالموديل بيعرف باقي المشاريع وبينبهك لأي تعارض (منفذ مكرر، قرار متناقض…). بتتحدث تلقائي من محادثاتك وبتقدر تعدّلها.
+        {tr(
+          'نظرة شاملة عن كل مشاريعك بتنحقن بكل محادثة، فالموديل بيعرف باقي المشاريع وبينبهك لأي تعارض (منفذ مكرر، قرار متناقض…). بتتحدث تلقائي من محادثاتك وبتقدر تعدّلها.',
+          'An overview of all your projects injected into every chat, so the model knows your other projects and warns you about conflicts (duplicate ports, contradicting decisions…). Auto-updates from your chats and can be edited.'
+        )}
       </p>
       {data.conflicts.length > 0 && (
         <div className="mb-3 rounded-card border border-warning/50 bg-warning/10 p-3 text-xs">
           {data.conflicts.map((c, i) => (
-            <div key={i}>⚠️ {c.detail}</div>
+            <div key={i} dir="auto">⚠️ {c.detail}</div>
           ))}
         </div>
       )}
       {data.projects.length === 0 ? (
-        <Empty text="ما في مشاريع بعد — ضيف مشروع من صفحة المشاريع" />
+        <Empty text={tr('ما في مشاريع بعد — ضيف مشروع من صفحة المشاريع', 'No projects yet — add a project from the Projects page')} />
       ) : (
         <div className="space-y-2">
           {data.projects.map((p) => (
@@ -95,7 +101,7 @@ export function MasterMemoryPanel() {
       )}
       <div className="mt-4">
         <div className="mb-1 flex items-center justify-between">
-          <span className="text-sm font-medium">مواضيع أخيرة خارج المشاريع</span>
+          <span className="text-sm font-medium">{tr('مواضيع أخيرة خارج المشاريع', 'Recent topics outside projects')}</span>
           {data.general.length > 0 && (
             <button
               className={ghostBtn + ' text-danger'}
@@ -104,12 +110,12 @@ export function MasterMemoryPanel() {
                 load()
               }}
             >
-              مسح
+              {tr('مسح', 'Clear')}
             </button>
           )}
         </div>
         {data.general.length === 0 ? (
-          <p className="text-xs text-muted">لا شي بعد.</p>
+          <p className="text-xs text-muted">{tr('لا شي بعد.', 'Nothing yet.')}</p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {data.general.slice(-10).map((g, i) => (

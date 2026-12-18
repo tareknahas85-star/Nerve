@@ -6,18 +6,20 @@ import { useFullCheck } from './use-full-check'
 import { InterestsModal } from './InterestsModal'
 import { INTEREST_CATS } from './interests-data'
 import { Chip, Modal, Toggle, cardCls, inputCls, primaryBtn, ghostBtn } from './components/ui'
+import { useLang } from './language-context'
 
 const GOOGLE = 'google-workspace'
 type Status = 'checking' | 'connected' | 'disconnected' | 'needs-setup'
 
-const STATUS: Record<Status, { text: string; cls: string }> = {
-  checking: { text: 'عم يتحقق…', cls: 'bg-surface2 text-muted' },
-  connected: { text: 'متصل ✓', cls: 'bg-success/15 text-success' },
-  disconnected: { text: 'مش متصل', cls: 'bg-warning/20 text-warning' },
-  'needs-setup': { text: 'بدو إعداد (مرة وحدة)', cls: 'bg-surface2 text-muted' }
+const STATUS_META: Record<Status, { ar: string; en: string; cls: string }> = {
+  checking: { ar: 'عم يتحقق…', en: 'Checking…', cls: 'bg-surface2 text-muted' },
+  connected: { ar: 'متصل ✓', en: 'Connected ✓', cls: 'bg-success/15 text-success' },
+  disconnected: { ar: 'مش متصل', en: 'Disconnected', cls: 'bg-warning/20 text-warning' },
+  'needs-setup': { ar: 'بدو إعداد (مرة وحدة)', en: 'Needs setup (one-time)', cls: 'bg-surface2 text-muted' }
 }
 
 function Card({ title, subtitle, status, children }: { title: string; subtitle: string; status?: Status; children?: ReactNode }) {
+  const { tr } = useLang()
   return (
     <div className={cardCls + ' space-y-3'}>
       <div className="flex items-start justify-between gap-3">
@@ -25,7 +27,7 @@ function Card({ title, subtitle, status, children }: { title: string; subtitle: 
           <div className="font-semibold">{title}</div>
           <div className="text-xs text-muted">{subtitle}</div>
         </div>
-        {status && <Chip cls={STATUS[status].cls}>{STATUS[status].text}</Chip>}
+        {status && <Chip cls={STATUS_META[status].cls}>{tr(STATUS_META[status].ar, STATUS_META[status].en)}</Chip>}
       </div>
       {children}
     </div>
@@ -33,6 +35,7 @@ function Card({ title, subtitle, status, children }: { title: string; subtitle: 
 }
 
 function GoogleCard() {
+  const { tr } = useLang()
   const [email, setEmail] = useState('')
   const [saved, setSaved] = useState('')
   const [write, setWrite] = useState(false)
@@ -68,21 +71,27 @@ function GoogleCard() {
       if (c.staleDeleted) {
         setEditing(true)
         setStatus('needs-setup')
-        setMsg({ ok: false, text: 'الـ Client ID الحالي محذوف في Google Cloud (401 deleted_client). استورد ملف client_secret.json جديد.' })
+        setMsg({
+          ok: false,
+          text: tr(
+            'الـ Client ID الحالي محذوف في Google Cloud (401 deleted_client). استورد ملف client_secret.json جديد.',
+            'The current Client ID was deleted in Google Cloud (401 deleted_client). Import a new client_secret.json file.'
+          )
+        })
       } else if (!c.hasCreds) setStatus('needs-setup')
       else if (!a.googleEmail) setStatus('disconnected')
       else if (c.hasToken) setStatus('connected')
       else await check()
     })()
     return stopPoll
-  }, [check])
+  }, [check, tr])
 
   const saveSetup = async (): Promise<void> => {
     setBusy('setup')
     setMsg(null)
     const r = await window.api.accounts.googleSetup(cid, secret)
     setBusy(null)
-    if (!r.ok) return setMsg({ ok: false, text: r.error ?? 'خطأ' })
+    if (!r.ok) return setMsg({ ok: false, text: r.error ?? tr('خطأ', 'Error') })
     setCid('')
     setSecret('')
     setEditing(false)
@@ -90,7 +99,7 @@ function GoogleCard() {
     const c = await window.api.accounts.googleCreds()
     setTail(c.clientTail)
     setStatus('disconnected')
-    setMsg({ ok: true, text: 'انحفظ الإعداد. هلأ اكتب إيميلك ودوس اتصل.' })
+    setMsg({ ok: true, text: tr('انحفظ الإعداد. هلأ اكتب إيميلك ودوس اتصل.', 'Setup saved. Now enter your email and click Connect.') })
   }
 
   const importClientFile = async (): Promise<void> => {
@@ -99,7 +108,7 @@ function GoogleCard() {
     const r = await window.api.accounts.googleImportFile()
     setBusy(null)
     if (r.cancelled) return
-    if (!r.ok) return setMsg({ ok: false, text: r.error ?? 'فشل استيراد الملف' })
+    if (!r.ok) return setMsg({ ok: false, text: r.error ?? tr('فشل استيراد الملف', 'Failed to import file') })
     setCid('')
     setSecret('')
     setEditing(false)
@@ -107,7 +116,7 @@ function GoogleCard() {
     const c = await window.api.accounts.googleCreds()
     setTail(c.clientTail)
     setStatus(c.hasToken ? 'connected' : 'disconnected')
-    setMsg({ ok: true, text: 'انحفظ ملف الاعتماد الجديد. جرّب «اتصل» أو «اختبار».' })
+    setMsg({ ok: true, text: tr('انحفظ ملف الاعتماد الجديد. جرّب «اتصل» أو «اختبار».', 'New credentials file saved. Try "Connect" or "Test".') })
   }
 
   const saveEmail = async (): Promise<string | null> => {
@@ -115,7 +124,7 @@ function GoogleCard() {
     if (v === saved) return v
     const r = await window.api.accounts.setEmail(v)
     if (!r.ok) {
-      setMsg({ ok: false, text: r.error ?? 'خطأ' })
+      setMsg({ ok: false, text: r.error ?? tr('خطأ', 'Error') })
       return null
     }
     setSaved(v)
@@ -139,11 +148,11 @@ function GoogleCard() {
       tries++
       if (await check()) {
         stopPoll()
-        setMsg({ ok: true, text: 'اتصلنا.' })
+        setMsg({ ok: true, text: tr('اتصلنا.', 'Connected.') })
       } else if (tries >= 40) {
         stopPoll()
         setStatus('disconnected')
-        setMsg({ ok: false, text: 'ما انتهى تسجيل الدخول. دوس اتصل وجرّب مرة تانية.' })
+        setMsg({ ok: false, text: tr('ما انتهى تسجيل الدخول. دوس اتصل وجرّب مرة تانية.', 'Sign-in did not finish. Click Connect and try again.') })
       }
     }, 3000)
   }
@@ -158,12 +167,12 @@ function GoogleCard() {
   }
 
   const disconnect = async (): Promise<void> => {
-    if (!await askConfirm('فصل حساب Google؟ بتحتاج تسجل الدخول من جديد لتربطه مرة تانية.')) return
+    if (!await askConfirm(tr('فصل حساب Google؟ بتحتاج تسجل الدخول من جديد لتربطه مرة تانية.', 'Disconnect Google account? You will need to sign in again to reconnect.'))) return
     setBusy('disconnect')
     stopPoll()
     await window.api.accounts.googleDisconnect()
     setStatus('disconnected')
-    setMsg({ ok: true, text: 'انفصل الحساب.' })
+    setMsg({ ok: true, text: tr('انفصل الحساب.', 'Account disconnected.') })
     setBusy(null)
   }
 
@@ -174,17 +183,19 @@ function GoogleCard() {
       {showSetup ? (
         <div className="space-y-2 rounded-card border border-outline p-3">
           <div className="flex items-center gap-2 text-sm font-medium">
-            <Settings2 size={14} /> إعداد لمرة وحدة
+            <Settings2 size={14} /> {tr('إعداد لمرة وحدة', 'One-time setup')}
           </div>
           <p className="text-[11px] leading-relaxed text-muted">
-            من Google Cloud Console وبعدين Google Auth Platform وبعدين Clients، افتح الـ Client (Desktop app) والصق Client ID و Client secret. أو الصق محتوى ملف JSON
-            كامل بالخانة الأولى والتطبيق بيقرأ الاتنين. المفاتيح بتنخزّن بالجهاز بس.
+            {tr(
+              'من Google Cloud Console وبعدين Google Auth Platform وبعدين Clients، افتح الـ Client (Desktop app) والصق Client ID و Client secret. أو الصق محتوى ملف JSON كامل بالخانة الأولى والتطبيق بيقرأ الاتنين. المفاتيح بتنخزّن بالجهاز بس.',
+              'From Google Cloud Console → Google Auth Platform → Clients, open your Desktop app Client and paste the Client ID and Client secret. Or paste the entire JSON file into the first field and the app will parse both. Keys are stored locally only.'
+            )}
           </p>
           <textarea
             dir="ltr"
             rows={cid.trim().startsWith('{') ? 4 : 1}
             className={inputCls + ' font-mono text-xs'}
-            placeholder="Client ID  (أو محتوى ملف JSON)"
+            placeholder={tr('Client ID  (أو محتوى ملف JSON)', 'Client ID (or JSON file contents)')}
             value={cid}
             onChange={(e) => setCid(e.target.value)}
           />
@@ -201,14 +212,14 @@ function GoogleCard() {
           )}
           <div className="flex flex-wrap gap-2">
             <button className={primaryBtn} disabled={busy !== null || !cid.trim()} onClick={saveSetup}>
-              {busy === 'setup' ? <Loader2 size={14} className="animate-spin" /> : 'حفظ الإعداد'}
+              {busy === 'setup' ? <Loader2 size={14} className="animate-spin" /> : tr('حفظ الإعداد', 'Save Setup')}
             </button>
             <button className={ghostBtn + ' border border-outline'} disabled={busy !== null} onClick={() => void importClientFile()}>
-              <FolderOpen size={14} /> استيراد client_secret.json
+              <FolderOpen size={14} /> {tr('استيراد client_secret.json', 'Import client_secret.json')}
             </button>
             {hasCreds && (
               <button className={ghostBtn + ' border border-outline'} onClick={() => setEditing(false)}>
-                إلغاء
+                {tr('إلغاء', 'Cancel')}
               </button>
             )}
           </div>
@@ -221,35 +232,47 @@ function GoogleCard() {
           <div className="flex flex-wrap items-center gap-2">
             {status === 'connected' ? (
               <button className={ghostBtn + ' border border-outline'} disabled={busy !== null} onClick={connect}>
-                <RefreshCw size={13} className="ml-1 inline" /> اتصل من جديد
+                <RefreshCw size={13} className="me-1 inline" /> {tr('اتصل من جديد', 'Reconnect')}
               </button>
             ) : (
               <button className={primaryBtn} disabled={busy !== null || !email.trim() || status === 'checking'} onClick={connect}>
                 {busy === 'connect' ? <Loader2 size={14} className="animate-spin" /> : (
                   <>
-                    <Plug size={14} className="ml-1 inline" /> اتصل
+                    <Plug size={14} className="me-1 inline" /> {tr('اتصل', 'Connect')}
                   </>
                 )}
               </button>
             )}
             <button className={ghostBtn + ' border border-outline'} disabled={busy !== null || !saved} onClick={test}>
-              {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : 'اختبار'}
+              {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : tr('اختبار', 'Test')}
             </button>
             {status === 'connected' && (
               <button className={ghostBtn + ' border border-outline'} disabled={busy !== null} onClick={disconnect}>
-                <PlugZap size={13} className="ml-1 inline" /> فصل
+                <PlugZap size={13} className="me-1 inline" /> {tr('فصل', 'Disconnect')}
               </button>
             )}
             <button className={ghostBtn} onClick={() => setEditing(true)} title={tail}>
-              تغيير الإعداد
+              {tr('تغيير الإعداد', 'Edit Setup')}
             </button>
           </div>
           <Toggle
             checked={write}
-            label="السماح بالكتابة: إرسال إيميل، إنشاء مواعيد ومهام، تعديل ملفات… (بيطلب موافقتك قبل كل إجراء)"
+            label={tr(
+              'السماح بالكتابة: إرسال إيميل، إنشاء مواعيد ومهام، تعديل ملفات… (بيطلب موافقتك قبل كل إجراء)',
+              'Allow writing: send emails, create events & tasks, edit files… (asks your approval before every action)'
+            )}
             onChange={async () => {
               const next = !write
-              if (next && !await askConfirm('تفعيل الكتابة بيخلي الموديل يقترح إجراءات تغيّر بحسابك (دايماً بعد موافقتك بنافذة). تكمل؟')) return
+              if (
+                next &&
+                !await askConfirm(
+                  tr(
+                    'تفعيل الكتابة بيخلي الموديل يقترح إجراءات تغيّر بحسابك (دايماً بعد موافقتك بنافذة). تكمل؟',
+                    'Enabling write access lets the model propose changes to your account (always after your approval dialog). Continue?'
+                  )
+                )
+              )
+                return
               const list = await window.api.accounts.setWrite(GOOGLE, next)
               setWrite(list.includes(GOOGLE))
             }}
@@ -257,16 +280,29 @@ function GoogleCard() {
         </>
       )}
       {msg && <p className={`text-xs ${msg.ok ? 'text-success' : 'text-warning'}`}>{msg.text}</p>}
-      <p className="text-[11px] text-muted">الحذف النهائي ممنوع دايماً. Google Keep ما إله واجهة رسمية، فالملاحظات بتنعمل عبر Tasks أو Docs. لما تنتهي الجلسة بيفتح التطبيق صفحة الدخول لحاله.</p>
+      <p className="text-[11px] text-muted">
+        {tr(
+          'الحذف النهائي ممنوع دايماً. Google Keep ما إله واجهة رسمية، فالملاحظات بتنعمل عبر Tasks أو Docs. لما تنتهي الجلسة بيفتح التطبيق صفحة الدخول لحاله.',
+          'Permanent deletion is always blocked. Google Keep has no official API, so notes are saved via Tasks or Docs. When the session expires, the app opens the sign-in page automatically.'
+        )}
+      </p>
     </Card>
   )
 }
 
 type Def = { id: string; title: string; subtitle: string; group: 'accounts' | 'device'; kind: 'remote' | 'local' | 'special' | 'token'; hint: string; fields?: string[]; connected: boolean; write: boolean; unavailable: string | null; cat: string; needs: string }
 
-const CAT_LABEL: Record<string, string> = { office: 'شغل ومكتب', dev: 'تطوير', cloud: 'سحابة وبنية تحتية', media: 'تصميم ووسائط', research: 'بحث ومعلومات', local: 'أدوات الجهاز' }
+const CAT_LABEL: Record<string, { ar: string; en: string }> = {
+  office: { ar: 'شغل ومكتب', en: 'Work & Office' },
+  dev: { ar: 'تطوير', en: 'Development' },
+  cloud: { ar: 'سحابة وبنية تحتية', en: 'Cloud & Infra' },
+  media: { ar: 'تصميم ووسائط', en: 'Design & Media' },
+  research: { ar: 'بحث ومعلومات', en: 'Research & Info' },
+  local: { ar: 'أدوات الجهاز', en: 'Device Tools' }
+}
 
 function ServiceCard({ def, suggested = false, onState }: { def: Def; suggested?: boolean; onState?: (id: string, connected: boolean) => void }) {
+  const { tr } = useLang()
   const id = def.id
   const [connected, setConnected] = useState(def.connected)
   useEffect(() => {
@@ -298,7 +334,7 @@ function ServiceCard({ def, suggested = false, onState }: { def: Def; suggested?
   )
 
   const run = async (kind: 'connect' | 'test' | 'disconnect'): Promise<void> => {
-    if (kind === 'disconnect' && !await askConfirm('فصل ' + def.title + '؟')) return
+    if (kind === 'disconnect' && !await askConfirm(tr('فصل ' + def.title + '؟', 'Disconnect ' + def.title + '?'))) return
     setBusy(kind)
     setMsg(null)
     setCode('')
@@ -312,11 +348,17 @@ function ServiceCard({ def, suggested = false, onState }: { def: Def; suggested?
     setCode('')
   }
 
-  const verb = def.kind === 'local' ? 'تفعيل' : 'اتصل'
+  const verb = def.kind === 'local' ? tr('تفعيل', 'Enable') : tr('اتصل', 'Connect')
+  const catItem = CAT_LABEL[def.cat]
+  const catText = catItem ? tr(catItem.ar, catItem.en) : ''
   return (
     <Card title={def.title} subtitle={def.subtitle} status={connected ? 'connected' : 'disconnected'}>
-      {def.unavailable && <p className="text-xs text-warning">مش جاهز: {def.unavailable}</p>}
-      <p className="text-[11px] text-muted">{CAT_LABEL[def.cat] ?? ''}{def.needs ? ' · بيحتاج: ' + def.needs : ''}{suggested ? ' · ⭐ مقترح لاهتماماتك' : ''}</p>
+      {def.unavailable && <p className="text-xs text-warning">{tr('مش جاهز:', 'Unavailable:')} {def.unavailable}</p>}
+      <p className="text-[11px] text-muted">
+        {catText}
+        {def.needs ? tr(' · بيحتاج: ', ' · Requires: ') + def.needs : ''}
+        {suggested ? tr(' · ⭐ مقترح لاهتماماتك', ' · ⭐ Suggested for your interests') : ''}
+      </p>
       {def.kind === 'token' && !connected && (
         <div className="space-y-2 rounded-card border border-outline p-3">
           <p className="text-[11px] leading-relaxed text-muted">{def.hint}</p>
@@ -333,46 +375,56 @@ function ServiceCard({ def, suggested = false, onState }: { def: Def; suggested?
             />
           ))}
           <button className={primaryBtn} disabled={busy !== null || vals.some((v) => v.trim().length < 4)} onClick={saveToken}>
-            {busy === 'connect' ? <Loader2 size={14} className="animate-spin" /> : 'حفظ واتصال'}
+            {busy === 'connect' ? <Loader2 size={14} className="animate-spin" /> : tr('حفظ واتصال', 'Save & Connect')}
           </button>
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
         {connected ? (
           <button className={ghostBtn + ' border border-outline'} disabled={busy !== null} onClick={() => run('connect')}>
-            <RefreshCw size={13} className="ml-1 inline" /> اتصل من جديد
+            <RefreshCw size={13} className="me-1 inline" /> {tr('اتصل من جديد', 'Reconnect')}
           </button>
         ) : def.kind === 'token' ? null : (
           <button className={primaryBtn} disabled={busy !== null || !!def.unavailable} onClick={() => run('connect')}>
             {busy === 'connect' ? <Loader2 size={14} className="animate-spin" /> : (
               <>
-                <Plug size={14} className="ml-1 inline" /> {verb}
+                <Plug size={14} className="me-1 inline" /> {verb}
               </>
             )}
           </button>
         )}
         <button className={ghostBtn + ' border border-outline'} disabled={busy !== null} onClick={() => run('test')}>
-          {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : 'اختبار'}
+          {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : tr('اختبار', 'Test')}
         </button>
         {connected && (
           <button className={ghostBtn + ' border border-outline'} disabled={busy !== null} onClick={() => run('disconnect')}>
-            <PlugZap size={13} className="ml-1 inline" /> فصل
+            <PlugZap size={13} className="me-1 inline" /> {tr('فصل', 'Disconnect')}
           </button>
         )}
       </div>
       {busy === 'connect' && def.kind !== 'token' && <p className="text-xs text-muted">{def.hint}</p>}
       {code && (
         <p className="text-sm">
-          الكود: <span dir="ltr" className="select-all font-mono text-base font-bold">{code}</span> (الصقه بصفحة تسجيل الدخول اللي انفتحت)
+          {tr('الكود:', 'Code:')} <span dir="ltr" className="select-all font-mono text-base font-bold">{code}</span>{' '}
+          {tr('(الصقه بصفحة تسجيل الدخول اللي انفتحت)', '(paste it into the sign-in page that opened)')}
         </p>
       )}
       {connected && (
         <Toggle
           checked={write}
-          label="السماح بالكتابة (بيطلب موافقتك قبل كل إجراء)"
+          label={tr('السماح بالكتابة (بيطلب موافقتك قبل كل إجراء)', 'Allow writing (asks your approval before every action)')}
           onChange={async () => {
             const next = !write
-            if (next && !await askConfirm('تفعيل الكتابة بيخلي الموديل يقترح إجراءات تغيّر ببياناتك (دايماً بعد موافقتك بنافذة). تكمل؟')) return
+            if (
+              next &&
+              !await askConfirm(
+                tr(
+                  'تفعيل الكتابة بيخلي الموديل يقترح إجراءات تغيّر ببياناتك (دايماً بعد موافقتك بنافذة). تكمل؟',
+                  'Enabling write access lets the model propose changes to your data (always after your approval dialog). Continue?'
+                )
+              )
+            )
+              return
             const list = await window.api.accounts.setWrite(id, next)
             setWrite(list.includes(id))
           }}
@@ -385,6 +437,7 @@ function ServiceCard({ def, suggested = false, onState }: { def: Def; suggested?
 
 // Adds a custom connector = a local MCP server (command + args + env). It shows up under Extensions > MCP Servers.
 function AddConnectorModal({ onClose }: { onClose: () => void }) {
+  const { tr } = useLang()
   const [form, setForm] = useState({ name: '', command: '', args: '', env: '' })
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
@@ -403,30 +456,37 @@ function AddConnectorModal({ onClose }: { onClose: () => void }) {
       args: form.args.split(/\s+/).filter(Boolean),
       env: parseEnv(form.env)
     })
-    if (!r.ok) return setError(r.error ?? 'خطأ')
+    if (!r.ok) return setError(r.error ?? tr('خطأ', 'Error'))
     setDone(true)
   }
   return (
-    <Modal title="إضافة موصّل" onClose={onClose}>
+    <Modal title={tr('إضافة موصّل', 'Add Connector')} onClose={onClose}>
       {done ? (
         <div className="space-y-3">
-          <p className="text-sm text-success">انضاف الموصّل «{form.name.trim()}».</p>
-          <p className="text-xs text-muted">بتلاقيه بالإضافات ← MCP Servers، من هناك بتفعّله وبتختبره.</p>
+          <p className="text-sm text-success">{tr(`انضاف الموصّل «${form.name.trim()}».`, `Added connector "${form.name.trim()}".`)}</p>
+          <p className="text-xs text-muted">
+            {tr('بتلاقيه بالإضافات ← MCP Servers، من هناك بتفعّله وبتختبره.', 'You will find it under Plugins → MCP Servers, where you can enable and test it.')}
+          </p>
           <div className="flex justify-end">
-            <button className={primaryBtn} onClick={onClose}>تمام</button>
+            <button className={primaryBtn} onClick={onClose}>{tr('تمام', 'Done')}</button>
           </div>
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="text-xs text-muted">موصّل محلي (سيرفر MCP): الأمر + الوسائط + متغيرات البيئة، مثل claude_desktop_config.json. الموصّلات يلي بتتطلب رابط عن بعد (URL) ما بتنضاف من هون لسا.</p>
+          <p className="text-xs text-muted">
+            {tr(
+              'موصّل محلي (سيرفر MCP): الأمر + الوسائط + متغيرات البيئة، مثل claude_desktop_config.json. الموصّلات يلي بتتطلب رابط عن بعد (URL) ما بتنضاف من هون لسا.',
+              'Local connector (MCP server): command + args + env, like claude_desktop_config.json. Remote URL connectors cannot be added here yet.'
+            )}
+          </p>
           <input dir="ltr" className={inputCls} placeholder="Name (e.g. notion)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <input dir="ltr" className={inputCls} placeholder="Command (e.g. npx)" value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} />
           <input dir="ltr" className={inputCls} placeholder="Args (e.g. -y @modelcontextprotocol/server-memory)" value={form.args} onChange={(e) => setForm({ ...form, args: e.target.value })} />
-          <textarea dir="ltr" rows={3} className={inputCls + ' font-mono'} placeholder={'Env (KEY=value، سطر لكل متغير)'} value={form.env} onChange={(e) => setForm({ ...form, env: e.target.value })} />
+          <textarea dir="ltr" rows={3} className={inputCls + ' font-mono'} placeholder={tr('Env (KEY=value، سطر لكل متغير)', 'Env (KEY=value, one per line)')} value={form.env} onChange={(e) => setForm({ ...form, env: e.target.value })} />
           {error && <p className="text-sm text-danger">{error}</p>}
           <div className="flex justify-end gap-2">
-            <button className={ghostBtn} onClick={onClose}>إلغاء</button>
-            <button className={primaryBtn} disabled={!form.name.trim() || !form.command.trim()} onClick={() => void add()}>حفظ</button>
+            <button className={ghostBtn} onClick={onClose}>{tr('إلغاء', 'Cancel')}</button>
+            <button className={primaryBtn} disabled={!form.name.trim() || !form.command.trim()} onClick={() => void add()}>{tr('حفظ', 'Save')}</button>
           </div>
         </div>
       )}
@@ -435,6 +495,7 @@ function AddConnectorModal({ onClose }: { onClose: () => void }) {
 }
 
 export function AccountsPanel() {
+  const { tr } = useLang()
   const [defs, setDefs] = useState<Def[] | null>(null)
   const [q, setQ] = useState('')
   const [adding, setAdding] = useState(false)
@@ -459,11 +520,11 @@ export function AccountsPanel() {
   return (
     <section className="mb-6">
       <div className="mb-1 flex items-center justify-between gap-3">
-        <h3 className="text-base font-semibold">الموصلات</h3>
+        <h3 className="text-base font-semibold">{tr('الموصلات', 'Connectors')}</h3>
         <div className="flex gap-2">
           <CheckButton c={chk} />
           <button className={primaryBtn + ' flex items-center gap-1'} onClick={() => setAdding(true)}>
-            <Plus size={16} /> إضافة موصّل
+            <Plus size={16} /> {tr('إضافة موصّل', 'Add Connector')}
           </button>
         </div>
       </div>
@@ -471,35 +532,42 @@ export function AccountsPanel() {
       {editInterests && <InterestsModal initial={interests} onDone={() => { setEditInterests(false); loadPrefs() }} />}
       {adding && <AddConnectorModal onClose={() => setAdding(false)} />}
       <p className="mb-3 text-xs text-muted">
-        دوس «اتصل» على أي خدمة، سجّل الدخول بالمتصفح، وخلص. التطبيق ما بيشوف كلمة السر، وأي إجراء بيغيّر ببياناتك بيطلب موافقتك أول.
+        {tr(
+          'دوس «اتصل» على أي خدمة، سجّل الدخول بالمتصفح، وخلص. التطبيق ما بيشوف كلمة السر، وأي إجراء بيغيّر ببياناتك بيطلب موافقتك أول.',
+          'Click "Connect" on any service, sign in through the browser, and you are set. The app never sees your password, and any action modifying your data asks for your approval first.'
+        )}
       </p>
       {defs && (() => {
         const total = defs.length
         const on = defs.filter((d) => (live[d.id] ?? d.connected)).length
         return (
           <div className="mb-3 flex items-center gap-3 rounded-card border border-outline bg-surface2 px-3 py-2 text-xs">
-            <span className="font-medium">{on} من {total} موصّل متصل</span>
+            <span className="font-medium">{tr(`${on} من ${total} موصّل متصل`, `${on} of ${total} connectors connected`)}</span>
             <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-outline">
               <span className="block h-full rounded-full bg-success" style={{ width: `${total ? Math.round((on / total) * 100) : 0}%` }} />
             </span>
-            <span className="text-muted">زر «فحص كامل» فوق بيختبرهم كلهم مرة وحدة</span>
+            <span className="text-muted">{tr('زر «فحص كامل» فوق بيختبرهم كلهم مرة وحدة', '"Full Check" above tests them all at once')}</span>
           </div>
         )
       })()}
-      <input className={inputCls + ' mb-3'} placeholder="دوّر على موصّل…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className={inputCls + ' mb-3'} placeholder={tr('دوّر على موصّل…', 'Search connectors…')} value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {[['all', 'الكل'], ...(interests.length ? [['suggested', '⭐ مقترحة لك']] : []), ...Object.entries(CAT_LABEL)].map(([id, label]) => (
+        {[
+          ['all', tr('الكل', 'All')],
+          ...(interests.length ? [['suggested', tr('⭐ مقترحة لك', '⭐ Suggested for you')]] : []),
+          ...Object.entries(CAT_LABEL).map(([id, lbl]) => [id, tr(lbl.ar, lbl.en)])
+        ].map(([id, label]) => (
           <button key={id} onClick={() => setCat(id)} className={'rounded-full px-3 py-1 text-xs ' + (cat === id ? 'bg-primary text-white' : 'border border-outline hover:bg-surface2')}>
             {label}
           </button>
         ))}
         <button className="ms-auto text-xs text-primary hover:underline" onClick={() => setEditInterests(true)}>
-          غيّر اهتماماتي
+          {tr('غيّر اهتماماتي', 'Change my interests')}
         </button>
       </div>
       {(showGoogle || accounts.length > 0) && (
         <>
-          <h4 className="mb-2 text-sm font-semibold text-muted">حسابات (تسجيل دخول)</h4>
+          <h4 className="mb-2 text-sm font-semibold text-muted">{tr('حسابات (تسجيل دخول)', 'Accounts (Sign-in)')}</h4>
           <div className="mb-5 grid gap-3">
             {showGoogle && <GoogleCard />}
             {accounts.map((d) => (
@@ -510,7 +578,7 @@ export function AccountsPanel() {
       )}
       {device.length > 0 && (
         <>
-          <h4 className="mb-2 text-sm font-semibold text-muted">أدوات الجهاز</h4>
+          <h4 className="mb-2 text-sm font-semibold text-muted">{tr('أدوات الجهاز', 'Device Tools')}</h4>
           <div className="grid gap-3">
             {device.map((d) => (
               <ServiceCard key={d.id} def={d} suggested={sug.has(d.cat)} onState={onState} />

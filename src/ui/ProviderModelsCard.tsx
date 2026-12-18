@@ -3,7 +3,8 @@ import { Clock, Loader2, RefreshCw } from 'lucide-react'
 import { Chip, Toggle, cardCls, ghostBtn, inputCls } from './components/ui'
 import { curateModels } from '../core/model-curator'
 import { estimateStrength } from '../core/model-rank'
-import { formatSyncTime, type UnifiedModelItem } from './provider-models-utils'
+import { useLang } from './language-context'
+import { formatSyncTime, translateCuratedBadge, type UnifiedModelItem } from './provider-models-utils'
 
 type Props = {
   title: string
@@ -24,8 +25,8 @@ type Props = {
 
 export function ProviderModelsCard({
   title,
-  syncLabel = 'اسحب الموديلات',
-  countUnit = 'موديل',
+  syncLabel,
+  countUnit,
   items,
   syncedAt,
   busy = false,
@@ -38,8 +39,11 @@ export function ProviderModelsCard({
   onToggleModel,
   onAddModel
 }: Props): ReactElement {
+  const { tr, lang } = useLang()
   const [showAll, setShowAll] = useState(false)
   const [q, setQ] = useState('')
+  const resolvedSyncLabel = syncLabel ?? tr('اسحب الموديلات', 'Pull models')
+  const resolvedCountUnit = countUnit ?? tr('موديل', 'models')
 
   const sorted = items.slice().sort((a, b) => estimateStrength(b.id) - estimateStrength(a.id))
   const { recommended, others } = curateModels(sorted)
@@ -52,14 +56,14 @@ export function ProviderModelsCard({
     <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface2/60 px-2.5 py-1.5 text-xs">
       <div className="flex min-w-0 flex-1 items-center gap-2" dir="ltr">
         <span className="truncate font-mono">{m.displayId ?? m.id}</span>
-        {m.tools && <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">أدوات</span>}
-        {m.vision && <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">صور</span>}
+        {m.tools && <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">{tr('أدوات', 'Tools')}</span>}
+        {m.vision && <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">{tr('صور', 'Vision')}</span>}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        {m.badge && <Chip cls="bg-primary/15 text-primary">{m.badge}</Chip>}
+        {m.badge && <Chip cls="bg-primary/15 text-primary">{translateCuratedBadge(m.badge, tr)}</Chip>}
         {m.extraBadge && <Chip>{m.extraBadge}</Chip>}
         {onToggleModel && typeof m.enabled === 'boolean' && (
-          <Toggle checked={m.enabled} label={`تفعيل ${m.displayId ?? m.id}`} onChange={() => void onToggleModel(m.id)} />
+          <Toggle checked={m.enabled} label={tr(`تفعيل ${m.displayId ?? m.id}`, `Enable ${m.displayId ?? m.id}`)} onChange={() => void onToggleModel(m.id)} />
         )}
         {onAddModel && (
           <button
@@ -68,7 +72,7 @@ export function ProviderModelsCard({
             onClick={() => void onAddModel(m.id)}
             className={ghostBtn + ' border border-outline px-2 py-0.5 text-[11px]'}
           >
-            {m.added ? 'مضاف ✓' : '+ ضيف'}
+            {m.added ? tr('مضاف ✓', 'Added ✓') : tr('+ ضيف', '+ Add')}
           </button>
         )}
       </div>
@@ -89,30 +93,30 @@ export function ProviderModelsCard({
             disabled={busy}
           >
             {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-            {busy ? 'جاري السحب…' : syncLabel}
+            {busy ? tr('جاري السحب…', 'Pulling…') : resolvedSyncLabel}
           </button>
           {extraActions}
           {items.length > 0 && (
             <span className="text-xs text-muted">
-              {items.length} {countUnit}
+              {items.length} {resolvedCountUnit}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1 text-[11px] text-muted" title="آخر وقت تم فيه سحب القائمة من المنصة">
+        <div className="flex items-center gap-1 text-[11px] text-muted" title={tr('آخر وقت تم فيه سحب القائمة من المنصة', 'Last time the model list was pulled from the provider')}>
           <Clock size={12} className="shrink-0" />
-          <span>آخر مزامنة: {formatSyncTime(syncedAt)}</span>
+          <span>{tr('آخر مزامنة:', 'Last synced:')} {formatSyncTime(syncedAt, lang)}</span>
         </div>
       </div>
 
       {msg && <p className="text-xs">{msg}</p>}
 
       {items.length === 0 ? (
-        <p className="text-xs text-muted">{emptyText ?? 'اضغط «اسحب الموديلات» لتحميل القائمة والمقترحات.'}</p>
+        <p className="text-xs text-muted">{emptyText ?? tr('اضغط «اسحب الموديلات» لتحميل القائمة والمقترحات.', 'Click "Pull models" to load the list and recommendations.')}</p>
       ) : (
         <>
           {recommended.length > 0 && (
             <div className="space-y-1">
-              <div className="text-xs font-semibold text-primary">⭐ المقترح إلك:</div>
+              <div className="text-xs font-semibold text-primary">{tr('⭐ المقترح إلك:', '⭐ Recommended for you:')}</div>
               <ul className="space-y-1">{recommended.map((m) => renderRow(m))}</ul>
             </div>
           )}
@@ -120,15 +124,15 @@ export function ProviderModelsCard({
           {others.length > 0 && (
             <div>
               <button type="button" className={ghostBtn + ' border border-outline text-xs'} onClick={() => setShowAll((v) => !v)}>
-                {showAll ? 'إخفاء الباقي' : `➕ عرض باقي المتوفر (${others.length})`}
+                {showAll ? tr('إخفاء الباقي', 'Hide others') : tr(`➕ عرض باقي المتوفر (${others.length})`, `➕ Show remaining (${others.length})`)}
               </button>
               {showAll && (
                 <div className="mt-2 space-y-2">
                   {others.length > 8 && (
                     <input
                       className={inputCls}
-                      dir="ltr"
-                      placeholder="ابحث باسم الموديل…"
+                      dir="auto"
+                      placeholder={tr('ابحث باسم الموديل…', 'Search by model name…')}
                       value={q}
                       onChange={(e) => setQ(e.target.value)}
                     />

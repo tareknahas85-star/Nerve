@@ -1,5 +1,11 @@
 # سجل التغييرات / Changelog
 
+## 1.6.16
+
+- **إضافة مبدّل اللغة الكامل للبرنامج (العربية RTL / English LTR)**:
+  - **قسم «اللغة / Language» أعلى الإعدادات → عام** ([Settings.tsx](src/ui/Settings.tsx), [LanguageContext.tsx](src/ui/LanguageContext.tsx), [language-context.ts](src/ui/language-context.ts)): تبديل فوري بين `العربية (الشامية)` و`English` يشمل كامل الشاشات والقوائم والحوارات والنوافذ، مع تغيير اتجاه الصفحة (`rtl` / `ltr`) وحفظ الاختيار في الإعدادات (`prefs.json` و`localStorage`).
+  - **تكييف لغة الرد التلقائية للنماذج** ([prefs.ts](src/core/prefs.ts), [guidance.ts](src/core/guidance.ts), [executor.ts](src/skills/executor.ts)): تفعيل تعليمة الإنجليزية عند اختيار `English` وإبقاء اللهجة الشامية عند اختيار `العربية`.
+
 ## 1.6.15
 
 - **تحسين وصلات بطاقة `Live Orchestrator` وإصلاح خروج المسارات الطويلة عن فقاعة المحادثة**:

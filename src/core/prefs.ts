@@ -1,5 +1,7 @@
 import { readJson, writeJson } from './json-store'
 
+export type AppLang = 'ar' | 'en'
+
 // Small user preferences kept in prefs.json (userData). Every key has a default, unknown keys are ignored.
 export type Prefs = {
   locationEnabled: boolean // get_location / nearby_places tools (off until the user turns them on)
@@ -14,6 +16,7 @@ export type Prefs = {
   autoMemoryEnabled: boolean // after a turn, save lasting facts the user stated into the memory list (visible, deletable)
   masterModel: string // الماستر اللي اختاره المستخدم (custom:<id>)، فاضي = الافتراضي gemini-4-hydrogen
   subscriptionEngines: boolean // enable signed-in CLI subscription engines (Claude Code / Codex / Gemini CLI)
+  language: AppLang // UI & default assistant language ('ar' RTL | 'en' LTR)
 }
 
 const DEFAULTS: Prefs = {
@@ -28,7 +31,8 @@ const DEFAULTS: Prefs = {
   securityToolsEnabled: false,
   autoMemoryEnabled: true,
   masterModel: '',
-  subscriptionEngines: true
+  subscriptionEngines: true,
+  language: 'ar'
 }
 
 export function getPrefs(): Prefs {
@@ -45,7 +49,8 @@ export function getPrefs(): Prefs {
     securityToolsEnabled: s.securityToolsEnabled === true,
     autoMemoryEnabled: s.autoMemoryEnabled !== false,
     masterModel: typeof s.masterModel === 'string' ? s.masterModel : '',
-    subscriptionEngines: s.subscriptionEngines !== false
+    subscriptionEngines: s.subscriptionEngines !== false,
+    language: s.language === 'en' ? 'en' : 'ar'
   }
 }
 
@@ -55,6 +60,10 @@ export function setPrefs(patch: Partial<Prefs>): Prefs {
   for (const k of Object.keys(DEFAULTS) as (keyof Prefs)[]) {
     if (!(k in patch)) continue
     const v = patch[k]
+    if (k === 'language') {
+      if (v === 'ar' || v === 'en') next.language = v
+      continue
+    }
     if (typeof DEFAULTS[k] === 'boolean' && typeof v === 'boolean') (next as Record<string, unknown>)[k] = v
     else if (typeof DEFAULTS[k] === 'string' && typeof v === 'string') (next as Record<string, unknown>)[k] = v.slice(0, 200)
     else if (Array.isArray(DEFAULTS[k]) && Array.isArray(v)) (next as Record<string, unknown>)[k] = v.filter((x) => typeof x === 'string').slice(0, 200)

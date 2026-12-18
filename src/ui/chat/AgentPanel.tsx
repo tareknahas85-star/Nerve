@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { engineName, type AgentCard } from './chat-helpers'
+import { useLang } from '../language-context'
 
 /** لوحة حيّة: مين النموذج الشغّال، شو دورو، آخر عملية، ومن أي وقت (لونها بيتحوّل إذا سكت كتير). */
 export function AgentPanel({ agents }: { agents: AgentCard[] }): ReactElement | null {
+  const { tr } = useLang()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -22,9 +24,9 @@ export function AgentPanel({ agents }: { agents: AgentCard[] }): ReactElement | 
                 <b>{engineName(a.engine)}</b>
                 <span className="text-muted">{a.role}</span>
                 <span className="text-muted" dir="ltr">
-                  {Math.round((now - a.started) / 60000)}m · {a.n} عملية
+                  {Math.round((now - a.started) / 60000)}m · {a.n} {tr('عملية', a.n === 1 ? 'op' : 'ops')}
                 </span>
-                <span className={idle >= 180 ? 'text-warning' : 'text-muted'}>آخر نشاط قبل {idle}s</span>
+                <span className={idle >= 180 ? 'text-warning' : 'text-muted'}>{tr(`آخر نشاط قبل ${idle}s`, `Last active ${idle}s ago`)}</span>
               </div>
               <div className="truncate text-muted" dir="auto">
                 {a.last}

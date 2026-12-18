@@ -6,8 +6,18 @@ import { MCP_CATEGORIES, auditMcpServers, classifyMcpCategory, type McpCategoryI
 import { CheckBadge, CheckButton, CheckPanel } from './FullCheck'
 import { useFullCheck } from './use-full-check'
 import { Empty, Modal, PageShell, Toggle, ghostBtn, inputCls, primaryBtn } from './components/ui'
+import { useLang } from './language-context'
 
 const MCP_CAT_LABEL = new Map(MCP_CATEGORIES.map((c) => [c.id, c.label]))
+const MCP_CAT_EN: Record<McpCategoryId, string> = {
+  accounts: '👤 Work Accounts',
+  cloud: '☁️ Cloud & DevOps',
+  device: '🖥️ Device & Files',
+  web: '🌐 Web & Search',
+  media: '🎙️ Audio & Media',
+  agents: '🤖 Agents & Reasoning',
+  other: '🔌 Other'
+}
 
 function parseEnv(text: string): Record<string, string> {
   const env: Record<string, string> = {}
@@ -19,6 +29,7 @@ function parseEnv(text: string): Record<string, string> {
 }
 
 export function MCPPage(): ReactElement {
+  const { tr, isEn } = useLang()
   const chk = useFullCheck('mcp')
   const [servers, setServers] = useState<MCPServerInfo[]>([])
   const [q, setQ] = useState('')
@@ -45,7 +56,12 @@ export function MCPPage(): ReactElement {
   const doImportPlugins = async (): Promise<void> => {
     const ids = plugins.filter((p) => pickedPl[p.id]).map((p) => p.id)
     const r = await window.api.mcp.importPlugins(ids)
-    setPlMsg(`سكيلز انضافت: ${r.skills.length}${r.skippedSkills.length ? ' (متخطّاة موجودة: ' + r.skippedSkills.length + ')' : ''} | MCP انضافت (مطفية): ${r.mcp.join('، ') || '—'}`)
+    setPlMsg(
+      tr(
+        `سكيلز انضافت: ${r.skills.length}${r.skippedSkills.length ? ' (متخطّاة موجودة: ' + r.skippedSkills.length + ')' : ''} | MCP انضافت (مطفية): ${r.mcp.join('، ') || '—'}`,
+        `Skills added: ${r.skills.length}${r.skippedSkills.length ? ' (skipped existing: ' + r.skippedSkills.length + ')' : ''} | MCP added (disabled): ${r.mcp.join(', ') || '—'}`
+      )
+    )
     load()
   }
   const keyOf = (src: string, n: string): string => src + '::' + n
@@ -58,16 +74,32 @@ export function MCPPage(): ReactElement {
     setPicked(Object.fromEntries(r.flatMap((g) => g.servers.map((s) => [keyOf(g.source, s.name), true]))))
     setScanning(false)
   }
+  const pastedSource = tr('نص ملصوق', 'Pasted text')
   const doParse = async (): Promise<void> => {
     const s = await window.api.mcp.parse(pasted)
-    setImpMsg(s.length ? '' : 'ما لقيت سيرفرات بالنص (الصق JSON فيه mcpServers أو جزء [mcp_servers.x] من Codex).')
-    setFound([...(found ?? []).filter((g) => g.source !== 'نص ملصوق'), ...(s.length ? [{ source: 'نص ملصوق', file: '', servers: s }] : [])])
-    setPicked((p) => ({ ...p, ...Object.fromEntries(s.map((x) => [keyOf('نص ملصوق', x.name), true])) }))
+    setImpMsg(
+      s.length
+        ? ''
+        : tr(
+            'ما لقيت سيرفرات بالنص (الصق JSON فيه mcpServers أو جزء [mcp_servers.x] من Codex).',
+            'No servers found in text (paste JSON containing mcpServers or a [mcp_servers.x] section from Codex).'
+          )
+    )
+    setFound([
+      ...(found ?? []).filter((g) => g.source !== 'نص ملصوق' && g.source !== 'Pasted text'),
+      ...(s.length ? [{ source: pastedSource, file: '', servers: s }] : [])
+    ])
+    setPicked((p) => ({ ...p, ...Object.fromEntries(s.map((x) => [keyOf(pastedSource, x.name), true])) }))
   }
   const doImport = async (): Promise<void> => {
     const chosen = (found ?? []).flatMap((g) => g.servers.filter((s) => picked[keyOf(g.source, s.name)]))
     const r = await window.api.mcp.import(chosen)
-    setImpMsg(`انضافت: ${r.added.join('، ') || '—'}${r.skipped.length ? ' | تخطّيت (موجودة): ' + r.skipped.join('، ') : ''}. السيرفرات المستوردة مطفية، جرّب "اختبار" وبعدين فعّلها.`)
+    setImpMsg(
+      tr(
+        `انضافت: ${r.added.join('، ') || '—'}${r.skipped.length ? ' | تخطّيت (موجودة): ' + r.skipped.join('، ') : ''}. السيرفرات المستوردة مطفية، جرّب "اختبار" وبعدين فعّلها.`,
+        `Added: ${r.added.join(', ') || '—'}${r.skipped.length ? ' | Skipped (existing): ' + r.skipped.join(', ') : ''}. Imported servers start disabled — click "Test" then enable them.`
+      )
+    )
     load()
   }
   const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({})
@@ -148,7 +180,7 @@ export function MCPPage(): ReactElement {
       args: form.args.split(/\s+/).filter(Boolean),
       env: parseEnv(form.env)
     })
-    if (!r.ok) return setError(r.error ?? 'خطأ')
+    if (!r.ok) return setError(r.error ?? tr('خطأ', 'Error'))
     setAdding(false)
     setForm({ name: '', command: '', args: '', env: '' })
     setError('')
@@ -165,7 +197,7 @@ export function MCPPage(): ReactElement {
 
   const loginServer = async (name: string): Promise<void> => {
     setLoggingIn(name)
-    setResults((p) => ({ ...p, [name]: { ok: true, message: 'انفتح المتصفح — كمّل تسجيل الدخول…' } }))
+    setResults((p) => ({ ...p, [name]: { ok: true, message: tr('انفتح المتصفح — كمّل تسجيل الدخول…', 'Browser opened — complete sign-in…') } }))
     try {
       const r = await window.api.mcp.login(name)
       setResults((p) => ({ ...p, [name]: r }))
@@ -182,29 +214,47 @@ export function MCPPage(): ReactElement {
     try {
       const failed = Object.values(chk.items).filter((i) => i.state === 'fail').map((i) => i.id)
       const r = await window.api.mcp.cleanup(failed)
-      setCleanMsg(r.disabled.length ? `✅ تم إيقاف ${r.disabled.length} سيرفر معطوب/مكرر: ${r.disabled.join('، ')}` : '✓ ما في سيرفرات معطوبة أو مفقودة حالياً.')
+      setCleanMsg(
+        r.disabled.length
+          ? tr(
+              `✅ تم إيقاف ${r.disabled.length} سيرفر معطوب/مكرر: ${r.disabled.join('، ')}`,
+              `✅ Disabled ${r.disabled.length} broken/duplicate server(s): ${r.disabled.join(', ')}`
+            )
+          : tr('✓ ما في سيرفرات معطوبة أو مفقودة حالياً.', '✓ No broken or missing servers found right now.')
+      )
       await load()
     } finally {
       setCleaning(false)
     }
   }
 
+  const overlapReason = (reason: string): string => {
+    if (!isEn) return reason
+    if (reason.includes('بالجهاز والملفات')) return 'Overlaps with Nerve’s built-in device & file control'
+    if (reason.includes('والمتصفح الجانبي')) return 'Overlaps with Nerve’s built-in search & side browser'
+    if (reason.includes('التفريغ الصوتي')) return 'Overlaps with Nerve’s built-in voice transcription (Google / Whisper)'
+    return reason
+  }
+
   const th = 'px-4 py-3 text-start font-medium text-muted'
   return (
     <PageShell
       title="MCP Servers"
-      subtitle="ضيف سيرفرات MCP (stdio) مثل ما بتعمل في Claude Desktop: الأمر + الوسائط + متغيرات البيئة."
+      subtitle={tr(
+        'ضيف سيرفرات MCP (stdio) مثل ما بتعمل في Claude Desktop: الأمر + الوسائط + متغيرات البيئة.',
+        'Add MCP (stdio) servers just like in Claude Desktop: command + args + environment variables.'
+      )}
       action={
         <div className="flex flex-wrap gap-2">
           <CheckButton c={chk} />
           <button className={ghostBtn + ' flex items-center gap-1 border border-outline'} disabled={cleaning} onClick={() => void cleanupBroken()}>
-            {cleaning ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} إيقاف المعطوب
+            {cleaning ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} {tr('إيقاف المعطوب', 'Disable Broken')}
           </button>
           <button className={ghostBtn + ' flex items-center gap-1 border border-outline'} onClick={() => { setImp(true); void doScan() }}>
-            <Download size={16} /> استيراد من Claude / ChatGPT / Google
+            <Download size={16} /> {tr('استيراد من Claude / ChatGPT / Google', 'Import from Claude / ChatGPT / Google')}
           </button>
           <button className={primaryBtn + ' flex items-center gap-1'} onClick={() => setAdding(true)}>
-            <Plus size={16} /> ضيف سيرفر
+            <Plus size={16} /> {tr('ضيف سيرفر', 'Add Server')}
           </button>
         </div>
       }
@@ -212,14 +262,20 @@ export function MCPPage(): ReactElement {
       {cleanMsg && <div className="mb-3 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">{cleanMsg}</div>}
       <CheckPanel
         c={chk}
-        actionLabel={(item) => ((item.state === 'skip' || item.state === 'fail') && /OAuth|تسجيل دخول/.test(item.message) ? '🔑 سجّل دخول' : null)}
+        actionLabel={(item) => ((item.state === 'skip' || item.state === 'fail') && /OAuth|تسجيل دخول|sign.?in|login/i.test(item.message) ? tr('🔑 سجّل دخول', '🔑 Sign In') : null)}
         onItemAction={(id) => void loginServer(id)}
       />
       {servers.length > 0 && (
         <div className="mb-4 space-y-2.5">
-          <input className={inputCls} placeholder="دوّر على سيرفر MCP بالاسم أو الأمر…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className={inputCls} placeholder={tr('دوّر على سيرفر MCP بالاسم أو الأمر…', 'Search MCP servers by name or command…')} value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            {([['all', `الكل (${servers.length})`], ['on', `مفعّل (${onMcpCount})`], ['off', `معطّل (${servers.length - onMcpCount})`]] as const).map(([id, label]) => (
+            {(
+              [
+                ['all', tr(`الكل (${servers.length})`, `All (${servers.length})`)],
+                ['on', tr(`مفعّل (${onMcpCount})`, `Enabled (${onMcpCount})`)],
+                ['off', tr(`معطّل (${servers.length - onMcpCount})`, `Disabled (${servers.length - onMcpCount})`)]
+              ] as const
+            ).map(([id, label]) => (
               <button
                 key={id}
                 onClick={() => setStatusFilter(id)}
@@ -237,7 +293,7 @@ export function MCPPage(): ReactElement {
                 (mcpAuditCount > 0 ? 'border-warning/50 bg-warning/15 text-warning hover:bg-warning/20' : 'border-outline text-muted hover:bg-surface2')
               }
             >
-              <Sparkles size={12} /> كشف المكرر والمتداخل ({mcpAuditCount})
+              <Sparkles size={12} /> {tr(`كشف المكرر والمتداخل (${mcpAuditCount})`, `Find Duplicates & Overlaps (${mcpAuditCount})`)}
             </button>
 
             <span className="ms-auto flex items-center gap-1">
@@ -248,11 +304,14 @@ export function MCPPage(): ReactElement {
                   void setMcpEnabledBatch(
                     shownServers.map((s) => s.name),
                     true,
-                    `تفعيل ${shownServers.filter((s) => s.enabled === false).length} سيرفر MCP ظاهر؟`
+                    tr(
+                      `تفعيل ${shownServers.filter((s) => s.enabled === false).length} سيرفر MCP ظاهر؟`,
+                      `Enable ${shownServers.filter((s) => s.enabled === false).length} visible MCP server(s)?`
+                    )
                   )
                 }
               >
-                فعّل يلي ظاهر ({shownServers.length})
+                {tr(`فعّل يلي ظاهر (${shownServers.length})`, `Enable visible (${shownServers.length})`)}
               </button>
               <button
                 className={ghostBtn + ' !py-1 text-xs'}
@@ -261,11 +320,14 @@ export function MCPPage(): ReactElement {
                   void setMcpEnabledBatch(
                     shownServers.map((s) => s.name),
                     false,
-                    `تعطيل ${shownServers.filter((s) => s.enabled !== false).length} سيرفر MCP ظاهر؟`
+                    tr(
+                      `تعطيل ${shownServers.filter((s) => s.enabled !== false).length} سيرفر MCP ظاهر؟`,
+                      `Disable ${shownServers.filter((s) => s.enabled !== false).length} visible MCP server(s)?`
+                    )
                   )
                 }
               >
-                عطّل يلي ظاهر ({shownServers.length})
+                {tr(`عطّل يلي ظاهر (${shownServers.length})`, `Disable visible (${shownServers.length})`)}
               </button>
             </span>
           </div>
@@ -277,7 +339,7 @@ export function MCPPage(): ReactElement {
               onClick={() => setCategory('all')}
               className={'rounded-full px-2.5 py-1 transition ' + (category === 'all' ? 'bg-secondary text-white font-medium' : 'border border-outline bg-surface hover:bg-surface2')}
             >
-              كل المجموعات ({servers.length})
+              {tr(`كل المجموعات (${servers.length})`, `All Categories (${servers.length})`)}
             </button>
             {MCP_CATEGORIES.filter((c) => catCounts[c.id] > 0).map((c) => (
               <button
@@ -289,7 +351,7 @@ export function MCPPage(): ReactElement {
                   (category === c.id ? 'bg-secondary text-white font-medium' : 'border border-outline bg-surface hover:bg-surface2')
                 }
               >
-                {c.label} ({catCounts[c.id]})
+                {tr(c.label, MCP_CAT_EN[c.id])} ({catCounts[c.id]})
               </button>
             ))}
           </div>
@@ -297,19 +359,21 @@ export function MCPPage(): ReactElement {
           {showAudit && (
             <div className="space-y-3 rounded-card border border-outline bg-surface p-4 text-xs shadow-card">
               <div className="flex items-center justify-between gap-2">
-                <div className="font-semibold">🧹 فحص السيرفرات المكرّرة والمتداخلة مع قدرات Nerve</div>
+                <div className="font-semibold">🧹 {tr('فحص السيرفرات المكرّرة والمتداخلة مع قدرات Nerve', 'Check Duplicate & Overlapping MCP Servers')}</div>
                 <button type="button" className="text-muted hover:text-fg" onClick={() => setShowAudit(false)}>
-                  إخفاء
+                  {tr('إخفاء', 'Hide')}
                 </button>
               </div>
               {mcpAuditCount === 0 ? (
-                <p className="text-success">✓ ممتاز! ما في سيرفرات مفعّلة مكرّرة أو متداخلة مع أدوات Nerve.</p>
+                <p className="text-success">{tr('✓ ممتاز! ما في سيرفرات مفعّلة مكرّرة أو متداخلة مع أدوات Nerve.', '✓ Great! No enabled duplicate or overlapping servers found.')}</p>
               ) : (
                 <div className="space-y-2.5">
                   {enabledDupes.length > 0 && (
                     <div className="rounded-xl border border-warning/35 bg-warning/10 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-warning">♻️ سيرفرات مكرّرة بالاسم ومفعّلة ({enabledDupes.length})</span>
+                        <span className="font-semibold text-warning">
+                          ♻️ {tr(`سيرفرات مكرّرة بالاسم ومفعّلة (${enabledDupes.length})`, `Enabled servers with duplicate names (${enabledDupes.length})`)}
+                        </span>
                         <button
                           type="button"
                           disabled={bulkBusy}
@@ -317,18 +381,19 @@ export function MCPPage(): ReactElement {
                             void setMcpEnabledBatch(
                               enabledDupes.map((d) => d.name),
                               false,
-                              `تعطيل ${enabledDupes.length} سيرفر مكرّر؟ (بدون حذف)`
+                              tr(`تعطيل ${enabledDupes.length} سيرفر مكرّر؟ (بدون حذف)`, `Disable ${enabledDupes.length} duplicate server(s)? (without deleting)`)
                             )
                           }
                           className="rounded-full border border-outline bg-surface px-3 py-1 text-[11px] font-semibold hover:bg-surface2"
                         >
-                          ⏸️ تعطيل المكرّر
+                          ⏸️ {tr('تعطيل المكرّر', 'Disable Duplicates')}
                         </button>
                       </div>
                       <div className="mt-1.5 space-y-0.5 text-[11px] text-muted">
                         {enabledDupes.map((d) => (
                           <div key={d.name}>
-                            <span dir="ltr" className="font-mono text-fg">{d.name}</span> ← مكرّر لـ <span dir="ltr" className="font-mono">{d.duplicateOf}</span>
+                            <span dir="ltr" className="font-mono text-fg">{d.name}</span> {tr('← مكرّر لـ', '→ duplicate of')}{' '}
+                            <span dir="ltr" className="font-mono">{d.duplicateOf}</span>
                           </div>
                         ))}
                       </div>
@@ -339,8 +404,15 @@ export function MCPPage(): ReactElement {
                     <div className="rounded-xl border border-outline bg-bg/70 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div className="font-semibold">🔀 سيرفرات مفعّلة متداخلة مع أدوات Nerve المدمجة ({mcpAudit.overlapsWithNerve.length})</div>
-                          <div className="text-[11px] text-muted">Nerve فيه تحكّم بالجهاز ومتصفح وبحث وتفريغ صوت مدمجين؛ تعطيل المتداخل يخفف الذاكرة بدون حذف.</div>
+                          <div className="font-semibold">
+                            🔀 {tr(`سيرفرات مفعّلة متداخلة مع أدوات Nerve المدمجة (${mcpAudit.overlapsWithNerve.length})`, `Enabled servers overlapping with Nerve built-in tools (${mcpAudit.overlapsWithNerve.length})`)}
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            {tr(
+                              'Nerve فيه تحكّم بالجهاز ومتصفح وبحث وتفريغ صوت مدمجين؛ تعطيل المتداخل يخفف الذاكرة بدون حذف.',
+                              'Nerve includes built-in computer control, browser, web search, and voice transcription; disabling overlaps saves memory without deleting.'
+                            )}
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -349,18 +421,18 @@ export function MCPPage(): ReactElement {
                             void setMcpEnabledBatch(
                               mcpAudit.overlapsWithNerve.map((o) => o.name),
                               false,
-                              `تعطيل ${mcpAudit.overlapsWithNerve.length} سيرفر متداخل مع أدوات Nerve المدمجة؟`
+                              tr(`تعطيل ${mcpAudit.overlapsWithNerve.length} سيرفر متداخل مع أدوات Nerve المدمجة؟`, `Disable ${mcpAudit.overlapsWithNerve.length} server(s) overlapping with Nerve built-in tools?`)
                             )
                           }
                           className={primaryBtn + ' !py-1 text-[11px]'}
                         >
-                          ⏸️ تعطيل المتداخل ({mcpAudit.overlapsWithNerve.length})
+                          ⏸️ {tr(`تعطيل المتداخل (${mcpAudit.overlapsWithNerve.length})`, `Disable Overlapping (${mcpAudit.overlapsWithNerve.length})`)}
                         </button>
                       </div>
                       <div className="mt-2 space-y-1 text-[11px] text-muted">
                         {mcpAudit.overlapsWithNerve.map((o) => (
                           <div key={o.name}>
-                            • <span dir="ltr" className="font-mono text-fg">{o.name}</span>: {o.reason}
+                            • <span dir="ltr" className="font-mono text-fg">{o.name}</span>: {overlapReason(o.reason)}
                           </div>
                         ))}
                       </div>
@@ -374,9 +446,9 @@ export function MCPPage(): ReactElement {
       )}
 
       {servers.length === 0 ? (
-        <Empty text="ما في سيرفرات MCP - ضيف واحد" />
+        <Empty text={tr('ما في سيرفرات MCP - ضيف واحد', 'No MCP servers yet — add one')} />
       ) : shownServers.length === 0 ? (
-        <Empty text="ما في سيرفرات بتطابق بحثك أو هالمجموعة." />
+        <Empty text={tr('ما في سيرفرات بتطابق بحثك أو هالمجموعة.', 'No servers match your search or category.')} />
       ) : (
         <div className="rounded-card border border-outline">
           <table className="w-full table-fixed text-sm">
@@ -405,7 +477,7 @@ export function MCPPage(): ReactElement {
                     <td className="break-words px-4 py-3 font-medium">
                       <div>{s.name}</div>
                       <span className="mt-1 inline-block rounded-full border border-outline bg-bg/70 px-2 py-0.5 text-[10px] font-normal text-muted">
-                        {MCP_CAT_LABEL.get(cat)}
+                        {tr(MCP_CAT_LABEL.get(cat) ?? '', MCP_CAT_EN[cat])}
                       </span>
                     </td>
                     <td dir="ltr" className="truncate px-4 py-3 text-start font-mono text-xs" title={s.command}>{s.command}</td>
@@ -414,7 +486,7 @@ export function MCPPage(): ReactElement {
                       <div className="flex flex-wrap items-center gap-2">
                         <Toggle
                           checked={s.enabled !== false}
-                          label={`تفعيل ${s.name}`}
+                          label={tr(`تفعيل ${s.name}`, `Toggle ${s.name}`)}
                           onChange={async () => {
                             await window.api.mcp.toggle(s.name)
                             load()
@@ -442,17 +514,17 @@ export function MCPPage(): ReactElement {
                             onClick={() => void loginServer(s.name)}
                           >
                             {loggingIn === s.name ? <Loader2 size={13} className="animate-spin" /> : <KeyRound size={13} />}
-                            {s.connected ? '✓ مسجّل' : 'تسجيل دخول'}
+                            {s.connected ? tr('✓ مسجّل', '✓ Signed in') : tr('تسجيل دخول', 'Sign In')}
                           </button>
                         )}
                         <button className={ghostBtn + ' flex items-center gap-1'} disabled={testing === s.name} onClick={() => test(s.name)}>
-                          {testing === s.name ? <Loader2 size={14} className="animate-spin" /> : <Plug size={14} />} اختبار
+                          {testing === s.name ? <Loader2 size={14} className="animate-spin" /> : <Plug size={14} />} {tr('اختبار', 'Test')}
                         </button>
                         <button
                           className={ghostBtn + ' text-danger'}
-                          aria-label={`حذف ${s.name}`}
+                          aria-label={tr(`حذف ${s.name}`, `Delete ${s.name}`)}
                           onClick={async () => {
-                            if (await askConfirm(`بدك تحذف السيرفر ${s.name}؟`)) {
+                            if (await askConfirm(tr(`بدك تحذف السيرفر ${s.name}؟`, `Delete server ${s.name}?`))) {
                               await window.api.mcp.remove(s.name)
                               load()
                             }
@@ -471,13 +543,22 @@ export function MCPPage(): ReactElement {
       )}
 
       {imp && (
-        <Modal title="استيراد سيرفرات MCP" onClose={() => setImp(false)}>
+        <Modal title={tr('استيراد سيرفرات MCP', 'Import MCP Servers')} onClose={() => setImp(false)}>
           <div className="space-y-3 text-sm">
-            <p className="text-xs text-muted">بفحص ملفات الإعدادات المحلية: Claude Desktop، Claude Code، Google (Gemini CLI)، وChatGPT (Codex CLI). أو الصق JSON/TOML من أي مكان.</p>
+            <p className="text-xs text-muted">
+              {tr(
+                'بفحص ملفات الإعدادات المحلية: Claude Desktop، Claude Code، Google (Gemini CLI)، وChatGPT (Codex CLI). أو الصق JSON/TOML من أي مكان.',
+                'Scans local config files: Claude Desktop, Claude Code, Google (Gemini CLI), and ChatGPT (Codex CLI). Or paste JSON/TOML from anywhere.'
+              )}
+            </p>
             <button className={ghostBtn + ' flex items-center gap-1 border border-outline'} disabled={scanning} onClick={doScan}>
-              {scanning ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} فحص من جديد
+              {scanning ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} {tr('فحص من جديد', 'Scan Again')}
             </button>
-            {found && found.length === 0 && <p className="text-muted">ما لقيت ملفات إعدادات فيها سيرفرات MCP. ممكن تلصق النص تحت.</p>}
+            {found && found.length === 0 && (
+              <p className="text-muted">
+                {tr('ما لقيت ملفات إعدادات فيها سيرفرات MCP. ممكن تلصق النص تحت.', 'No config files with MCP servers found. You can paste your config below.')}
+              </p>
+            )}
             <div className="max-h-56 space-y-2 overflow-auto">
               {(found ?? []).map((g) => (
                 <div key={g.source} className="rounded-xl border border-outline p-2">
@@ -494,56 +575,71 @@ export function MCPPage(): ReactElement {
               ))}
             </div>
             <div className="rounded-xl border border-outline p-2">
-              <div className="text-xs font-semibold">Plugins (ChatGPT / Claude): سكيلز + سيرفرات MCP</div>
-              {plugins.length === 0 && <p className="text-xs text-muted">ما لقيت Plugins مثبّتة.</p>}
+              <div className="text-xs font-semibold">{tr('Plugins (ChatGPT / Claude): سكيلز + سيرفرات MCP', 'Plugins (ChatGPT / Claude): Skills + MCP Servers')}</div>
+              {plugins.length === 0 && <p className="text-xs text-muted">{tr('ما لقيت Plugins مثبّتة.', 'No installed plugins found.')}</p>}
               <div className="max-h-40 space-y-1 overflow-auto">
                 {plugins.map((p) => (
                   <label key={p.id} className="flex items-center gap-2">
                     <input type="checkbox" checked={!!pickedPl[p.id]} onChange={(e) => setPickedPl({ ...pickedPl, [p.id]: e.target.checked })} />
                     <span className="font-medium">{p.name}</span>
-                    <span className="text-[11px] text-muted">{p.origin} · {p.skills.length} skills · {p.mcp.length} MCP{p.remoteMcp ? ' (+' + p.remoteMcp + ' عن بعد، مو مدعومة)' : ''}</span>
+                    <span className="text-[11px] text-muted">
+                      {p.origin} · {p.skills.length} skills · {p.mcp.length} MCP
+                      {p.remoteMcp ? tr(' (+' + p.remoteMcp + ' عن بعد، مو مدعومة)', ' (+' + p.remoteMcp + ' remote, unsupported)') : ''}
+                    </span>
                   </label>
                 ))}
               </div>
-              <button className={ghostBtn + ' mt-1 border border-outline'} disabled={!plugins.some((p) => pickedPl[p.id])} onClick={doImportPlugins}>استيراد Plugins المحددة</button>
+              <button className={ghostBtn + ' mt-1 border border-outline'} disabled={!plugins.some((p) => pickedPl[p.id])} onClick={doImportPlugins}>
+                {tr('استيراد Plugins المحددة', 'Import Selected Plugins')}
+              </button>
               {plMsg && <p className="text-xs text-success">{plMsg}</p>}
             </div>
             <textarea dir="ltr" rows={4} className={inputCls + ' font-mono text-xs'} placeholder='{"mcpServers":{"name":{"command":"npx","args":["-y","pkg"]}}}' value={pasted} onChange={(e) => setPasted(e.target.value)} />
-            <button className={ghostBtn + ' border border-outline'} disabled={!pasted.trim()} onClick={doParse}>أضف من النص</button>
+            <button className={ghostBtn + ' border border-outline'} disabled={!pasted.trim()} onClick={doParse}>
+              {tr('أضف من النص', 'Add from Text')}
+            </button>
             {impMsg && <p className="text-xs text-success">{impMsg}</p>}
             <div className="flex justify-end gap-2">
-              <button className={ghostBtn} onClick={() => setImp(false)}>سكّر</button>
-              <button className={primaryBtn} disabled={!found?.some((g) => g.servers.some((s) => picked[keyOf(g.source, s.name)]))} onClick={doImport}>استيراد المحدد</button>
+              <button className={ghostBtn} onClick={() => setImp(false)}>{tr('سكّر', 'Close')}</button>
+              <button className={primaryBtn} disabled={!found?.some((g) => g.servers.some((s) => picked[keyOf(g.source, s.name)]))} onClick={doImport}>
+                {tr('استيراد المحدد', 'Import Selected')}
+              </button>
             </div>
           </div>
         </Modal>
       )}
 
       {adding && (
-        <Modal title="ضيف سيرفر MCP" onClose={() => setAdding(false)}>
+        <Modal title={tr('ضيف سيرفر MCP', 'Add MCP Server')} onClose={() => setAdding(false)}>
           <div className="space-y-3">
             <div className="rounded-lg border border-outline bg-surface2 p-3 text-xs">
               <button
                 className={ghostBtn}
                 onClick={() => setForm({ name: 'colab-mcp', command: 'uvx', args: 'git+https://github.com/googlecolab/colab-mcp', env: '' })}
               >
-                ⚡ جاهز: Colab (GPU من حسابك)
+                {tr('⚡ جاهز: Colab (GPU من حسابك)', '⚡ Preset: Colab (GPU from your account)')}
               </button>
               <p className="mt-2 text-muted">
-                بيخلّي الوكيل ينفّذ كود Python على GPU من Colab. بدو uv (pip install uv) وgit، وتفتح دفتر Colab بالمتصفح، والجلسة بتنقفل لحالها. بيعبّي الحقول بس، وبعدين دوس حفظ.
+                {tr(
+                  'بيخلّي الوكيل ينفّذ كود Python على GPU من Colab. بدو uv (pip install uv) وgit، وتفتح دفتر Colab بالمتصفح، والجلسة بتنقفل لحالها. بيعبّي الحقول بس، وبعدين دوس حفظ.',
+                  'Lets the agent run Python code on a Colab GPU. Requires uv (pip install uv) and git, and an open Colab notebook in your browser; session closes automatically. Fills in the fields — then click Save.'
+                )}
               </p>
             </div>
             <input dir="ltr" className={inputCls} placeholder="Name (e.g. filesystem)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             <input dir="ltr" className={inputCls} placeholder="Command (e.g. npx)" value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} />
             <input dir="ltr" className={inputCls} placeholder="Args (e.g. -y @modelcontextprotocol/server-filesystem C:\\)" value={form.args} onChange={(e) => setForm({ ...form, args: e.target.value })} />
-            <textarea dir="ltr" rows={3} className={inputCls + ' font-mono'} placeholder={'Env (KEY=value، سطر لكل متغير)'} value={form.env} onChange={(e) => setForm({ ...form, env: e.target.value })} />
+            <textarea dir="ltr" rows={3} className={inputCls + ' font-mono'} placeholder={tr('Env (KEY=value، سطر لكل متغير)', 'Env (KEY=value, one per line)')} value={form.env} onChange={(e) => setForm({ ...form, env: e.target.value })} />
             <p className="text-xs text-muted">
-              نفس فكرة claude_desktop_config.json: command + args + env. مثال: npx -y @modelcontextprotocol/server-memory
+              {tr(
+                'نفس فكرة claude_desktop_config.json: command + args + env. مثال: npx -y @modelcontextprotocol/server-memory',
+                'Same format as claude_desktop_config.json: command + args + env. Example: npx -y @modelcontextprotocol/server-memory'
+              )}
             </p>
             {error && <p className="text-sm text-danger">{error}</p>}
             <div className="flex justify-end gap-2">
-              <button className={ghostBtn} onClick={() => setAdding(false)}>إلغاء</button>
-              <button className={primaryBtn} disabled={!form.name.trim() || !form.command.trim()} onClick={add}>حفظ</button>
+              <button className={ghostBtn} onClick={() => setAdding(false)}>{tr('إلغاء', 'Cancel')}</button>
+              <button className={primaryBtn} disabled={!form.name.trim() || !form.command.trim()} onClick={add}>{tr('حفظ', 'Save')}</button>
             </div>
           </div>
         </Modal>

@@ -3021,3 +3021,29 @@ test('Nerve v1.6.14: تصنيف تعديلات المشاريع البرمجية
   assert.equal(plainEdit.type, 'chat')
   assert.equal(plainEdit.complexity, 'simple')
 })
+
+test('Nerve v1.6.16: تفضيل اللغة العربية والإنجليزية وتكييف تعليمات رد النموذج', async () => {
+  const prevData = process.env.TRL_TEST_DATA
+  process.env.TRL_TEST_DATA = tmp()
+  try {
+    const { getPrefs, setPrefs } = await import('../src/core/prefs')
+    const { EN_HINT, SHAMI_HINT, replyLanguageHint } = await import('../src/core/guidance')
+
+    assert.equal(getPrefs().language, 'ar')
+    const afterEn = setPrefs({ language: 'en' })
+    assert.equal(afterEn.language, 'en')
+    assert.equal(getPrefs().language, 'en')
+
+    // Invalid values must be ignored cleanly
+    setPrefs({ language: 'fr' as unknown as 'ar' })
+    assert.equal(getPrefs().language, 'en')
+
+    const afterAr = setPrefs({ language: 'ar' })
+    assert.equal(afterAr.language, 'ar')
+
+    assert.equal(replyLanguageHint('en'), EN_HINT)
+    assert.equal(replyLanguageHint('ar'), SHAMI_HINT)
+  } finally {
+    process.env.TRL_TEST_DATA = prevData
+  }
+})

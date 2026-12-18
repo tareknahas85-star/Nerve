@@ -2,15 +2,18 @@ import { CheckCircle2, ListChecks, Loader2, MinusCircle, Square, XCircle } from 
 import type { CheckItemInfo } from '../preload/index.d'
 import { ghostBtn } from './components/ui'
 import type { FullCheck } from './use-full-check'
+import { useLang } from './language-context'
 
-export function CheckButton({ c, label = 'فحص كامل' }: { c: FullCheck; label?: string }) {
+export function CheckButton({ c, label }: { c: FullCheck; label?: string }) {
+  const { tr } = useLang()
+  const btnLabel = label ?? tr('فحص كامل', 'Full Check')
   return c.running ? (
     <button className={ghostBtn + ' flex items-center gap-1 border border-outline'} onClick={c.cancel}>
-      <Square size={14} /> إلغاء الفحص
+      <Square size={14} /> {tr('إلغاء الفحص', 'Cancel Check')}
     </button>
   ) : (
     <button className={ghostBtn + ' flex items-center gap-1 border border-outline'} onClick={() => void c.start()}>
-      <ListChecks size={16} /> {label}
+      <ListChecks size={16} /> {btnLabel}
     </button>
   )
 }
@@ -33,6 +36,7 @@ export function CheckBadge({ item }: { item?: CheckItemInfo }) {
 
 // Summary line ("12 تمام، 2 بدها مراجعة") + the list of results.
 export function CheckPanel({ c, onItemAction, actionLabel }: { c: FullCheck; onItemAction?: (id: string) => void; actionLabel?: (item: CheckItemInfo) => string | null }) {
+  const { tr } = useLang()
   if (!c.touched) return null
   const list = Object.values(c.items)
   const ok = list.filter((i) => i.state === 'ok').length
@@ -44,10 +48,11 @@ export function CheckPanel({ c, onItemAction, actionLabel }: { c: FullCheck; onI
     <div className="mb-4 rounded-card border border-outline p-3 text-sm">
       <div className="flex items-center gap-2 font-medium">
         {c.running ? <Loader2 size={15} className="animate-spin" /> : <ListChecks size={15} />}
-        {c.running ? 'عم يفحص…' : c.done?.cancelled ? 'انلغى الفحص' : 'انتهى الفحص'}
+        {c.running ? tr('عم يفحص…', 'Checking…') : c.done?.cancelled ? tr('انلغى الفحص', 'Check cancelled') : tr('انتهى الفحص', 'Check complete')}
         <span className="text-muted">
-          — {ok} تمام{fail ? `، ${fail} بدها مراجعة` : ''}
-          {skip ? `، ${skip} ما انفحصت (مطفية، مو مفعّلة، أو مو مجانية)` : ''}
+          — {ok} {tr('تمام', 'OK')}
+          {fail ? tr(`، ${fail} بدها مراجعة`, `, ${fail} need review`) : ''}
+          {skip ? tr(`، ${skip} ما انفحصت (مطفية، مو مفعّلة، أو مو مجانية)`, `, ${skip} skipped (off, disabled, or non-free)`) : ''}
         </span>
       </div>
       {sorted.length > 0 && (

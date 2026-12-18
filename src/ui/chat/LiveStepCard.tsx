@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactElement } from 'react'
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react'
 import type { PlanStepInfo } from '../../preload/index.d'
+import { useLang } from '../language-context'
 
 const fmtElapsed = (sec: number): string => {
   const s = Math.max(0, Math.floor(sec))
@@ -43,13 +44,14 @@ function StepNode({ status }: { status: PlanStepInfo['status'] }): ReactElement 
   return <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-outline bg-surface2 text-muted" />
 }
 
-function connectorStyle(cur: PlanStepInfo['status'], next: PlanStepInfo['status']): { className: string; style?: CSSProperties } {
+function connectorStyle(cur: PlanStepInfo['status'], next: PlanStepInfo['status'], isEn: boolean): { className: string; style?: CSSProperties } {
+  const dir = isEn ? 'to right' : 'to left'
   if (cur === 'done' && next === 'done') return { className: 'bg-secondary' }
   if (cur === 'done' && next === 'in_progress') {
-    return { className: '', style: { background: 'linear-gradient(to left, rgb(var(--secondary)), rgb(var(--primary)))' } }
+    return { className: '', style: { background: `linear-gradient(${dir}, rgb(var(--secondary)), rgb(var(--primary)))` } }
   }
   if (next === 'failed') {
-    return { className: '', style: { background: 'linear-gradient(to left, rgb(var(--secondary)), rgb(var(--danger)))' } }
+    return { className: '', style: { background: `linear-gradient(${dir}, rgb(var(--secondary)), rgb(var(--danger)))` } }
   }
   return { className: 'bg-outline/70' }
 }
@@ -69,6 +71,7 @@ export function LiveStepCard({
   onToggleDetails: () => void
   hasDetails: boolean
 }): ReactElement {
+  const { isEn, tr } = useLang()
   const doneCount = steps.filter((s) => s.status === 'done').length
   const activeCount = steps.filter((s) => s.status === 'in_progress').length
   const pct = steps.length ? Math.min(100, Math.round(((doneCount + activeCount * 0.5) / steps.length) * 100)) : 0
@@ -96,7 +99,7 @@ export function LiveStepCard({
           <div className="relative">
             <div className={singleRow ? 'grid grid-cols-2 gap-3 sm:flex sm:items-start sm:gap-0' : 'grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 md:grid-cols-4'}>
               {steps.map((step, i) => {
-                const conn = singleRow && i < steps.length - 1 ? connectorStyle(step.status, steps[i + 1].status) : null
+                const conn = singleRow && i < steps.length - 1 ? connectorStyle(step.status, steps[i + 1].status, isEn) : null
                 return (
                   <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-2 px-1.5 text-center">
                     <div className="relative flex h-8 w-full items-center justify-center">
@@ -138,7 +141,7 @@ export function LiveStepCard({
 
       <div className={`${steps.length > 0 ? 'mt-2' : 'py-1'} flex items-center gap-2 px-1 text-xs text-muted`}>
         <span data-testid="live-activity-label" dir="auto" className="min-w-0 truncate">
-          {activity || 'عم يحلّل ويجهّز…'}
+          {activity || tr('عم يحلّل ويجهّز…', 'Analyzing & preparing…')}
         </span>
         <span dir="ltr" className="inline-flex shrink-0 items-center gap-1 tabular-nums text-muted/85">
           <span>{fmtElapsed(elapsedSec)}</span>
@@ -147,8 +150,8 @@ export function LiveStepCard({
               type="button"
               data-testid="live-details-toggle"
               onClick={onToggleDetails}
-              title={detailsOpen ? 'إخفاء التفاصيل التقنية' : 'عرض التفاصيل والأدوات الحية'}
-              aria-label={detailsOpen ? 'إخفاء التفاصيل التقنية' : 'عرض التفاصيل والأدوات الحية'}
+              title={detailsOpen ? tr('إخفاء التفاصيل التقنية', 'Hide technical details') : tr('عرض التفاصيل والأدوات الحية', 'Show details & live tools')}
+              aria-label={detailsOpen ? tr('إخفاء التفاصيل التقنية', 'Hide technical details') : tr('عرض التفاصيل والأدوات الحية', 'Show details & live tools')}
               className="inline-flex items-center rounded p-0.5 text-muted transition hover:bg-surface2 hover:text-fg"
             >
               {detailsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}

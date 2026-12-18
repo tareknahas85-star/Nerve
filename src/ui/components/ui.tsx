@@ -1,8 +1,10 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { EmbedCtx, useTab } from './ui-shared'
+import { useLang } from '../language-context'
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const { tr, dir } = useLang()
   useEffect(() => {
     const h = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose()
@@ -11,14 +13,14 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
   return (
-    <div data-side-overlay className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+    <div data-side-overlay dir={dir} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <div
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-card bg-surface p-6 text-fg shadow-card ring-1 ring-outline"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-lg font-semibold">{title}</h3>
-          <button onClick={onClose} aria-label="سكّر" className="rounded-full p-1.5 hover:bg-surface2">
+          <button onClick={onClose} aria-label={tr('سكّر', 'Close')} className="rounded-full p-1.5 hover:bg-surface2">
             <X size={20} />
           </button>
         </div>

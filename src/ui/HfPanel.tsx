@@ -3,9 +3,11 @@ import { Loader2 } from 'lucide-react'
 import { toneOf } from '../core/check-soften'
 import { ProviderModelsCard } from './ProviderModelsCard'
 import { cardCls, ghostBtn, inputCls } from './components/ui'
+import { useLang } from './language-context'
 
 // Hugging Face: unified free model pull + optional vision picker.
 export function HfPanel({ refreshKey = 0 }: { refreshKey?: number }): ReactElement {
+  const { tr, dir } = useLang()
   const [hasKey, setHasKey] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [syncedAt, setSyncedAt] = useState(0)
@@ -37,15 +39,19 @@ export function HfPanel({ refreshKey = 0 }: { refreshKey?: number }): ReactEleme
       setHasKey(!!k.trim())
       const [r, fr] = await Promise.all([window.api.hf.models(), window.api.hf.free(true)])
       if (!fr.ok) {
-        setInfo('❌ ' + (fr.error ?? 'فشل السحب'))
+        setInfo('❌ ' + (fr.error ?? tr('فشل السحب', 'Pull failed')))
         return
       }
       setList(r.ok ? r.models : [])
       setFree(fr.models)
       setPriced(fr.pricingKnown)
       if (fr.syncedAt) setSyncedAt(fr.syncedAt)
+      const imgCount = fr.models.filter((m) => m.image).length
       setInfo(
-        `✅ المفتاح شغّال — ${fr.total} موديل: ${fr.models.length} مجاني (${fr.models.filter((m) => m.image).length} بتقبل صور)`
+        tr(
+          `✅ المفتاح شغّال — ${fr.total} موديل: ${fr.models.length} مجاني (${imgCount} بتقبل صور)`,
+          `✅ Key is working — ${fr.total} models: ${fr.models.length} free (${imgCount} support vision)`
+        )
       )
     } finally {
       setBusy(null)
@@ -68,9 +74,9 @@ export function HfPanel({ refreshKey = 0 }: { refreshKey?: number }): ReactEleme
   return (
     <div className="space-y-3">
       <ProviderModelsCard
-        title="الموديلات المجانية من Hugging Face"
-        syncLabel="اسحب الموديلات"
-        countUnit="موديل مجاني"
+        title={tr('الموديلات المجانية من Hugging Face', 'Free models from Hugging Face')}
+        syncLabel={tr('اسحب الموديلات', 'Pull models')}
+        countUnit={tr('موديل مجاني', 'free models')}
         items={free.map((m) => ({
           id: m.id,
           free: true,
@@ -83,22 +89,28 @@ export function HfPanel({ refreshKey = 0 }: { refreshKey?: number }): ReactEleme
         msg={info}
         emptyText={
           hasKey
-            ? 'اضغط «اسحب الموديلات» لتحميل قائمة Hugging Face المجانية.'
-            : 'أضف مفتاح Hugging Face فوق ثم اضغط «اسحب الموديلات».'
+            ? tr('اضغط «اسحب الموديلات» لتحميل قائمة Hugging Face المجانية.', 'Click "Pull models" to load the free Hugging Face list.')
+            : tr('أضف مفتاح Hugging Face فوق ثم اضغط «اسحب الموديلات».', 'Add your Hugging Face key above, then click "Pull models".')
         }
         footerNote={
           !priced
-            ? 'ملاحظة: ما وصلت بيانات أسعار من Hugging Face بهالسحبة، فالقائمة شاملة لكل الموديلات المتوفرة.'
-            : 'تعمل كمصدر احتياطي مجاني في المحادثات والمهام غير السرية.'
+            ? tr(
+                'ملاحظة: ما وصلت بيانات أسعار من Hugging Face بهالسحبة، فالقائمة شاملة لكل الموديلات المتوفرة.',
+                'Note: pricing data was not returned by Hugging Face in this sync, so the list includes all available models.'
+              )
+            : tr(
+                'تعمل كمصدر احتياطي مجاني في المحادثات والمهام غير السرية.',
+                'Works as a free fallback source for non-confidential chats and tasks.'
+              )
         }
       />
 
       {list.length > 0 && (
         <div className={cardCls + ' space-y-2'}>
-          <div className="text-sm font-semibold">اختيار موديل وصف الصور (Vision)</div>
+          <div className="text-sm font-semibold">{tr('اختيار موديل وصف الصور (Vision)', 'Select vision model')}</div>
           <div className="flex flex-wrap items-center gap-2">
-            <select dir="ltr" className={inputCls + ' max-w-xs'} value={chosen} onChange={(e) => void pick(e.target.value)}>
-              <option value="">(تلقائي: gemma-4 ثم gemma-3 ثم Qwen)</option>
+            <select dir={dir} className={inputCls + ' max-w-xs'} value={chosen} onChange={(e) => void pick(e.target.value)}>
+              <option value="">{tr('(تلقائي: gemma-4 ثم gemma-3 ثم Qwen)', '(Auto: gemma-4, then gemma-3, then Qwen)')}</option>
               {list.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.recommended ? '★ ' : ''}
@@ -108,7 +120,7 @@ export function HfPanel({ refreshKey = 0 }: { refreshKey?: number }): ReactEleme
             </select>
             {chosen && (
               <button type="button" className={ghostBtn} disabled={busy !== null} onClick={() => void test()}>
-                {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : 'جرّب الموديل المختار'}
+                {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : tr('جرّب الموديل المختار', 'Test selected model')}
               </button>
             )}
           </div>

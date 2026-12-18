@@ -1,4 +1,5 @@
 import { createContext, useEffect, useState } from 'react'
+import { getCurrentLang, type AppLang } from '../language-context'
 
 // A page placed inside a hub (tabs) must not draw its own title / scroll area again.
 export const EmbedCtx = createContext(false)
@@ -39,8 +40,14 @@ export function useTab<T extends string>(key: string, ids: readonly T[], fallbac
   return [tab, pick]
 }
 
-export const TIER_LABEL: Record<string, { label: string; cls: string }> = {
-  TIER_1_FREE: { label: 'مجاني', cls: 'bg-success/15 text-success' },
-  TIER_2_CHEAP: { label: 'رخيص', cls: 'bg-secondary/15 text-secondary' },
-  TIER_3_EXPENSIVE: { label: 'قوي', cls: 'bg-highlight/20 text-highlight' }
+export const TIER_LABEL: Record<string, { label: string; labelEn: string; cls: string }> = {
+  TIER_1_FREE: { label: 'مجاني', labelEn: 'Free', cls: 'bg-success/15 text-success' },
+  TIER_2_CHEAP: { label: 'رخيص', labelEn: 'Budget', cls: 'bg-secondary/15 text-secondary' },
+  TIER_3_EXPENSIVE: { label: 'قوي', labelEn: 'Flagship', cls: 'bg-highlight/20 text-highlight' }
+}
+
+export function getTierLabel(tier: string, lang: AppLang = getCurrentLang()): string {
+  const item = TIER_LABEL[tier]
+  if (!item) return tier
+  return lang === 'en' ? item.labelEn : item.label
 }

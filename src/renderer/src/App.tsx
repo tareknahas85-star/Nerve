@@ -20,6 +20,7 @@ import { WhatsNew } from '../../ui/WhatsNew'
 import { UpdatePrompt } from '../../ui/UpdatePrompt'
 import { ThemeProvider } from '../../ui/ThemeContext'
 import { PALETTES, useTheme } from '../../ui/theme-context'
+import { getCurrentLang, useLang } from '../../ui/language-context'
 import { Hub } from '../../ui/components/ui'
 import type { ChatMode, ConversationSummary, ProjectInfo, StoredMessage } from '../../preload/index.d'
 
@@ -35,11 +36,15 @@ const PluginsPage = lazy(() => import('../../ui/PluginsPage').then((m) => ({ def
 const TodoPage = lazy(() => import('../../ui/TodoPage').then((m) => ({ default: m.TodoPage })))
 const NotebookPage = lazy(() => import('../../ui/NotebookPage').then((m) => ({ default: m.NotebookPage })))
 const TranslatePage = lazy(() => import('../../ui/TranslatePage').then((m) => ({ default: m.TranslatePage })))
-const PageFallback = <div className="flex h-full items-center justify-center p-8 text-sm text-muted">جاري التحميل…</div>
+function PageFallback(): ReactElement {
+  const { tr } = useLang()
+  return <div className="flex h-full items-center justify-center p-8 text-sm text-muted">{tr('جاري التحميل…', 'Loading…')}</div>
+}
 
 const OWNER = { name: 'Tarek Nahas', email: 'tareknahas@live.com', github: 'https://github.com/tareknahas85-star/Nerve' }
 
 function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: boolean }): ReactElement {
+  const { tr } = useLang()
   const [open, setOpen] = useState(false)
   const [info, setInfo] = useState<{ version: string; electron: string; chrome: string; node: string; platform: string } | null>(null)
   const [copied, setCopied] = useState('')
@@ -60,7 +65,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
     <>
       <button
         onClick={() => setOpen(true)}
-        title="عن Nerve"
+        title={tr('عن Nerve', 'About Nerve')}
         className={`flex items-center gap-2.5 rounded-2xl text-start transition hover:bg-surface2 ${collapsed ? 'h-10 w-10 justify-center p-1' : 'min-w-0 flex-1 px-2 py-1.5'}`}
       >
         <img src={appIcon} alt="Nerve" className="h-9 w-9 shrink-0 rounded-2xl shadow-card" />
@@ -70,7 +75,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
               <span className="text-base font-bold tracking-tight">Nerve</span>
               <span className="rounded-full bg-secondary/15 px-2 py-0.5 text-[10px] font-semibold text-secondary">v1.6</span>
             </div>
-            <div className="truncate text-[11px] text-muted">جهازك العصبي الرقمي</div>
+            <div className="truncate text-[11px] text-muted">{tr('جهازك العصبي الرقمي', 'Your Digital Nervous System')}</div>
           </div>
         )}
       </button>
@@ -86,23 +91,23 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
                   {info ? 'v' + info.version : '…'}
                 </div>
               </div>
-              <button onClick={() => setOpen(false)} className="rounded-full p-1 text-muted hover:bg-surface2">
+              <button onClick={() => setOpen(false)} aria-label={tr('سكّر', 'Close')} className="rounded-full p-1 text-muted hover:bg-surface2">
                 <X size={16} />
               </button>
             </div>
             <div className="space-y-2 text-sm">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-muted">المطوّر</span>
+                <span className="text-muted">{tr('المطوّر', 'Developer')}</span>
                 <span dir="ltr">{OWNER.name}</span>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-muted">البريد</span>
+                <span className="text-muted">{tr('البريد', 'Email')}</span>
                 <span className="flex items-center gap-2" dir="ltr">
                   <a href={'mailto:' + OWNER.email} target="_blank" rel="noreferrer" className="text-primary hover:underline">
                     {OWNER.email}
                   </a>
                   <button onClick={() => copy(OWNER.email, 'mail')} className="text-[11px] text-muted hover:text-fg">
-                    {copied === 'mail' ? 'اننسخ' : 'نسخ'}
+                    {copied === 'mail' ? tr('اننسخ', 'Copied') : tr('نسخ', 'Copy')}
                   </button>
                 </span>
               </div>
@@ -125,14 +130,14 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
               }}
               className="mt-4 w-full rounded-full border border-outline px-4 py-2 text-sm hover:bg-surface2"
             >
-              معالج الإعداد (شغّله من جديد)
+              {tr('معالج الإعداد (شغّله من جديد)', 'Setup Wizard (Run Again)')}
             </button>
             <button
               disabled={!info}
               onClick={() => copy(sys, 'sys')}
               className="mt-4 w-full rounded-full border border-outline px-4 py-2 text-sm hover:bg-surface2 disabled:opacity-50"
             >
-              {copied === 'sys' ? 'اننسخ' : 'نسخ معلومات النظام (للدعم)'}
+              {copied === 'sys' ? tr('اننسخ', 'Copied') : tr('نسخ معلومات النظام (للدعم)', 'Copy System Info (for Support)')}
             </button>
           </div>
         </div>
@@ -143,12 +148,12 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
 
 type Nav = 'chat' | 'studio' | 'spaces' | 'plugins' | 'settings'
 
-const NAV_ITEMS: { id: Nav; label: string; icon: typeof MessageSquare }[] = [
-  { id: 'chat', label: 'المحادثة', icon: MessageSquare },
-  { id: 'studio', label: 'استوديو الإبداع', icon: Sparkles },
-  { id: 'spaces', label: 'مساحات العمل', icon: FolderKanban },
-  { id: 'plugins', label: 'الإضافات (Plugins)', icon: Plug },
-  { id: 'settings', label: 'الحسابات والإعدادات', icon: SettingsIcon }
+const NAV_ITEMS: { id: Nav; label: string; labelEn: string; icon: typeof MessageSquare }[] = [
+  { id: 'chat', label: 'المحادثة', labelEn: 'Chat', icon: MessageSquare },
+  { id: 'studio', label: 'استوديو الإبداع', labelEn: 'Creative Studio', icon: Sparkles },
+  { id: 'spaces', label: 'مساحات العمل', labelEn: 'Workspaces', icon: FolderKanban },
+  { id: 'plugins', label: 'الإضافات (Plugins)', labelEn: 'Plugins', icon: Plug },
+  { id: 'settings', label: 'الحسابات والإعدادات', labelEn: 'Accounts & Settings', icon: SettingsIcon }
 ]
 
 type Tab = {
@@ -173,6 +178,7 @@ const readSaved = (): { tabs: Omit<Tab, 'initial'>[]; active: string | null } | 
 
 function Shell(): ReactElement {
   const { theme, toggleTheme, palette, togglePalette } = useTheme()
+  const { isEn, tr } = useLang()
   const [activeNav, setActiveNav] = useState<Nav>('chat')
   const [spacesMounted, setSpacesMounted] = useState(false)
   const openNav = useCallback((next: Nav): void => {
@@ -334,7 +340,7 @@ function Shell(): ReactElement {
         restored.push({ ...t, mode: t.mode ?? { kind: 'free' }, initial })
       }
       if (!alive) return
-      if (!restored.length) restored.push({ id: newId(), convId: null, initial: [], projectId: null, mode: defaultMode.current, title: 'محادثة جديدة' })
+      if (!restored.length) restored.push({ id: newId(), convId: null, initial: [], projectId: null, mode: defaultMode.current, title: getCurrentLang() === 'en' ? 'New Chat' : 'محادثة جديدة' })
       setTabs(restored)
       setActiveTabId(restored.find((t) => t.id === saved?.active)?.id ?? restored[0].id)
       setReady(true)
@@ -361,7 +367,7 @@ function Shell(): ReactElement {
     setActiveNav('chat')
     setDone((d) => (d[id] ? { ...d, [id]: false } : d))
   }
-  const newTab = (projectId: string | null = null, title = 'محادثة جديدة'): void => {
+  const newTab = (projectId: string | null = null, title = tr('محادثة جديدة', 'New Chat')): void => {
     const t: Tab = { id: newId(), convId: null, initial: [], projectId, mode: defaultMode.current, title }
     setTabs((ts) => [...ts, t])
     focusTab(t.id)
@@ -396,7 +402,7 @@ function Shell(): ReactElement {
   }
   const closeTab = (id: string): void => {
     if (busy[id]) {
-      void askConfirm('هالتبويب عم يشتغل على طلب. تسكيره بيوقف الطلب. تكمل؟').then((ok) => {
+      void askConfirm(tr('هالتبويب عم يشتغل على طلب. تسكيره بيوقف الطلب. تكمل؟', 'This tab is working on a request. Closing it will stop the request. Continue?')).then((ok) => {
         if (!ok) return
         void window.api.cancelChat(id)
         doCloseTab(id)
@@ -414,7 +420,7 @@ function Shell(): ReactElement {
       // storage unavailable: nothing to clean up
     }
     let next = tabs.filter((t) => t.id !== id)
-    if (!next.length) next = [{ id: newId(), convId: null, initial: [], projectId: null, mode: defaultMode.current, title: 'محادثة جديدة' }]
+    if (!next.length) next = [{ id: newId(), convId: null, initial: [], projectId: null, mode: { kind: 'free' }, title: tr('محادثة جديدة', 'New Chat') }]
     setTabs(next)
     if (activeTabId === id) setActiveTabId(next[Math.min(idx, next.length - 1)].id)
   }
@@ -453,8 +459,8 @@ function Shell(): ReactElement {
     setDone((d) => ({ ...d, [id]: true }))
     if (sound) beep()
     try {
-      const title = tabsRef.current.find((x) => x.id === id)?.title ?? 'محادثة'
-      const n = new Notification('Nerve', { body: title + ' — خلصت المهمة', silent: true })
+      const title = tabsRef.current.find((x) => x.id === id)?.title ?? tr('محادثة', 'Chat')
+      const n = new Notification('Nerve', { body: title + tr(' — خلصت المهمة', ' — Task finished'), silent: true })
       n.onclick = () => {
         void window.api.app.show()
         focusTab(id)
@@ -472,10 +478,10 @@ function Shell(): ReactElement {
   const moveToProject = async (convId: string, projectId: string | null): Promise<void> => {
     setCtx(null)
     const ok = await window.api.conversations.setProject(convId, projectId)
-    if (!ok) return flashMsg('ما قدرت أنقل المحادثة')
+    if (!ok) return flashMsg(tr('ما قدرت أنقل المحادثة', 'Could not move conversation'))
     setTabs((ts) => ts.map((t) => (t.convId === convId ? { ...t, projectId } : t)))
     const p = projects.find((x) => x.id === projectId)
-    flashMsg(projectId ? 'انضافت لمشروع «' + (p?.name ?? '') + '»' + (p?.confidential ? ' 🔒' : '') : 'انشالت من المشروع')
+    flashMsg(projectId ? tr('انضافت لمشروع «', 'Added to project "') + (p?.name ?? '') + tr('»', '"') + (p?.confidential ? ' 🔒' : '') : tr('انشالت من المشروع', 'Removed from project'))
     void loadConvs()
   }
   const commitRename = async (): Promise<void> => {
@@ -533,8 +539,8 @@ function Shell(): ReactElement {
           <AboutBadge collapsed={collapsed} onSetup={() => setWizard(true)} />
           <button
             onClick={toggleSidebar}
-            title={collapsed ? 'توسيع القائمة (Ctrl+B)' : 'طي القائمة (Ctrl+B)'}
-            aria-label={collapsed ? 'توسيع القائمة' : 'طي القائمة'}
+            title={collapsed ? tr('توسيع القائمة (Ctrl+B)', 'Expand sidebar (Ctrl+B)') : tr('طي القائمة (Ctrl+B)', 'Collapse sidebar (Ctrl+B)')}
+            aria-label={collapsed ? tr('توسيع القائمة', 'Expand sidebar') : tr('طي القائمة', 'Collapse sidebar')}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-surface2 hover:text-fg"
           >
             {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
@@ -543,33 +549,36 @@ function Shell(): ReactElement {
 
         <div className={`flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden ${collapsed ? 'items-center' : ''}`}>
         <nav className={`w-full shrink-0 ${collapsed ? 'flex flex-col items-center space-y-1' : 'space-y-1'}`}>
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => openNav(id)}
-              title={label}
-              className={
-                collapsed
-                  ? `flex h-9 w-9 items-center justify-center rounded-full transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 text-primary shadow-sm' : 'text-muted hover:bg-surface2 hover:text-fg'}`
-                  : `flex w-full items-center gap-3 rounded-full px-3.5 py-2 text-sm transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 font-semibold text-primary shadow-sm' : 'text-fg/90 hover:bg-surface2'}`
-              }
-            >
-              <Icon size={18} className="shrink-0" />
-              {!collapsed && <span>{label}</span>}
-            </button>
-          ))}
+          {NAV_ITEMS.map(({ id, label, labelEn, icon: Icon }) => {
+            const navLabel = isEn ? labelEn : label
+            return (
+              <button
+                key={id}
+                onClick={() => openNav(id)}
+                title={navLabel}
+                className={
+                  collapsed
+                    ? `flex h-9 w-9 items-center justify-center rounded-full transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 text-primary shadow-sm' : 'text-muted hover:bg-surface2 hover:text-fg'}`
+                    : `flex w-full items-center gap-3 rounded-full px-3.5 py-2 text-sm transition ${activeNav === id ? 'border border-primary/40 bg-primary/15 font-semibold text-primary shadow-sm' : 'text-fg/90 hover:bg-surface2'}`
+                }
+              >
+                <Icon size={18} className="shrink-0" />
+                {!collapsed && <span>{navLabel}</span>}
+              </button>
+            )
+          })}
         </nav>
 
         {collapsed ? (
           <div className="mt-1.5 flex w-full shrink-0 flex-col items-center gap-1 border-t border-outline pt-1.5">
-            <button onClick={() => newTab(null)} title="محادثة جديدة" aria-label="محادثة جديدة" className="flex h-9 w-9 items-center justify-center rounded-xl border border-outline hover:bg-surface2">
+            <button onClick={() => newTab(null)} title={tr('محادثة جديدة', 'New chat')} aria-label={tr('محادثة جديدة', 'New chat')} className="flex h-9 w-9 items-center justify-center rounded-xl border border-outline hover:bg-surface2">
               <Plus size={16} />
             </button>
           </div>
         ) : (
         <div className="mt-3 flex min-h-[10rem] flex-1 flex-col border-t border-outline pt-3">
           <button onClick={() => newTab(null)} className="mb-2 flex items-center justify-between rounded-full border border-outline bg-surface2/70 px-4 py-2 text-sm transition hover:border-secondary/60 hover:bg-surface2">
-            <span>محادثة جديدة</span>
+            <span>{tr('محادثة جديدة', 'New chat')}</span>
             <Plus size={16} />
           </button>
           <div className="mb-2 flex items-center gap-2 rounded-full border border-outline bg-bg/50 px-3 py-1.5">
@@ -577,12 +586,12 @@ function Shell(): ReactElement {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="بحث بالمحادثات…"
+              placeholder={tr('بحث بالمحادثات…', 'Search chats…')}
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
             />
           </div>
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
-            {shownConvs.length === 0 && <p className="px-2 py-4 text-center text-xs text-muted">{hitsNow ? 'ما في نتائج' : 'ما في محادثات بعد'}</p>}
+            {shownConvs.length === 0 && <p className="px-2 py-4 text-center text-xs text-muted">{hitsNow ? tr('ما في نتائج', 'No results') : tr('ما في محادثات بعد', 'No chats yet')}</p>}
             {shownConvs.map((c) => (
               <div
                 key={c.id}
@@ -609,12 +618,14 @@ function Shell(): ReactElement {
                 <button onClick={() => openConv(c.id)} className="min-w-0 flex-1 text-start">
                   <div className="truncate">{c.title}</div>
                   <div className="text-[11px] text-muted">
-                    {hitsNow ? hitsNow[c.id] : `${new Date(c.updatedAt).toLocaleString('ar', { dateStyle: 'medium', timeStyle: 'short' })} · ${c.count} رسالة`}
+                    {hitsNow
+                      ? hitsNow[c.id]
+                      : `${new Date(c.updatedAt).toLocaleString(isEn ? 'en-US' : 'ar', { dateStyle: 'medium', timeStyle: 'short' })} · ${c.count} ${tr('رسالة', c.count === 1 ? 'message' : 'messages')}`}
                   </div>
                 </button>
                 )}
                 <button
-                  aria-label={c.pinned ? 'شيل التثبيت' : 'تثبيت'}
+                  aria-label={c.pinned ? tr('شيل التثبيت', 'Unpin') : tr('تثبيت', 'Pin')}
                   className={`rounded-full p-1 hover:bg-outline ${c.pinned ? 'text-primary' : 'text-muted opacity-0 group-hover:opacity-100'}`}
                   onClick={async () => {
                     await window.api.conversations.pin(c.id)
@@ -624,18 +635,18 @@ function Shell(): ReactElement {
                   {c.pinned ? <Pin size={14} /> : <PinOff size={14} />}
                 </button>
                 <button
-                  aria-label="تصدير"
-                  title="تصدير كملف Markdown"
+                  aria-label={tr('تصدير', 'Export')}
+                  title={tr('تصدير كملف Markdown', 'Export as Markdown')}
                   className="rounded-full p-1 text-muted opacity-0 hover:bg-outline group-hover:opacity-100"
                   onClick={() => window.api.conversations.exportMd(c.id)}
                 >
                   <Download size={14} />
                 </button>
                 <button
-                  aria-label="حذف"
+                  aria-label={tr('حذف', 'Delete')}
                   className="rounded-full p-1 text-muted opacity-0 hover:bg-outline hover:text-danger group-hover:opacity-100"
                   onClick={async () => {
-                    if (!await askConfirm('بدك تحذف هالمحادثة؟')) return
+                    if (!await askConfirm(tr('بدك تحذف هالمحادثة؟', 'Delete this chat?'))) return
                     await window.api.conversations.delete(c.id)
                     const t = tabs.find((x) => x.convId === c.id)
                     if (t) closeTab(t.id)
@@ -652,14 +663,14 @@ function Shell(): ReactElement {
         </div>
 
         {flash && !collapsed && <div className="mt-2 shrink-0 rounded-xl bg-primary/15 px-3 py-2 text-xs text-primary">{flash}</div>}
-        <div className={`mt-2 shrink-0 flex items-center border-t border-outline/70 pt-1.5 ${collapsed ? 'flex-col gap-1' : 'w-full justify-around'}`} title={uname}>
-          <button onClick={toggleTheme} title={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'} aria-label={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'} className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'}`}>
+        <div className={`mt-2 shrink-0 flex items-center border-t border-outline/70 pt-1.5 ${collapsed ? 'flex-col gap-1' : 'w-full justify-around'}`} title={uname === 'أنت' && isEn ? 'You' : uname}>
+          <button onClick={toggleTheme} title={theme === 'dark' ? tr('الوضع الفاتح', 'Light mode') : tr('الوضع الداكن', 'Dark mode')} aria-label={theme === 'dark' ? tr('الوضع الفاتح', 'Light mode') : tr('الوضع الداكن', 'Dark mode')} className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'}`}>
             {theme === 'dark' ? <Sun size={collapsed ? 15 : 17} /> : <Moon size={collapsed ? 15 : 17} />}
           </button>
           <button
             onClick={togglePalette}
-            title={`الثيم: ${currentPalette.label} (اضغط للتبديل)`}
-            aria-label={`الثيم: ${currentPalette.label}`}
+            title={tr(`الثيم: ${currentPalette.label} (اضغط للتبديل)`, `Theme: ${currentPalette.labelEn} (click to switch)`)}
+            aria-label={tr(`الثيم: ${currentPalette.label}`, `Theme: ${currentPalette.labelEn}`)}
             className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'} ` + (palette !== 'nerve' ? 'bg-surface2' : '')}
           >
             {palette === 'tanalab' ? (
@@ -672,7 +683,7 @@ function Shell(): ReactElement {
               </span>
             )}
           </button>
-          <button onClick={() => void toggleSidePanel()} title="المتصفح الجانبي وAI Dock" aria-label="المتصفح الجانبي" aria-pressed={sidePanel.open} className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'} ` + (sidePanel.open ? 'bg-surface2 text-primary' : '')}>
+          <button onClick={() => void toggleSidePanel()} title={tr('المتصفح الجانبي وAI Dock', 'Side Browser & AI Dock')} aria-label={tr('المتصفح الجانبي', 'Side Browser')} aria-pressed={sidePanel.open} className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'} ` + (sidePanel.open ? 'bg-surface2 text-primary' : '')}>
             <Globe size={collapsed ? 15 : 17} />
           </button>
           <button
@@ -686,16 +697,16 @@ function Shell(): ReactElement {
               }
               if (v) beep()
             }}
-            title={sound ? 'صوت التنبيه: شغال' : 'صوت التنبيه: مطفي'}
-            aria-label={sound ? 'صوت التنبيه: شغال' : 'صوت التنبيه: مطفي'}
+            title={sound ? tr('صوت التنبيه: شغال', 'Notification sound: On') : tr('صوت التنبيه: مطفي', 'Notification sound: Off')}
+            aria-label={sound ? tr('صوت التنبيه: شغال', 'Notification sound: On') : tr('صوت التنبيه: مطفي', 'Notification sound: Off')}
             className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'}`}
           >
             {sound ? <Bell size={collapsed ? 15 : 17} /> : <BellOff size={collapsed ? 15 : 17} />}
           </button>
           <button
             onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))}
-            title="لوحة الأوامر السريعة (Ctrl+K)"
-            aria-label="لوحة الأوامر السريعة"
+            title={tr('لوحة الأوامر السريعة (Ctrl+K)', 'Command Palette (Ctrl+K)')}
+            aria-label={tr('لوحة الأوامر السريعة', 'Command Palette')}
             className={`flex items-center justify-center rounded-xl hover:bg-surface2 ${collapsed ? 'h-7 w-7' : 'h-8 w-8'}`}
           >
             <Command size={collapsed ? 14 : 16} />
@@ -710,6 +721,7 @@ function Shell(): ReactElement {
         <div className="flex items-center gap-1.5 overflow-x-auto border-b border-outline/70 bg-surface/80 px-3 py-1.5" role="tablist">
           {tabs.map((t) => {
             const on = t.id === activeTabId && activeNav === 'chat'
+            const tabTitle = !t.convId && !t.projectId && (t.title === 'محادثة جديدة' || t.title === 'New Chat') ? tr('محادثة جديدة', 'New Chat') : t.title
             return (
               <div
                 key={t.id}
@@ -723,18 +735,18 @@ function Shell(): ReactElement {
               >
                 <button onClick={() => focusTab(t.id)} className="flex min-w-0 items-center gap-1.5">
                   {t.projectId ? <FolderOpen size={13} className="shrink-0 text-primary" /> : <MessageSquare size={13} className="shrink-0" />}
-                  {t.projectId && (() => { const pn = projects.find((p) => p.id === t.projectId)?.name; return pn ? <span className="max-w-[90px] shrink-0 truncate rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary" title={'المشروع: ' + pn}>{pn}</span> : null })()}
-                  <span className="truncate" title={t.title}>{t.title}</span>
-                  {busy[t.id] && <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" title="عم يشتغل" />}
-                  {done[t.id] && !busy[t.id] && <span className="h-2 w-2 shrink-0 rounded-full bg-success" title="خلصت المهمة" />}
+                  {t.projectId && (() => { const pn = projects.find((p) => p.id === t.projectId)?.name; return pn ? <span className="max-w-[90px] shrink-0 truncate rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary" title={tr('المشروع: ', 'Project: ') + pn}>{pn}</span> : null })()}
+                  <span className="truncate" title={tabTitle}>{tabTitle}</span>
+                  {busy[t.id] && <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" title={tr('عم يشتغل', 'Running')} />}
+                  {done[t.id] && !busy[t.id] && <span className="h-2 w-2 shrink-0 rounded-full bg-success" title={tr('خلصت المهمة', 'Task finished')} />}
                 </button>
-                <button aria-label="سكّر التبويب" onClick={() => closeTab(t.id)} className="rounded-full p-0.5 hover:bg-outline">
+                <button aria-label={tr('سكّر التبويب', 'Close tab')} onClick={() => closeTab(t.id)} className="rounded-full p-0.5 hover:bg-outline">
                   <X size={12} />
                 </button>
               </div>
             )
           })}
-          <button aria-label="تبويب جديد" title="محادثة جديدة" onClick={() => newTab(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg">
+          <button aria-label={tr('تبويب جديد', 'New tab')} title={tr('محادثة جديدة', 'New chat')} onClick={() => newTab(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg">
             <Plus size={14} />
           </button>
         </div>
@@ -759,31 +771,31 @@ function Shell(): ReactElement {
               onFork={(forked) => openForkedConv(forked, t.id, t.mode)}
             />
           ))}
-        {activeNav === 'studio' && <Suspense fallback={PageFallback}><CreativeStudioPage /></Suspense>}
+        {activeNav === 'studio' && <Suspense fallback={<PageFallback />}><CreativeStudioPage /></Suspense>}
         {(activeNav === 'spaces' || spacesMounted) && (
           <div className={activeNav === 'spaces' ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'}>
             <Hub
-              title="مساحات العمل"
-              subtitle="مشاريعك، اجتماع الفريق الصوتي، دفترك الذكي، الملاحظات، المهام المجدولة، والترجمة بمكان واحد"
+              title={tr('مساحات العمل', 'Workspaces')}
+              subtitle={tr('مشاريعك، اجتماع الفريق الصوتي، دفترك الذكي، الملاحظات، المهام المجدولة، والترجمة بمكان واحد', 'Your projects, voice team standup, smart notebook, notes, scheduled tasks, and live translation in one place')}
               storageKey="nerve.spaces.tab"
               keepAlive={['standup']}
               tabs={[
                 {
                   id: 'projects',
-                  label: '📁 المشاريع',
-                  node: <Suspense fallback={PageFallback}><ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} /></Suspense>
+                  label: tr('📁 المشاريع', '📁 Projects'),
+                  node: <Suspense fallback={<PageFallback />}><ProjectsPage onChanged={loadProjects} onOpen={openProject} openIds={tabs.map((t) => t.projectId).filter(Boolean) as string[]} convs={convs} onOpenConv={(id) => void openConv(id)} onNewInProject={(pr) => newTab(pr.id, pr.name)} /></Suspense>
                 },
-                { id: 'standup', label: '🎙️ اجتماع الفريق', node: <Suspense fallback={PageFallback}><StandupRoomPage onOpenConv={(id) => void openConv(id)} /></Suspense> },
-                { id: 'notebook', label: '📘 الدفتر الذكي', node: <Suspense fallback={PageFallback}><NotebookPage /></Suspense> },
-                { id: 'todo', label: '✅ الملاحظات والمهام', node: <Suspense fallback={PageFallback}><TodoPage /></Suspense> },
-                { id: 'schedule', label: '⏰ المهام المجدولة', node: <Suspense fallback={PageFallback}><SchedulePage onOpenConv={(id) => void openConv(id)} /></Suspense> },
-                { id: 'translate', label: '🌐 الترجمة الفورية', node: <Suspense fallback={PageFallback}><TranslatePage /></Suspense> }
+                { id: 'standup', label: tr('🎙️ اجتماع الفريق', '🎙️ Team Standup'), node: <Suspense fallback={<PageFallback />}><StandupRoomPage onOpenConv={(id) => void openConv(id)} /></Suspense> },
+                { id: 'notebook', label: tr('📘 الدفتر الذكي', '📘 Smart Notebook'), node: <Suspense fallback={<PageFallback />}><NotebookPage /></Suspense> },
+                { id: 'todo', label: tr('✅ الملاحظات والمهام', '✅ Notes & Tasks'), node: <Suspense fallback={<PageFallback />}><TodoPage /></Suspense> },
+                { id: 'schedule', label: tr('⏰ المهام المجدولة', '⏰ Scheduled Tasks'), node: <Suspense fallback={<PageFallback />}><SchedulePage onOpenConv={(id) => void openConv(id)} /></Suspense> },
+                { id: 'translate', label: tr('🌐 الترجمة الفورية', '🌐 Live Translate'), node: <Suspense fallback={<PageFallback />}><TranslatePage /></Suspense> }
               ]}
             />
           </div>
         )}
         {activeNav === 'plugins' && (
-          <Suspense fallback={PageFallback}>
+          <Suspense fallback={<PageFallback />}>
             <PluginsPage
               onOpenModels={() => {
                 try { localStorage.setItem('nerve.settings.tab', 'models') } catch { /* ignore */ }
@@ -794,19 +806,19 @@ function Shell(): ReactElement {
         )}
         {activeNav === 'settings' && (
           <Hub
-            title="الحسابات والإعدادات"
-            subtitle="ربط حسابات الاشتراك والمفاتيح، الذاكرة، وإعدادات النظام"
+            title={tr('الحسابات والإعدادات', 'Accounts & Settings')}
+            subtitle={tr('ربط حسابات الاشتراك والمفاتيح، الذاكرة، وإعدادات النظام', 'Connect subscription accounts & keys, memory, and system settings')}
             storageKey="nerve.settings.tab"
             tabs={[
-              { id: 'models', label: '🧠 الذكاء والحسابات', node: <Suspense fallback={PageFallback}><ModelsPage embedded /></Suspense> },
-              { id: 'general', label: '⚙️ الإعدادات والذاكرة', node: <Suspense fallback={PageFallback}><Settings variant="page" /></Suspense> },
-              { id: 'tools', label: '🛠️ أدوات النظام', node: <Suspense fallback={PageFallback}><ToolsPage /></Suspense> },
-              { id: 'report', label: '📋 سجل التنفيذ والاستهلاك', node: <Suspense fallback={PageFallback}><TasksReportPage onOpenConv={(id) => void openConv(id)} /></Suspense> }
+              { id: 'models', label: tr('🧠 الذكاء والحسابات', '🧠 AI & Accounts'), node: <Suspense fallback={<PageFallback />}><ModelsPage embedded /></Suspense> },
+              { id: 'general', label: tr('⚙️ الإعدادات والذاكرة', '⚙️ Settings & Memory'), node: <Suspense fallback={<PageFallback />}><Settings variant="page" /></Suspense> },
+              { id: 'tools', label: tr('🛠️ أدوات النظام', '🛠️ System Tools'), node: <Suspense fallback={<PageFallback />}><ToolsPage /></Suspense> },
+              { id: 'report', label: tr('📋 سجل التنفيذ والاستهلاك', '📋 Execution & Usage Log'), node: <Suspense fallback={<PageFallback />}><TasksReportPage onOpenConv={(id) => void openConv(id)} /></Suspense> }
             ]}
           />
         )}
         <CommandPalette
-          pages={[...NAV_ITEMS.map((n) => ({ id: n.id, label: n.label })), { id: 'standup', label: '🎙️ غرفة اجتماع الفريق' }]}
+          pages={[...NAV_ITEMS.map((n) => ({ id: n.id, label: isEn ? n.labelEn : n.label })), { id: 'standup', label: tr('🎙️ غرفة اجتماع الفريق', '🎙️ Team Standup Room') }]}
           convs={convs.map((c) => ({ id: c.id, title: c.title }))}
           onPage={(id) => {
             if (id === 'standup') {
@@ -840,11 +852,11 @@ function Shell(): ReactElement {
                 onClick={(e) => e.stopPropagation()}
               >
                 <button className={item} onClick={() => setCtx({ ...ctx, sub: !ctx.sub })}>
-                  <FolderPlus size={14} /> إضافة لمشروع {ctx.sub ? '▴' : '▾'}
+                  <FolderPlus size={14} /> {tr('إضافة لمشروع', 'Add to project')} {ctx.sub ? '▴' : '▾'}
                 </button>
                 {ctx.sub && (
                   <div className="max-h-48 overflow-y-auto border-y border-outline py-1">
-                    {projects.length === 0 && <div className="px-3 py-2 text-xs text-muted">ما في مشاريع. ضيف مشروع من صفحة المشاريع.</div>}
+                    {projects.length === 0 && <div className="px-3 py-2 text-xs text-muted">{tr('ما في مشاريع. ضيف مشروع من صفحة المشاريع.', 'No projects yet. Add one from the Projects page.')}</div>}
                     {projects.map((p) => (
                       <button key={p.id} className={item} onClick={() => void moveToProject(c.id, p.id)}>
                         📁 <span className="truncate">{p.name}</span>
@@ -854,7 +866,7 @@ function Shell(): ReactElement {
                     ))}
                     {c.projectId && (
                       <button className={item} onClick={() => void moveToProject(c.id, null)}>
-                        ✖ بدون مشروع
+                        {tr('✖ بدون مشروع', '✖ No project')}
                       </button>
                     )}
                   </div>
@@ -866,7 +878,7 @@ function Shell(): ReactElement {
                     setRenaming({ id: c.id, value: c.title })
                   }}
                 >
-                  <Pencil size={14} /> إعادة تسمية
+                  <Pencil size={14} /> {tr('إعادة تسمية', 'Rename')}
                 </button>
                 <button
                   className={item}
@@ -876,7 +888,7 @@ function Shell(): ReactElement {
                     void loadConvs()
                   }}
                 >
-                  {c.pinned ? <PinOff size={14} /> : <Pin size={14} />} {c.pinned ? 'شيل التثبيت' : 'تثبيت'}
+                  {c.pinned ? <PinOff size={14} /> : <Pin size={14} />} {c.pinned ? tr('شيل التثبيت', 'Unpin') : tr('تثبيت', 'Pin')}
                 </button>
                 <button
                   className={item}
@@ -885,20 +897,20 @@ function Shell(): ReactElement {
                     void window.api.conversations.exportMd(c.id)
                   }}
                 >
-                  <Download size={14} /> تصدير Markdown
+                  <Download size={14} /> {tr('تصدير Markdown', 'Export Markdown')}
                 </button>
                 <button
                   className={item + ' text-danger'}
                   onClick={async () => {
                     setCtx(null)
-                    if (!await askConfirm('بدك تحذف هالمحادثة؟')) return
+                    if (!await askConfirm(tr('بدك تحذف هالمحادثة؟', 'Delete this chat?'))) return
                     await window.api.conversations.delete(c.id)
                     const t = tabs.find((x) => x.convId === c.id)
                     if (t) closeTab(t.id)
                     void loadConvs()
                   }}
                 >
-                  <Trash2 size={14} /> حذف
+                  <Trash2 size={14} /> {tr('حذف', 'Delete')}
                 </button>
               </div>
             </div>

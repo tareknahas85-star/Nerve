@@ -6,11 +6,13 @@ import { AccountsPanel } from './AccountsPanel'
 import { SkillsPage } from './SkillsPage'
 import { MCPPage } from './MCPPage'
 import { formatSyncTime } from './provider-models-utils'
+import { useLang } from './language-context'
 
 type EngStatus = Awaited<ReturnType<typeof window.api.engineAccounts.status>>
 type DiscoveredPlugin = Awaited<ReturnType<typeof window.api.mcp.scanPlugins>>[number]
 
 function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): ReactElement {
+  const { tr } = useLang()
   const [eng, setEng] = useState<EngStatus | null>(null)
   const [hasOR, setHasOR] = useState(false)
   const [hasHF, setHasHF] = useState(false)
@@ -37,7 +39,14 @@ function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): Rea
     setMsg('')
     try {
       const r = await window.api.engineAccounts.login(kind)
-      setMsg(r.ok ? `انفتحت نافذة تسجيل الدخول لـ ${title} — كمّل التسجيل وبعدين اضغط تحديث.` : (r.error ?? 'تعذّر فتح نافذة الدخول'))
+      setMsg(
+        r.ok
+          ? tr(
+              `انفتحت نافذة تسجيل الدخول لـ ${title} — كمّل التسجيل وبعدين اضغط تحديث.`,
+              `Sign-in window opened for ${title} — finish signing in, then click Refresh.`
+            )
+          : (r.error ?? tr('تعذّر فتح نافذة الدخول', 'Could not open sign-in window'))
+      )
       setTimeout(() => void refresh(), 3500)
     } finally {
       setBusy(null)
@@ -49,7 +58,11 @@ function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): Rea
     setMsg('')
     try {
       const r = await window.api.openrouterOauth()
-      setMsg(r.ok ? '✅ تم ربط OpenRouter تلقائياً!' : '❌ ' + (r.error ?? 'فشل الربط'))
+      setMsg(
+        r.ok
+          ? tr('✅ تم ربط OpenRouter تلقائياً!', '✅ OpenRouter connected automatically!')
+          : '❌ ' + (r.error ?? tr('فشل الربط', 'Connection failed'))
+      )
       await refresh()
     } finally {
       setBusy(null)
@@ -59,36 +72,38 @@ function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): Rea
   const cards = [
     {
       id: 'claude',
-      title: 'Claude (اشتراك)',
-      desc: eng?.claude.email || eng?.claude.plan || 'ربط اشتراك Pro / Max مباشرة',
+      title: tr('Claude (اشتراك)', 'Claude (Subscription)'),
+      desc: eng?.claude.email || eng?.claude.plan || tr('ربط اشتراك Pro / Max مباشرة', 'Connect Pro / Max subscription directly'),
       ok: !!eng?.claude.loggedIn,
       action: () => void connectEngine('claude', 'Claude')
     },
     {
       id: 'codex',
       title: 'ChatGPT / Codex',
-      desc: eng?.codex.email || (eng?.codex.plan ? 'خطة ' + eng.codex.plan : 'ربط حساب ChatGPT Plus / Pro'),
+      desc:
+        eng?.codex.email ||
+        (eng?.codex.plan ? tr('خطة ' + eng.codex.plan, eng.codex.plan + ' plan') : tr('ربط حساب ChatGPT Plus / Pro', 'Connect ChatGPT Plus / Pro account')),
       ok: !!eng?.codex.loggedIn,
       action: () => void connectEngine('codex', 'ChatGPT')
     },
     {
       id: 'gemini',
       title: 'Google Gemini',
-      desc: eng?.gemini.email || eng?.gemini.plan || 'ربط حساب Google وAntigravity',
+      desc: eng?.gemini.email || eng?.gemini.plan || tr('ربط حساب Google وAntigravity', 'Connect Google & Antigravity account'),
       ok: eng?.gemini.mode === 'subscription',
       action: () => void connectEngine('gemini', 'Google Gemini')
     },
     {
       id: 'openrouter',
       title: 'OpenRouter OAuth',
-      desc: hasOR ? 'مربوط وجاهز للنماذج المجانية والسحابية' : 'ربط بنقرة واحدة عبر Google / GitHub',
+      desc: hasOR ? tr('مربوط وجاهز للنماذج المجانية والسحابية', 'Connected and ready for free & cloud models') : tr('ربط بنقرة واحدة عبر Google / GitHub', 'One-click connect via Google / GitHub'),
       ok: hasOR,
       action: () => void connectOR()
     },
     {
       id: 'huggingface',
       title: 'Hugging Face',
-      desc: hasHF ? 'مفتاح HF محفوظ وجاهز' : 'نماذج مجانية ووصف وتوليد صور',
+      desc: hasHF ? tr('مفتاح HF محفوظ وجاهز', 'HF key saved and ready') : tr('نماذج مجانية ووصف وتوليد صور', 'Free models, captioning & image generation'),
       ok: hasHF,
       action: () => onOpenModels()
     }
@@ -99,16 +114,21 @@ function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): Rea
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-            <Sparkles size={15} className="text-primary" /> ربط حسابات الذكاء الاصطناعي بنقرة
+            <Sparkles size={15} className="text-primary" /> {tr('ربط حسابات الذكاء الاصطناعي بنقرة', 'One-Click AI Account Connect')}
           </h3>
-          <p className="text-xs text-muted">اتصل مباشرة بحسابات اشتراكك أو مزوّدات النماذج من هنا، أو افتح «إدارة النماذج» لضبط المفاتيح.</p>
+          <p className="text-xs text-muted">
+            {tr(
+              'اتصل مباشرة بحسابات اشتراكك أو مزوّدات النماذج من هنا، أو افتح «إدارة النماذج» لضبط المفاتيح.',
+              'Connect directly to your subscription accounts or model providers here, or open "Manage Keys & Models" to configure API keys.'
+            )}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} onClick={() => void refresh()}>
-            <RefreshCw size={12} /> تحديث
+            <RefreshCw size={12} /> {tr('تحديث', 'Refresh')}
           </button>
           <button type="button" className={ghostBtn + ' border border-primary/40 text-xs text-primary'} onClick={onOpenModels}>
-            إدارة المفاتيح والموديلات
+            {tr('إدارة المفاتيح والموديلات', 'Manage Keys & Models')}
           </button>
         </div>
       </div>
@@ -118,7 +138,7 @@ function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): Rea
             <div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-xs font-semibold">{c.title}</span>
-                <Chip cls={c.ok ? 'bg-success/15 text-success' : 'bg-surface2 text-muted'}>{c.ok ? 'متصل ✓' : 'غير متصل'}</Chip>
+                <Chip cls={c.ok ? 'bg-success/15 text-success' : 'bg-surface2 text-muted'}>{c.ok ? tr('متصل ✓', 'Connected ✓') : tr('غير متصل', 'Not connected')}</Chip>
               </div>
               <p dir="auto" className="mt-1 line-clamp-2 text-[11px] text-muted">{c.desc}</p>
             </div>
@@ -128,7 +148,15 @@ function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): Rea
               onClick={c.action}
               className={(c.ok ? ghostBtn : primaryBtn) + ' w-full border border-outline py-1 text-center text-xs'}
             >
-              {busy === c.id ? <Loader2 size={12} className="mx-auto animate-spin" /> : c.id === 'huggingface' ? (c.ok ? 'إدارة' : 'إضافة مفتاح') : c.ok ? 'تبديل / تحديث' : 'Connect'}
+              {busy === c.id ? (
+                <Loader2 size={12} className="mx-auto animate-spin" />
+              ) : c.id === 'huggingface' ? (
+                c.ok ? tr('إدارة', 'Manage') : tr('إضافة مفتاح', 'Add Key')
+              ) : c.ok ? (
+                tr('تبديل / تحديث', 'Switch / Refresh')
+              ) : (
+                'Connect'
+              )}
             </button>
           </div>
         ))}
@@ -139,6 +167,7 @@ function QuickAiConnections({ onOpenModels }: { onOpenModels: () => void }): Rea
 }
 
 function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): ReactElement {
+  const { tr } = useLang()
   const [list, setList] = useState<DiscoveredPlugin[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all' | 'claude' | 'chatgpt' | 'gemini'>('all')
@@ -166,12 +195,15 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
     try {
       const r = await window.api.mcp.importPlugins(ids)
       const parts: string[] = []
-      if (r.skills.length) parts.push(`+${r.skills.length} سكيل`)
-      if (r.mcp.length) parts.push(`+${r.mcp.length} MCP (مفعّل)`)
-      if (r.enabledExistingMcp?.length) parts.push(`تفعّل ${r.enabledExistingMcp.length} MCP`)
+      if (r.skills.length) parts.push(tr(`+${r.skills.length} سكيل`, `+${r.skills.length} skill${r.skills.length > 1 ? 's' : ''}`))
+      if (r.mcp.length) parts.push(tr(`+${r.mcp.length} MCP (مفعّل)`, `+${r.mcp.length} MCP (enabled)`))
+      if (r.enabledExistingMcp?.length) parts.push(tr(`تفعّل ${r.enabledExistingMcp.length} MCP`, `enabled ${r.enabledExistingMcp.length} MCP`))
       const summary = parts.length
-        ? `✅ تم التثبيت والتفعيل (${parts.join(' · ')})`
-        : `✓ كل العناصر (${r.skippedSkills.length} سكيل${r.skippedMcp.length ? ` · ${r.skippedMcp.length} MCP` : ''}) مثبّتة ومفعّلة مسبقاً`
+        ? tr(`✅ تم التثبيت والتفعيل (${parts.join(' · ')})`, `✅ Installed & enabled (${parts.join(' · ')})`)
+        : tr(
+            `✓ كل العناصر (${r.skippedSkills.length} سكيل${r.skippedMcp.length ? ` · ${r.skippedMcp.length} MCP` : ''}) مثبّتة ومفعّلة مسبقاً`,
+            `✓ All items (${r.skippedSkills.length} skills${r.skippedMcp.length ? ` · ${r.skippedMcp.length} MCP` : ''}) already installed & enabled`
+          )
       if (single) setCardNotes((p) => ({ ...p, [single]: summary }))
       else setMsg(`✅ ${label}: ${summary}`)
       await scan(true)
@@ -191,21 +223,26 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
     <div className="space-y-4">
       <div className={cardCls + ' flex flex-wrap items-center justify-between gap-3'}>
         <div>
-          <div className="text-sm font-semibold">حزم الإضافات المكتشفة من أدواتك على الجهاز</div>
-          <p className="text-xs text-muted">يفحص حزم Plugins من Claude وChatGPT (Codex) وGoogle Gemini ويستورد ما فيها من Skills وسيرفرات MCP بنقرة.</p>
+          <div className="text-sm font-semibold">{tr('حزم الإضافات المكتشفة من أدواتك على الجهاز', 'Discovered Plugin Bundles on Your Device')}</div>
+          <p className="text-xs text-muted">
+            {tr(
+              'يفحص حزم Plugins من Claude وChatGPT (Codex) وGoogle Gemini ويستورد ما فيها من Skills وسيرفرات MCP بنقرة.',
+              'Scans plugin bundles from Claude, ChatGPT (Codex), and Google Gemini and imports their Skills and MCP servers in one click.'
+            )}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={loading} onClick={() => void scan()}>
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> إعادة فحص
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> {tr('إعادة فحص', 'Rescan')}
           </button>
           {shown.length > 0 && (
             <button
               type="button"
               className={primaryBtn + ' flex items-center gap-1 text-xs'}
               disabled={busyId !== null}
-              onClick={() => void installOne(shown.map((p) => p.id), 'تثبيت الكل')}
+              onClick={() => void installOne(shown.map((p) => p.id), tr('تثبيت الكل', 'Install All'))}
             >
-              <Zap size={13} /> {busyId === '__all__' ? 'جاري التثبيت…' : `تثبيت الكل (${shown.length})`}
+              <Zap size={13} /> {busyId === '__all__' ? tr('جاري التثبيت…', 'Installing…') : tr(`تثبيت الكل (${shown.length})`, `Install All (${shown.length})`)}
             </button>
           )}
           <button
@@ -213,7 +250,7 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
             className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'}
             onClick={() => window.dispatchEvent(new CustomEvent('nerve:hub-tab', { detail: { key: 'nerve.plugins.tab', id: 'repos' } }))}
           >
-            <FolderGit2 size={13} /> تثبيت من GitHub
+            <FolderGit2 size={13} /> {tr('تثبيت من GitHub', 'Install from GitHub')}
           </button>
         </div>
       </div>
@@ -221,7 +258,7 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
       <div className="flex flex-wrap gap-2 text-xs">
         {(
           [
-            ['all', `الكل (${list.length})`],
+            ['all', tr(`الكل (${list.length})`, `All (${list.length})`)],
             ['claude', 'Claude'],
             ['chatgpt', 'ChatGPT (Codex)'],
             ['gemini', 'Google Gemini']
@@ -242,10 +279,10 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
 
       {loading ? (
         <div className="flex items-center gap-2 p-6 text-sm text-muted">
-          <Loader2 size={16} className="animate-spin" /> جاري البحث عن الإضافات على جهازك…
+          <Loader2 size={16} className="animate-spin" /> {tr('جاري البحث عن الإضافات على جهازك…', 'Scanning your device for plugins…')}
         </div>
       ) : shown.length === 0 ? (
-        <Empty text="ما لقيت حزم Plugins بهالفئة على جهازك." />
+        <Empty text={tr('ما لقيت حزم Plugins بهالفئة على جهازك.', 'No plugin bundles found in this category on your device.')} />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((p) => {
@@ -263,14 +300,20 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
                       <div className="mt-1 flex flex-wrap gap-1">
                         <Chip>{p.origin}</Chip>
                         {p.version && <Chip>v{p.version}</Chip>}
-                        {p.installed && <Chip cls="bg-success/15 text-success">✓ مثبّت ومفعّل</Chip>}
-                        {cloudOnly && <Chip cls="bg-primary/10 text-primary">سيرفر سحابي (OAuth)</Chip>}
+                        {p.installed && <Chip cls="bg-success/15 text-success">{tr('✓ مثبّت ومفعّل', '✓ Installed & enabled')}</Chip>}
+                        {cloudOnly && <Chip cls="bg-primary/10 text-primary">{tr('سيرفر سحابي (OAuth)', 'Cloud Server (OAuth)')}</Chip>}
                       </div>
                     </div>
                   </div>
                   <div className="mt-2.5 space-y-1 text-xs text-muted">
-                    <div>⚡ السكيلز: {p.skills.length ? p.skills.slice(0, 4).join('، ') + (p.skills.length > 4 ? ` (+${p.skills.length - 4})` : '') : '—'}</div>
-                    <div>🔌 سيرفرات MCP: {p.mcp.length ? p.mcp.join('، ') : p.remoteMcp ? `${p.remoteMcp} عن بُعد (ربط OAuth)` : '—'}</div>
+                    <div>
+                      ⚡ {tr('السكيلز:', 'Skills:')}{' '}
+                      {p.skills.length ? p.skills.slice(0, 4).join(tr('، ', ', ')) + (p.skills.length > 4 ? ` (+${p.skills.length - 4})` : '') : '—'}
+                    </div>
+                    <div>
+                      🔌 {tr('سيرفرات MCP:', 'MCP Servers:')}{' '}
+                      {p.mcp.length ? p.mcp.join(tr('، ', ', ')) : p.remoteMcp ? tr(`${p.remoteMcp} عن بُعد (ربط OAuth)`, `${p.remoteMcp} remote (OAuth)`) : '—'}
+                    </div>
                   </div>
                   {note && <div className="mt-2 rounded-lg bg-success/10 px-2.5 py-1.5 text-[11px] font-medium text-success">{note}</div>}
                 </div>
@@ -280,7 +323,7 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
                     onClick={onOpenConnect}
                     className={ghostBtn + ' flex w-full items-center justify-center gap-1 border border-outline text-xs'}
                   >
-                    <Link2 size={13} /> فتح ربط الحسابات
+                    <Link2 size={13} /> {tr('فتح ربط الحسابات', 'Open Account Connections')}
                   </button>
                 ) : (
                   <button
@@ -294,7 +337,11 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
                     }
                   >
                     {p.installed ? <CheckCircle2 size={13} /> : <Download size={13} />}
-                    {busyId === p.id ? 'جاري التثبيت…' : p.installed ? 'مثبّت ومفعّل (تحديث)' : 'تثبيت وتفعيل'}
+                    {busyId === p.id
+                      ? tr('جاري التثبيت…', 'Installing…')
+                      : p.installed
+                        ? tr('مثبّت ومفعّل (تحديث)', 'Installed & enabled (Update)')
+                        : tr('تثبيت وتفعيل', 'Install & Enable')}
                   </button>
                 )}
               </div>
@@ -308,14 +355,35 @@ function PluginBundlesTab({ onOpenConnect }: { onOpenConnect: () => void }): Rea
 
 type InstalledRepoInfo = Awaited<ReturnType<typeof window.api.repos.list>>[number]
 
-const REPO_KIND_META: Record<InstalledRepoInfo['kind'], { label: string; cls: string }> = {
-  mcp: { label: '🔌 MCP', cls: 'bg-primary/15 text-primary' },
-  plugin: { label: '⚡ حزمة Skills', cls: 'bg-success/15 text-success' },
-  cli: { label: '🛠️ أداة CLI', cls: 'bg-warning/15 text-warning' },
-  app: { label: '🚀 مشروع / تطبيق', cls: 'bg-surface2 text-muted' }
+const REPO_KIND_META: Record<InstalledRepoInfo['kind'], { labelAr: string; labelEn: string; cls: string }> = {
+  mcp: { labelAr: '🔌 MCP', labelEn: '🔌 MCP', cls: 'bg-primary/15 text-primary' },
+  plugin: { labelAr: '⚡ حزمة Skills', labelEn: '⚡ Skills Bundle', cls: 'bg-success/15 text-success' },
+  cli: { labelAr: '🛠️ أداة CLI', labelEn: '🛠️ CLI Tool', cls: 'bg-warning/15 text-warning' },
+  app: { labelAr: '🚀 مشروع / تطبيق', labelEn: '🚀 Project / App', cls: 'bg-surface2 text-muted' }
 }
 
-function buildRepoPrompt(repo: InstalledRepoInfo): string {
+function formatRepoSyncTime(ts: number | undefined, isEn: boolean): string {
+  if (!isEn) return formatSyncTime(ts)
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return 'Not synced yet'
+  const diffMs = Date.now() - ts
+  const d = new Date(ts)
+  const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+  if (diffMs >= 0 && diffMs < 60_000) return `Just now (${timeStr})`
+  const mins = Math.floor(diffMs / 60_000)
+  if (diffMs >= 0 && mins < 60) return `${mins}m ago (${timeStr})`
+  const today = new Date()
+  if (d.toDateString() === today.toDateString()) return `Today ${timeStr}`
+  return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${timeStr}`
+}
+
+function buildRepoPrompt(repo: InstalledRepoInfo, isEn: boolean): string {
+  if (isEn) {
+    if (repo.skills.includes('security-audit')) return 'Use the security-audit skill and run a full security scan on the open project'
+    if (repo.mcpServers.includes('rea')) return 'Use the MCP tool (rea) and list its available tools and how we can analyze a program'
+    if (repo.mcpServers.length) return `Use the MCP tool (${repo.mcpServers[0]}) and list its available tools and how to use it`
+    if (repo.skills.length) return `Use the ${repo.skills[0]} skill and run a quick check for the current task`
+    return `Inspect the ${repo.id} repository and explain how I can use it`
+  }
   if (repo.skills.includes('security-audit')) return 'استخدم سكيل security-audit واعمل فحص أمني شامل للمشروع المفتوح'
   if (repo.mcpServers.includes('rea')) return 'استخدم أداة MCP (rea) واعرضلي الأدوات المتاحة فيها وكيف نقدر نحلل برنامج'
   if (repo.mcpServers.length) return `استخدم أداة MCP (${repo.mcpServers[0]}) واعرضلي الأدوات المتاحة فيها وكيف أستخدمها`
@@ -324,6 +392,7 @@ function buildRepoPrompt(repo: InstalledRepoInfo): string {
 }
 
 function GitHubReposTab(): ReactElement {
+  const { tr, isEn } = useLang()
   const [url, setUrl] = useState('')
   const [repos, setRepos] = useState<InstalledRepoInfo[]>([])
   const [enabledMcps, setEnabledMcps] = useState<Set<string>>(() => new Set())
@@ -355,9 +424,9 @@ function GitHubReposTab(): ReactElement {
     try {
       const r = await window.api.repos.install(raw)
       if (!r.ok) {
-        setMsg('❌ ' + (r.error ?? 'فشل تثبيت المستودع'))
+        setMsg('❌ ' + (r.error ?? tr('فشل تثبيت المستودع', 'Failed to install repository')))
       } else {
-        setMsg(r.summary ?? '✅ تم التثبيت والتفعيل')
+        setMsg(r.summary ?? tr('✅ تم التثبيت والتفعيل', '✅ Installed & enabled'))
         if (!targetUrl) setUrl('')
         await load()
       }
@@ -371,7 +440,7 @@ function GitHubReposTab(): ReactElement {
     setMsg('')
     try {
       const r = await window.api.repos.update(id)
-      setMsg(r.ok ? (r.summary ?? '✅ تم التحديث') : '❌ ' + (r.error ?? 'فشل التحديث'))
+      setMsg(r.ok ? (r.summary ?? tr('✅ تم التحديث', '✅ Updated')) : '❌ ' + (r.error ?? tr('فشل التحديث', 'Update failed')))
       if (r.ok) await load()
     } finally {
       setBusy(null)
@@ -379,12 +448,20 @@ function GitHubReposTab(): ReactElement {
   }
 
   const removeRepo = async (repo: InstalledRepoInfo): Promise<void> => {
-    if (!(await askConfirm(`بدك تحذف المستودع ${repo.id} وكل السيرفرات والسكيلز المرتبطة فيه؟`))) return
+    if (
+      !(await askConfirm(
+        tr(
+          `بدك تحذف المستودع ${repo.id} وكل السيرفرات والسكيلز المرتبطة فيه؟`,
+          `Delete repository ${repo.id} and all its linked servers and skills?`
+        )
+      ))
+    )
+      return
     setBusy('del:' + repo.id)
     setMsg('')
     try {
       const r = await window.api.repos.remove(repo.id)
-      setMsg(r.ok ? `🗑️ تم حذف ${repo.id} بنظافة.` : '❌ ' + (r.error ?? 'فشل الحذف'))
+      setMsg(r.ok ? tr(`🗑️ تم حذف ${repo.id} بنظافة.`, `🗑️ Removed ${repo.id} cleanly.`) : '❌ ' + (r.error ?? tr('فشل الحذف', 'Delete failed')))
       await load()
     } finally {
       setBusy(null)
@@ -405,7 +482,14 @@ function GitHubReposTab(): ReactElement {
 
   const openWs = async (repo: InstalledRepoInfo): Promise<void> => {
     const r = await window.api.repos.openWorkspace(repo.id)
-    setMsg(r.ok ? `📁 تمت إضافة «${r.project?.name ?? repo.name}» وتفعيله في مساحات العمل` : '❌ ' + (r.error ?? 'فشل الفتح'))
+    setMsg(
+      r.ok
+        ? tr(
+            `📁 تمت إضافة «${r.project?.name ?? repo.name}» وتفعيله في مساحات العمل`,
+            `📁 Added "${r.project?.name ?? repo.name}" and activated it in Workspaces`
+          )
+        : '❌ ' + (r.error ?? tr('فشل الفتح', 'Failed to open'))
+    )
     if (r.ok) await load()
   }
 
@@ -415,10 +499,20 @@ function GitHubReposTab(): ReactElement {
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold">
             <FolderGit2 size={16} className="text-primary" />
-            <span>تثبيت وتشغيل مستودع من GitHub</span>
+            <span>{tr('تثبيت وتشغيل مستودع من GitHub', 'Install & Run a GitHub Repository')}</span>
           </div>
           <p className="mt-0.5 text-xs text-muted">
-            الصق رابط أي مستودع (مثل <span dir="ltr" className="font-mono">https://github.com/morluto/rea</span> أو <span dir="ltr" className="font-mono">owner/repo</span>) — نيرف بينسخو بمجلد معزول، بيثبّت اعتماداتو وبيفعّل الـ MCP والسكيلز تلقائياً.
+            {isEn ? (
+              <>
+                Paste any repository URL (e.g. <span dir="ltr" className="font-mono">https://github.com/morluto/rea</span> or{' '}
+                <span dir="ltr" className="font-mono">owner/repo</span>) — Nerve clones it into an isolated folder, installs dependencies, and activates MCP &amp; skills automatically.
+              </>
+            ) : (
+              <>
+                الصق رابط أي مستودع (مثل <span dir="ltr" className="font-mono">https://github.com/morluto/rea</span> أو{' '}
+                <span dir="ltr" className="font-mono">owner/repo</span>) — نيرف بينسخو بمجلد معزول، بيثبّت اعتماداتو وبيفعّل الـ MCP والسكيلز تلقائياً.
+              </>
+            )}
           </p>
         </div>
 
@@ -435,12 +529,12 @@ function GitHubReposTab(): ReactElement {
           />
           <button type="button" className={primaryBtn + ' flex items-center gap-1.5 text-xs'} disabled={busy !== null || !url.trim()} onClick={() => void install()}>
             {busy === 'install' ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-            {busy === 'install' ? 'جاري التثبيت…' : 'تثبيت وتفعيل'}
+            {busy === 'install' ? tr('جاري التثبيت…', 'Installing…') : tr('تثبيت وتفعيل', 'Install & Enable')}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-          <span>مثال سريع:</span>
+          <span>{tr('مثال سريع:', 'Quick example:')}</span>
           <button
             type="button"
             dir="ltr"
@@ -456,7 +550,12 @@ function GitHubReposTab(): ReactElement {
       {msg && <div className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">{msg}</div>}
 
       {repos.length === 0 ? (
-        <Empty text="ما في مستودعات GitHub مثبّتة بعد. الصق رابط مستودع فوق واضغط «تثبيت وتفعيل»." />
+        <Empty
+          text={tr(
+            'ما في مستودعات GitHub مثبّتة بعد. الصق رابط مستودع فوق واضغط «تثبيت وتفعيل».',
+            'No GitHub repositories installed yet. Paste a repo URL above and click "Install & Enable".'
+          )}
+        />
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {repos.map((repo) => {
@@ -468,10 +567,10 @@ function GitHubReposTab(): ReactElement {
             const allReady = hasAddons && mcpReady === repo.mcpServers.length && skillsReady === repo.skills.length
             const partialReady = hasAddons && !allReady && mcpReady + skillsReady > 0
             const usageHint = repo.mcpServers.length
-              ? `يشتغل تلقائياً بالمحادثة عبر MCP (${repo.mcpServers.join('، ')})`
+              ? tr(`يشتغل تلقائياً بالمحادثة عبر MCP (${repo.mcpServers.join('، ')})`, `Runs automatically in chat via MCP (${repo.mcpServers.join(', ')})`)
               : repo.skills.length
-                ? `يشتغل تلقائياً بالمحادثة عند طلب مهمة تطابق السكيل (${repo.skills[0]})`
-                : 'افتحه كمساحة عمل لتشغّله وتعدّل ملفاته بالمحادثة'
+                ? tr(`يشتغل تلقائياً بالمحادثة عند طلب مهمة تطابق السكيل (${repo.skills[0]})`, `Runs automatically in chat when a task matches skill (${repo.skills[0]})`)
+                : tr('افتحه كمساحة عمل لتشغّله وتعدّل ملفاته بالمحادثة', 'Open as a workspace to run it and edit its files in chat')
             return (
               <div key={repo.id} className={cardCls + ' flex flex-col justify-between gap-3'}>
                 <div className="space-y-2">
@@ -484,20 +583,23 @@ function GitHubReposTab(): ReactElement {
                         </span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
-                        <Chip cls={meta.cls}>{meta.label}</Chip>
-                        {allReady && <Chip cls="bg-success/15 text-success">✓ شغّال ومفعّل</Chip>}
-                        {partialReady && <Chip cls="bg-warning/15 text-warning">⚠️ مفعّل جزئياً</Chip>}
+                        <Chip cls={meta.cls}>{tr(meta.labelAr, meta.labelEn)}</Chip>
+                        {allReady && <Chip cls="bg-success/15 text-success">{tr('✓ شغّال ومفعّل', '✓ Active & enabled')}</Chip>}
+                        {partialReady && <Chip cls="bg-warning/15 text-warning">{tr('⚠️ مفعّل جزئياً', '⚠️ Partially enabled')}</Chip>}
                         {repo.commit && <Chip>#{repo.commit}</Chip>}
-                        <span className="text-[11px] text-muted">آخر مزامنة: {formatSyncTime(repo.updatedAt)}</span>
+                        <span className="text-[11px] text-muted">{tr('آخر مزامنة:', 'Last synced:')} {formatRepoSyncTime(repo.updatedAt, isEn)}</span>
                       </div>
                     </div>
                   </div>
 
-                  {repo.description && <p className="text-xs text-muted">{repo.description}</p>}
+                  {repo.description && <p dir="auto" className="text-xs text-muted">{repo.description}</p>}
 
                   <div className="space-y-1 text-xs text-muted">
-                    <div>🔌 MCP: {repo.mcpServers.length ? repo.mcpServers.join('، ') : '—'}</div>
-                    <div>⚡ السكيلز: {repo.skills.length ? repo.skills.slice(0, 5).join('، ') + (repo.skills.length > 5 ? ` (+${repo.skills.length - 5})` : '') : '—'}</div>
+                    <div>🔌 MCP: {repo.mcpServers.length ? repo.mcpServers.join(tr('، ', ', ')) : '—'}</div>
+                    <div>
+                      ⚡ {tr('السكيلز:', 'Skills:')}{' '}
+                      {repo.skills.length ? repo.skills.slice(0, 5).join(tr('، ', ', ')) + (repo.skills.length > 5 ? ` (+${repo.skills.length - 5})` : '') : '—'}
+                    </div>
                     <div className="text-[11px] text-primary">💡 {usageHint}</div>
                     {repo.cliCommand && (
                       <div className="flex items-center gap-1 truncate">
@@ -522,27 +624,28 @@ function GitHubReposTab(): ReactElement {
                     type="button"
                     className={primaryBtn + ' flex items-center gap-1 px-3 py-1 text-xs'}
                     disabled={busy !== null}
-                    onClick={() => window.dispatchEvent(new CustomEvent('nerve:open-chat', { detail: { prompt: buildRepoPrompt(repo) } }))}
+                    onClick={() => window.dispatchEvent(new CustomEvent('nerve:open-chat', { detail: { prompt: buildRepoPrompt(repo, isEn) } }))}
                   >
-                    <MessageSquare size={12} /> 🚀 جرّب بالمحادثة
+                    <MessageSquare size={12} /> {tr('🚀 جرّب بالمحادثة', '🚀 Try in Chat')}
                   </button>
                   <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={busy !== null} onClick={() => void updateRepo(repo.id)}>
-                    <RefreshCw size={12} className={busy === 'upd:' + repo.id ? 'animate-spin' : ''} /> تحديث
+                    <RefreshCw size={12} className={busy === 'upd:' + repo.id ? 'animate-spin' : ''} /> {tr('تحديث', 'Update')}
                   </button>
                   {repo.mcpServers.length > 0 && (
                     <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={busy !== null} onClick={() => void testMcp(repo)}>
-                      <Play size={12} /> فحص MCP
+                      <Play size={12} /> {tr('فحص MCP', 'Test MCP')}
                     </button>
                   )}
                   <button type="button" className={ghostBtn + ' flex items-center gap-1 border border-outline text-xs'} disabled={busy !== null} onClick={() => void openWs(repo)}>
-                    <FolderOpen size={12} /> مساحة عمل
+                    <FolderOpen size={12} /> {tr('مساحة عمل', 'Workspace')}
                   </button>
                   <button
                     type="button"
                     className={ghostBtn + ' border border-outline text-xs text-danger'}
                     disabled={busy !== null}
                     onClick={() => void removeRepo(repo)}
-                    title="حذف المستودع وإضافاته"
+                    title={tr('حذف المستودع وإضافاته', 'Remove repository and its add-ons')}
+                    aria-label={tr('حذف المستودع وإضافاته', 'Remove repository and its add-ons')}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -557,18 +660,22 @@ function GitHubReposTab(): ReactElement {
 }
 
 export function PluginsPage({ onOpenModels }: { onOpenModels: () => void }): ReactElement {
+  const { tr } = useLang()
   const openConnect = (): void => {
     window.dispatchEvent(new CustomEvent('nerve:hub-tab', { detail: { key: 'nerve.plugins.tab', id: 'connect' } }))
   }
   return (
     <Hub
-      title="الإضافات وربط الحسابات (Plugins)"
-      subtitle="مركز موحّد لربط حساباتك بالمنصات، تثبيت مستودعات GitHub، وحزم Plugins والسكيلز وسيرفرات MCP"
+      title={tr('الإضافات وربط الحسابات (Plugins)', 'Plugins & Account Connections')}
+      subtitle={tr(
+        'مركز موحّد لربط حساباتك بالمنصات، تثبيت مستودعات GitHub، وحزم Plugins والسكيلز وسيرفرات MCP',
+        'Unified hub to connect platform accounts, install GitHub repos, plugin bundles, Skills, and MCP servers'
+      )}
       storageKey="nerve.plugins.tab"
       tabs={[
         {
           id: 'connect',
-          label: '🔗 ربط الحسابات والخدمات',
+          label: tr('🔗 ربط الحسابات والخدمات', '🔗 Accounts & Services'),
           node: (
             <div>
               <QuickAiConnections onOpenModels={onOpenModels} />
@@ -576,10 +683,10 @@ export function PluginsPage({ onOpenModels }: { onOpenModels: () => void }): Rea
             </div>
           )
         },
-        { id: 'repos', label: '🐙 مستودعات GitHub', node: <GitHubReposTab /> },
-        { id: 'bundles', label: '📦 حزم Plugins الجاهزة', node: <PluginBundlesTab onOpenConnect={openConnect} /> },
-        { id: 'skills', label: '⚡ السكيلز (Skills)', node: <SkillsPage /> },
-        { id: 'mcp', label: '🔌 سيرفرات MCP', node: <MCPPage /> }
+        { id: 'repos', label: tr('🐙 مستودعات GitHub', '🐙 GitHub Repos'), node: <GitHubReposTab /> },
+        { id: 'bundles', label: tr('📦 حزم Plugins الجاهزة', '📦 Plugin Bundles'), node: <PluginBundlesTab onOpenConnect={openConnect} /> },
+        { id: 'skills', label: tr('⚡ السكيلز (Skills)', '⚡ Skills'), node: <SkillsPage /> },
+        { id: 'mcp', label: tr('🔌 سيرفرات MCP', '🔌 MCP Servers'), node: <MCPPage /> }
       ]}
     />
   )

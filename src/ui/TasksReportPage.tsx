@@ -1,10 +1,18 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, RefreshCw } from 'lucide-react'
 import type { ProjectInfo, TaskRowInfo } from '../preload/index.d'
+import { useLang } from './language-context'
 
-const TIER: Record<TaskRowInfo['tier'], string> = { free: 'مجاني', cheap: 'رخيص', sub: 'اشتراكك', custom: 'مخصص', other: 'مدفوع/غير محدد' }
-const fmtDur = (ms: number): string => (ms >= 60000 ? Math.floor(ms / 60000) + 'د ' + Math.round((ms % 60000) / 1000) + 'ث' : ms > 0 ? (ms / 1000).toFixed(1) + 'ث' : '-')
-const fmtTime = (t: number): string => (t ? new Date(t).toLocaleString('ar', { dateStyle: 'short', timeStyle: 'short' }) : '-')
+const TIER_AR: Record<TaskRowInfo['tier'], string> = { free: 'مجاني', cheap: 'رخيص', sub: 'اشتراكك', custom: 'مخصص', other: 'مدفوع/غير محدد' }
+const TIER_EN: Record<TaskRowInfo['tier'], string> = { free: 'Free', cheap: 'Cheap', sub: 'Subscription', custom: 'Custom', other: 'Paid/Other' }
+const fmtDur = (ms: number, isEn: boolean): string =>
+  ms >= 60000
+    ? Math.floor(ms / 60000) + (isEn ? 'm ' : 'د ') + Math.round((ms % 60000) / 1000) + (isEn ? 's' : 'ث')
+    : ms > 0
+      ? (ms / 1000).toFixed(1) + (isEn ? 's' : 'ث')
+      : '-'
+const fmtTime = (t: number, isEn: boolean): string =>
+  t ? new Date(t).toLocaleString(isEn ? 'en-US' : 'ar', { dateStyle: 'short', timeStyle: 'short' }) : '-'
 const fmtCost = (c: number): string => (c > 0 ? '$' + (c < 0.01 ? c.toFixed(4) : c.toFixed(2)) : '-')
 const dayKey = (t: number): string => new Date(t).toISOString().slice(0, 10)
 const csvCell = (v: string | number): string => '"' + String(v).replace(/"/g, '""') + '"'
@@ -51,6 +59,8 @@ type QuotaSnap = Awaited<ReturnType<typeof window.api.quota.dashboard>>
 const minsLeft = (until: number): number => Math.max(1, Math.ceil((until - Date.now()) / 60000))
 
 export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => void }) {
+  const { isEn, tr } = useLang()
+  const tierMap = isEn ? TIER_EN : TIER_AR
   const [rows, setRows] = useState<TaskRowInfo[] | null>(null)
   const [quota, setQuota] = useState<QuotaSnap | null>(null)
   const [projects, setProjects] = useState<ProjectInfo[]>([])
@@ -135,13 +145,15 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const maxDay = Math.max(1, ...days.map((d) => d.n))
 
   const exportCsv = async (): Promise<void> => {
-    const head = ['الوقت', 'المحادثة', 'الطلب', 'الموديل', 'الفئة', 'المدة (ث)', 'محاولات', 'فشل', 'توكنز', 'تكلفة تقديرية $', 'أدوات']
+    const head = isEn
+      ? ['Time', 'Conversation', 'Prompt', 'Model', 'Tier', 'Duration (s)', 'Attempts', 'Failures', 'Tokens', 'Est. Cost $', 'Tools']
+      : ['الوقت', 'المحادثة', 'الطلب', 'الموديل', 'الفئة', 'المدة (ث)', 'محاولات', 'فشل', 'توكنز', 'تكلفة تقديرية $', 'أدوات']
     const lines = [head.map(csvCell).join(',')]
     list.forEach((r) =>
-      lines.push([fmtTime(r.at), r.convTitle, r.prompt, r.model, TIER[r.tier], (r.totalMs / 1000).toFixed(1), r.tried.join(' > '), r.failures, r.tokens, r.cost.toFixed(5), r.tools.join(' ')].map(csvCell).join(','))
+      lines.push([fmtTime(r.at, isEn), r.convTitle, r.prompt, r.model, tierMap[r.tier], (r.totalMs / 1000).toFixed(1), r.tried.join(' > '), r.failures, r.tokens, r.cost.toFixed(5), r.tools.join(' ')].map(csvCell).join(','))
     )
     const res = await window.api.report.export(lines.join('\r\n'))
-    setNote(res.ok ? 'انحفظ: ' + res.path : 'انلغى التصدير')
+    setNote(res.ok ? tr('انحفظ: ', 'Saved: ') + res.path : tr('انلغى التصدير', 'Export cancelled'))
   }
   const saveBudget = (v: string): void => {
     const n = Math.max(0, Number(v) || 0)
@@ -153,15 +165,20 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
       <div className="mx-auto w-full max-w-5xl space-y-4 p-6">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-xl font-semibold">تقرير المهام</h2>
-            <p className="text-xs text-muted">{list.length} من {all.length} رد: مين نفّذ، قديش طوّل، وين فشل وصعّد.</p>
+            <h2 className="text-xl font-semibold">{tr('تقرير المهام', 'Tasks Report')}</h2>
+            <p className="text-xs text-muted">
+              {tr(
+                `${list.length} من ${all.length} رد: مين نفّذ، قديش طوّل، وين فشل وصعّد.`,
+                `${list.length} of ${all.length} replies: who ran it, how long it took, where it failed and escalated.`
+              )}
+            </p>
           </div>
           <div className="flex gap-2">
             <button onClick={exportCsv} disabled={!list.length} className="flex items-center gap-1 rounded-full border border-outline px-3 py-1.5 text-xs hover:bg-surface2 disabled:opacity-40">
-              <Download size={13} /> تصدير CSV
+              <Download size={13} /> {tr('تصدير CSV', 'Export CSV')}
             </button>
             <button onClick={load} className="flex items-center gap-1 rounded-full border border-outline px-3 py-1.5 text-xs hover:bg-surface2">
-              <RefreshCw size={13} /> تحديث
+              <RefreshCw size={13} /> {tr('تحديث', 'Refresh')}
             </button>
           </div>
         </div>
@@ -171,10 +188,10 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           <div className="space-y-3.5 rounded-card border border-outline/90 bg-surface/95 p-5 shadow-card backdrop-blur-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold">لوحة الحصص والمفاتيح الموحّدة</h3>
+                <h3 className="text-sm font-semibold">{tr('لوحة الحصص والمفاتيح الموحّدة', 'Unified Quotas & Keys Dashboard')}</h3>
                 <p className="text-[11px] text-muted">
-                  ملخص لحظي لاستهلاك اليوم واشتراكاتك وحالة التبريد · الحارس العام:{' '}
-                  <b>{quota.freeOnly ? 'مجاني فقط' : 'يسمح بالمدفوع عند الحاجة'}</b>
+                  {tr('ملخص لحظي لاستهلاك اليوم واشتراكاتك وحالة التبريد · الحارس العام:', 'Live summary of today’s usage, subscriptions, and cooldown status · Global guard:')}{' '}
+                  <b>{quota.freeOnly ? tr('مجاني فقط', 'Free only') : tr('يسمح بالمدفوع عند الحاجة', 'Allows paid when needed')}</b>
                 </p>
               </div>
               {(quota.health.blocked.length > 0 || quota.health.limited.length > 0 || quota.health.freeLimitedUntil > now) && (
@@ -186,7 +203,10 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                   }}
                   className="rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs text-warning hover:bg-warning/20"
                 >
-                  🔄 إعادة تفعيل الكل ({quota.health.blocked.length + quota.health.limited.length})
+                  {tr(
+                    `🔄 إعادة تفعيل الكل (${quota.health.blocked.length + quota.health.limited.length})`,
+                    `🔄 Re-enable All (${quota.health.blocked.length + quota.health.limited.length})`
+                  )}
                 </button>
               )}
             </div>
@@ -194,12 +214,12 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-outline/80 bg-bg/75 p-3.5 text-xs">
                 <div className="min-w-0">
-                  <div className="font-medium text-muted">المجاني اليومي (OpenRouter)</div>
+                  <div className="font-medium text-muted">{tr('المجاني اليومي (OpenRouter)', 'Daily Free (OpenRouter)')}</div>
                   <div className="mt-1 text-base font-bold tabular-nums">
                     {quota.free.count} / {quota.free.limit}
                   </div>
                   <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] ${quota.free.limited ? 'bg-danger/15 text-danger' : 'bg-secondary/15 text-secondary'}`}>
-                    {quota.free.limited ? 'محدود' : 'متاح'}
+                    {quota.free.limited ? tr('محدود', 'Limited') : tr('متاح', 'Available')}
                   </span>
                 </div>
                 <RadialRing pct={(quota.free.count / Math.max(1, quota.free.limit)) * 100} />
@@ -207,13 +227,16 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
               <div className="rounded-2xl border border-outline/80 bg-bg/75 p-3.5 text-xs">
                 <div className="flex items-center justify-between font-medium">
-                  <span>اشتراك Claude</span>
+                  <span>{tr('اشتراك Claude', 'Claude Subscription')}</span>
                   <span className={`rounded-full px-2 py-0.5 text-[10px] ${quota.subscriptions.claude.loggedIn ? 'border border-secondary/30 bg-secondary/15 text-secondary' : 'bg-surface2 text-muted'}`}>
-                    {quota.subscriptions.claude.loggedIn ? 'متصل ✓' : 'غير متصل'}
+                    {quota.subscriptions.claude.loggedIn ? tr('متصل ✓', 'Connected ✓') : tr('غير متصل', 'Disconnected')}
                   </span>
                 </div>
                 <div className="mt-1.5 text-base font-bold tabular-nums">
-                  {quota.subscriptions.claude.usage.runs} طلب · {Math.round(quota.subscriptions.claude.usage.minutes)} د
+                  {tr(
+                    `${quota.subscriptions.claude.usage.runs} طلب · ${Math.round(quota.subscriptions.claude.usage.minutes)} د`,
+                    `${quota.subscriptions.claude.usage.runs} runs · ${Math.round(quota.subscriptions.claude.usage.minutes)} m`
+                  )}
                 </div>
                 {quota.subscriptions.claude.usage.pct !== null && (
                   <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface2">
@@ -232,26 +255,32 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                 <div className="flex items-center justify-between font-medium">
                   <span>Google Gemini</span>
                   <span className={`rounded-full px-2 py-0.5 text-[10px] ${quota.subscriptions.gemini.loggedIn ? 'border border-secondary/30 bg-secondary/15 text-secondary' : 'bg-surface2 text-muted'}`}>
-                    {quota.subscriptions.gemini.loggedIn ? 'متصل ✓' : 'غير متصل'}
+                    {quota.subscriptions.gemini.loggedIn ? tr('متصل ✓', 'Connected ✓') : tr('غير متصل', 'Disconnected')}
                   </span>
                 </div>
                 <div className="mt-1.5 text-base font-bold tabular-nums">
-                  {quota.subscriptions.gemini.runsToday} طلب · {Math.round(quota.subscriptions.gemini.minutesToday)} د
+                  {tr(
+                    `${quota.subscriptions.gemini.runsToday} طلب · ${Math.round(quota.subscriptions.gemini.minutesToday)} د`,
+                    `${quota.subscriptions.gemini.runsToday} runs · ${Math.round(quota.subscriptions.gemini.minutesToday)} m`
+                  )}
                 </div>
-                <div className="mt-1 text-[10px] text-muted">استخدام اليوم</div>
+                <div className="mt-1 text-[10px] text-muted">{tr('استخدام اليوم', 'Used today')}</div>
               </div>
 
               <div className="rounded-2xl border border-outline/80 bg-bg/75 p-3.5 text-xs">
                 <div className="flex items-center justify-between font-medium">
                   <span>ChatGPT / Codex</span>
                   <span className={`rounded-full px-2 py-0.5 text-[10px] ${quota.subscriptions.codex.loggedIn ? 'border border-secondary/30 bg-secondary/15 text-secondary' : 'bg-surface2 text-muted'}`}>
-                    {quota.subscriptions.codex.loggedIn ? 'متصل ✓' : 'غير متصل'}
+                    {quota.subscriptions.codex.loggedIn ? tr('متصل ✓', 'Connected ✓') : tr('غير متصل', 'Disconnected')}
                   </span>
                 </div>
                 <div className="mt-1.5 text-base font-bold tabular-nums">
-                  {quota.subscriptions.codex.runsToday} طلب · {Math.round(quota.subscriptions.codex.minutesToday)} د
+                  {tr(
+                    `${quota.subscriptions.codex.runsToday} طلب · ${Math.round(quota.subscriptions.codex.minutesToday)} د`,
+                    `${quota.subscriptions.codex.runsToday} runs · ${Math.round(quota.subscriptions.codex.minutesToday)} m`
+                  )}
                 </div>
-                <div className="mt-1 text-[10px] text-muted">استخدام اليوم</div>
+                <div className="mt-1 text-[10px] text-muted">{tr('استخدام اليوم', 'Used today')}</div>
               </div>
             </div>
 
@@ -264,8 +293,8 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
                     (k.configured ? 'border-secondary/35 bg-secondary/10 text-secondary' : 'border-outline bg-bg text-muted')
                   }
                 >
-                  {k.label}: {k.configured ? '✓ مفعّل' : 'غير مضاف'}
-                  {k.runs7d > 0 ? ` (${k.runs7d} بـ 7 أيام)` : ''}
+                  {k.label}: {k.configured ? tr('✓ مفعّل', '✓ Active') : tr('غير مضاف', 'Not added')}
+                  {k.runs7d > 0 ? tr(` (${k.runs7d} بـ 7 أيام)`, ` (${k.runs7d} in 7d)`) : ''}
                 </span>
               ))}
             </div>
@@ -274,12 +303,12 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
               <div className="flex flex-wrap gap-1.5 text-[11px] text-warning">
                 {quota.health.blocked.slice(0, 6).map((b) => (
                   <span key={'b-' + b.id} className="rounded-lg border border-warning/30 bg-warning/10 px-2 py-0.5">
-                    ⛔ {b.id} (باقي {minsLeft(b.until)} د)
+                    {tr(`⛔ ${b.id} (باقي ${minsLeft(b.until)} د)`, `⛔ ${b.id} (${minsLeft(b.until)}m left)`)}
                   </span>
                 ))}
                 {quota.health.limited.slice(0, 6).map((l) => (
                   <span key={'l-' + l.id} className="rounded-lg border border-outline bg-bg px-2 py-0.5 text-muted">
-                    ⏳ {l.id} (تهدئة {minsLeft(l.until)} د)
+                    {tr(`⏳ ${l.id} (تهدئة ${minsLeft(l.until)} د)`, `⏳ ${l.id} (cooldown ${minsLeft(l.until)}m)`)}
                   </span>
                 ))}
               </div>
@@ -288,10 +317,10 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث بالطلب أو المحادثة أو الموديل…" className={sel + ' min-w-[220px] flex-1'} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('بحث بالطلب أو المحادثة أو الموديل…', 'Search by prompt, conversation, or model…')} className={sel + ' min-w-[220px] flex-1'} />
           <select value={proj} onChange={(e) => setProj(e.target.value)} className={sel}>
-            <option value="all">كل المشاريع</option>
-            <option value="none">بدون مشروع</option>
+            <option value="all">{tr('كل المشاريع', 'All Projects')}</option>
+            <option value="none">{tr('بدون مشروع', 'No Project')}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -299,7 +328,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             ))}
           </select>
           <select value={model} onChange={(e) => setModel(e.target.value)} className={sel} dir="ltr">
-            <option value="all">كل الموديلات</option>
+            <option value="all">{tr('كل الموديلات', 'All Models')}</option>
             {models.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -307,52 +336,52 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             ))}
           </select>
           <select value={period} onChange={(e) => setPeriod(e.target.value as '7' | '30' | 'all')} className={sel}>
-            <option value="all">كل الفترة</option>
-            <option value="7">آخر 7 أيام</option>
-            <option value="30">آخر 30 يوم</option>
+            <option value="all">{tr('كل الفترة', 'All Time')}</option>
+            <option value="7">{tr('آخر 7 أيام', 'Last 7 Days')}</option>
+            <option value="30">{tr('آخر 30 يوم', 'Last 30 Days')}</option>
           </select>
           <select value={status} onChange={(e) => setStatus(e.target.value as 'all' | 'esc' | 'fail')} className={sel}>
-            <option value="all">كل الحالات</option>
-            <option value="esc">المصعّدة بس</option>
-            <option value="fail">فيها فشل</option>
+            <option value="all">{tr('كل الحالات', 'All Statuses')}</option>
+            <option value="esc">{tr('المصعّدة بس', 'Escalated Only')}</option>
+            <option value="fail">{tr('فيها فشل', 'With Failures')}</option>
           </select>
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <Stat label="مهام" value={list.length} />
-          <Stat label="نفّذها موديل مجاني" value={free} tone="text-success" />
-          <Stat label="صعّدت لموديل تاني" value={esc} tone={esc ? 'text-warning' : ''} />
-          <Stat label="متوسط الوقت" value={fmtDur(avg)} />
-          <Stat label={unknownCost ? `تكلفة تقديرية (+${unknownCost} بدون سعر)` : 'تكلفة تقديرية'} value={totalCost > 0 ? fmtCost(totalCost) : unknownCost ? 'غير معروفة' : '$0'} />
+          <Stat label={tr('مهام', 'Tasks')} value={list.length} />
+          <Stat label={tr('نفّذها موديل مجاني', 'Free Model Runs')} value={free} tone="text-success" />
+          <Stat label={tr('صعّدت لموديل تاني', 'Escalated')} value={esc} tone={esc ? 'text-warning' : ''} />
+          <Stat label={tr('متوسط الوقت', 'Avg Duration')} value={fmtDur(avg, isEn)} />
+          <Stat label={unknownCost ? tr(`تكلفة تقديرية (+${unknownCost} بدون سعر)`, `Est. Cost (+${unknownCost} unpriced)`) : tr('تكلفة تقديرية', 'Est. Cost')} value={totalCost > 0 ? fmtCost(totalCost) : unknownCost ? tr('غير معروفة', 'Unknown') : '$0'} />
         </div>
-        {withFail > 0 && <div className="text-[11px] text-warning">{withFail} مهمة فيها محاولات فاشلة قبل ما تنجح.</div>}
+        {withFail > 0 && <div className="text-[11px] text-warning">{tr(`${withFail} مهمة فيها محاولات فاشلة قبل ما تنجح.`, `${withFail} tasks had failed attempts before succeeding.`)}</div>}
 
         <div className={'flex flex-wrap items-center gap-3 rounded-card border bg-surface p-3 text-xs shadow-card ' + (overBudget ? 'border-danger' : nearBudget ? 'border-warning' : 'border-outline')}>
-          <span className="font-medium">ميزانية الشهر (تقديرية)</span>
+          <span className="font-medium">{tr('ميزانية الشهر (تقديرية)', 'Monthly Budget (Est.)')}</span>
           <span>
-            الصرف هالشهر: <b>{fmtCost(monthCost) === '-' ? '$0' : fmtCost(monthCost)}</b>
+            {tr('الصرف هالشهر:', 'Spent this month:')} <b>{fmtCost(monthCost) === '-' ? '$0' : fmtCost(monthCost)}</b>
           </span>
           <label className="flex items-center gap-1">
-            الحد $
-            <input type="number" min={0} step={1} defaultValue={budget || ''} key={budget} onBlur={(e) => saveBudget(e.target.value)} placeholder="0 = بدون حد" className={sel + ' w-24'} dir="ltr" />
+            {tr('الحد $', 'Limit $')}
+            <input type="number" min={0} step={1} defaultValue={budget || ''} key={budget} onBlur={(e) => saveBudget(e.target.value)} placeholder={tr('0 = بدون حد', '0 = no limit')} className={sel + ' w-24'} dir="ltr" />
           </label>
-          {overBudget && <span className="text-danger">وصلت الحد!</span>}
-          {!overBudget && nearBudget && <span className="text-warning">قربت من الحد (80%+)</span>}
-          <span className="text-[11px] text-muted">محسوبة من التوكنز × سعر الموديل بالكتالوج؛ الاشتراك والمجاني = 0.</span>
+          {overBudget && <span className="text-danger">{tr('وصلت الحد!', 'Limit reached!')}</span>}
+          {!overBudget && nearBudget && <span className="text-warning">{tr('قربت من الحد (80%+)', 'Near limit (80%+)')}</span>}
+          <span className="text-[11px] text-muted">{tr('محسوبة من التوكنز × سعر الموديل بالكتالوج؛ الاشتراك والمجاني = 0.', 'Calculated from tokens × catalog model price; subscription & free = 0.')}</span>
         </div>
 
         <div className="rounded-card border border-outline bg-surface p-3 text-xs shadow-card">
           <div className="mb-2 flex items-center justify-between font-medium">
-            <span>آخر 14 يوم (مهام يومية)</span>
+            <span>{tr('آخر 14 يوم (مهام يومية)', 'Last 14 Days (Daily Tasks)')}</span>
             <span className="flex gap-3 text-[11px] font-normal text-muted">
-              <span><span className="me-1 inline-block h-2 w-2 rounded-sm bg-success" />مجاني</span>
-              <span><span className="me-1 inline-block h-2 w-2 rounded-sm bg-primary" />غيره</span>
-              <span><span className="me-1 inline-block h-2 w-2 rounded-sm bg-warning" />تصعيد</span>
+              <span><span className="me-1 inline-block h-2 w-2 rounded-sm bg-success" />{tr('مجاني', 'Free')}</span>
+              <span><span className="me-1 inline-block h-2 w-2 rounded-sm bg-primary" />{tr('غيره', 'Other')}</span>
+              <span><span className="me-1 inline-block h-2 w-2 rounded-sm bg-warning" />{tr('تصعيد', 'Escalated')}</span>
             </span>
           </div>
           <div className="flex h-24 items-end gap-1.5">
             {days.map((d) => (
-              <div key={d.k} className="flex flex-1 flex-col items-center justify-end gap-0.5" title={`${d.k}: ${d.n} مهمة، ${d.free} مجانية، ${d.esc} تصعيد`}>
+              <div key={d.k} className="flex flex-1 flex-col items-center justify-end gap-0.5" title={tr(`${d.k}: ${d.n} مهمة، ${d.free} مجانية، ${d.esc} تصعيد`, `${d.k}: ${d.n} tasks, ${d.free} free, ${d.esc} escalated`)}>
                 <div className="flex w-full flex-col justify-end" style={{ height: Math.round((d.n / maxDay) * 80) + 'px' }}>
                   <div className="w-full bg-primary" style={{ flex: d.n - d.free }} />
                   <div className="w-full bg-success" style={{ flex: d.free }} />
@@ -367,7 +396,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
         <div className="grid gap-3 sm:grid-cols-2">
           {top.length > 0 && (
             <div className="rounded-card border border-outline bg-surface p-3 text-xs shadow-card">
-              <div className="mb-2 font-medium">أكتر الموديلات استعمالاً</div>
+              <div className="mb-2 font-medium">{tr('أكتر الموديلات استعمالاً', 'Most Used Models')}</div>
               <div className="space-y-1.5">
                 {top.map(([m, n]) => (
                   <div key={m} className="flex items-center gap-2">
@@ -384,9 +413,9 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
             </div>
           )}
           <div className="rounded-card border border-outline bg-surface p-3 text-xs shadow-card">
-            <div className="mb-2 font-medium">أكتر موديلات فشلت قبل ما يتصعّد</div>
+            <div className="mb-2 font-medium">{tr('أكتر موديلات فشلت قبل ما يتصعّد', 'Models with Most Pre-Escalation Failures')}</div>
             {fails.length === 0 ? (
-              <div className="text-muted">ما في فشل بهالفلتر</div>
+              <div className="text-muted">{tr('ما في فشل بهالفلتر', 'No failures in this filter')}</div>
             ) : (
               <div className="space-y-1.5">
                 {fails.map(([m, v]) => (
@@ -411,65 +440,65 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
           <table className="w-full text-start text-xs">
             <thead className="bg-surface2 text-muted">
               <tr>
-                <th className="px-3 py-2 text-start font-medium">الوقت</th>
-                <th className="px-3 py-2 text-start font-medium">الطلب</th>
-                <th className="px-3 py-2 text-start font-medium">الموديل</th>
-                <th className="px-3 py-2 text-start font-medium">الفئة</th>
-                <th className="px-3 py-2 text-start font-medium">المدة</th>
-                <th className="px-3 py-2 text-start font-medium">التكلفة</th>
-                <th className="px-3 py-2 text-start font-medium">الحالة</th>
+                <th className="px-3 py-2 text-start font-medium">{tr('الوقت', 'Time')}</th>
+                <th className="px-3 py-2 text-start font-medium">{tr('الطلب', 'Prompt')}</th>
+                <th className="px-3 py-2 text-start font-medium">{tr('الموديل', 'Model')}</th>
+                <th className="px-3 py-2 text-start font-medium">{tr('الفئة', 'Tier')}</th>
+                <th className="px-3 py-2 text-start font-medium">{tr('المدة', 'Duration')}</th>
+                <th className="px-3 py-2 text-start font-medium">{tr('التكلفة', 'Cost')}</th>
+                <th className="px-3 py-2 text-start font-medium">{tr('الحالة', 'Status')}</th>
               </tr>
             </thead>
             <tbody>
               {rows === null && (
                 <tr>
                   <td colSpan={7} className="px-3 py-6 text-center text-muted">
-                    عم يحمّل…
+                    {tr('عم يحمّل…', 'Loading…')}
                   </td>
                 </tr>
               )}
               {rows && !list.length && (
                 <tr>
                   <td colSpan={7} className="px-3 py-6 text-center text-muted">
-                    ما في مهام مطابقة.
+                    {tr('ما في مهام مطابقة.', 'No matching tasks.')}
                   </td>
                 </tr>
               )}
               {list.map((r, i) => (
                 <Fragment key={i}>
                   <tr onClick={() => setOpen(open === i ? null : i)} className="cursor-pointer border-t border-outline hover:bg-surface2">
-                    <td className="whitespace-nowrap px-3 py-2">{fmtTime(r.at)}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{fmtTime(r.at, isEn)}</td>
                     <td className="max-w-[260px] truncate px-3 py-2" title={r.prompt}>
                       {r.prompt || r.convTitle}
                     </td>
                     <td dir="ltr" className="max-w-[200px] truncate px-3 py-2 text-start">
                       {r.model}
                     </td>
-                    <td className="px-3 py-2">{TIER[r.tier]}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{fmtDur(r.totalMs)}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{r.costKnown ? fmtCost(r.cost) : 'بدون سعر'}</td>
+                    <td className="px-3 py-2">{tierMap[r.tier]}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{fmtDur(r.totalMs, isEn)}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{r.costKnown ? fmtCost(r.cost) : tr('بدون سعر', 'Unpriced')}</td>
                     <td className="px-3 py-2">
-                      {r.escalated ? <span className="text-warning">صعّد ({r.tried.length} محاولات)</span> : r.failures > 0 ? <span className="text-warning">{r.failures} فشل</span> : <span className="text-success">نجح</span>}
+                      {r.escalated ? <span className="text-warning">{tr(`صعّد (${r.tried.length} محاولات)`, `Escalated (${r.tried.length} tries)`)}</span> : r.failures > 0 ? <span className="text-warning">{tr(`${r.failures} فشل`, `${r.failures} failed`)}</span> : <span className="text-success">{tr('نجح', 'OK')}</span>}
                     </td>
                   </tr>
                   {open === i && (
                     <tr className="border-t border-outline bg-bg">
                       <td colSpan={7} className="space-y-1 px-3 py-2 text-[11px] text-muted">
                         <div className="flex items-center gap-2">
-                          <span>المحادثة: {r.convTitle}</span>
+                          <span>{tr('المحادثة:', 'Conversation:')} {r.convTitle}</span>
                           {onOpenConv && (
                             <button onClick={() => onOpenConv(r.convId)} className="flex items-center gap-1 rounded-full border border-outline px-2 py-0.5 text-primary hover:bg-surface2">
-                              <ExternalLink size={11} /> افتح المحادثة
+                              <ExternalLink size={11} /> {tr('افتح المحادثة', 'Open Chat')}
                             </button>
                           )}
                         </div>
                         {r.tried.length > 0 && (
                           <div dir="ltr" className="text-start">
-                            المحاولات: {r.tried.join(' → ')}
+                            {tr('المحاولات:', 'Attempts:')} {r.tried.join(' → ')}
                           </div>
                         )}
-                        <div>الأدوات: {r.tools.length ? r.tools.join('، ') : '-'}</div>
-                        <div>التوكنز: {r.tokens || '-'}</div>
+                        <div>{tr('الأدوات:', 'Tools:')} {r.tools.length ? r.tools.join(tr('، ', ', ')) : '-'}</div>
+                        <div>{tr('التوكنز:', 'Tokens:')} {r.tokens || '-'}</div>
                       </td>
                     </tr>
                   )}

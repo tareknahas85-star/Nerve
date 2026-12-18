@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { registerConfirmPush, type Pending } from './confirm-bus'
+import { useLang } from '../language-context'
 
 export function ConfirmHost() {
+  const { tr, dir } = useLang()
   const [queue, setQueue] = useState<Pending[]>([])
   useEffect(() => {
     registerConfirmPush((p) => setQueue((q) => [...q, p]))
@@ -25,7 +27,7 @@ export function ConfirmHost() {
   })
   if (!cur) return null
   return (
-    <div data-side-overlay className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" dir="rtl" onClick={() => close(false)}>
+    <div data-side-overlay className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" dir={dir} onClick={() => close(false)}>
       <div
         role="alertdialog"
         aria-modal="true"
@@ -39,10 +41,10 @@ export function ConfirmHost() {
             onClick={() => close(true)}
             className={`rounded-full px-5 py-2 text-sm font-medium text-white shadow-card hover:opacity-90 ${cur.danger ? 'bg-danger' : 'bg-primary'}`}
           >
-            تمام
+            {tr('تمام', 'Confirm')}
           </button>
           <button onClick={() => close(false)} className="rounded-full px-4 py-2 text-sm hover:bg-surface2">
-            إلغاء
+            {tr('إلغاء', 'Cancel')}
           </button>
         </div>
       </div>
