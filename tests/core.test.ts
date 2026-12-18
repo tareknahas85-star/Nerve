@@ -3047,3 +3047,58 @@ test('Nerve v1.6.16: تفضيل اللغة العربية والإنجليزية
     process.env.TRL_TEST_DATA = prevData
   }
 })
+
+test('Nerve v1.6.17: عزل فحص APK بالمشروع والجولة ومنع سرقة أمر التنفيذ بواسطة isGoAhead', async () => {
+  const fsp = await import('fs/promises')
+  const { tempRootsForProject } = await import('../src/core/app-scan')
+  const { analyzeRequest } = await import('../src/core/master')
+
+  // 1. tempRootsForProject isolates C:\Temp folders matching project basename only
+  const fakeTemp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nerve-temp-roots-'))
+  try {
+    await fsp.mkdir(path.join(fakeTemp, 'TV_launcher_build'), { recursive: true })
+    await fsp.mkdir(path.join(fakeTemp, 'JeebtyBuild'), { recursive: true })
+    const matched = tempRootsForProject('C:\\Users\\tarek\\Projects\\TV_launcher', fakeTemp)
+    assert.deepEqual(matched, [path.join(fakeTemp, 'TV_launcher_build')])
+  } finally {
+    await fsp.rm(fakeTemp, { recursive: true, force: true })
+  }
+
+  // 2. scanAppProject excludes APKs older than since - 60000 and includes current-run APKs
+  const projDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nerve-apk-since-'))
+  try {
+    await fsp.mkdir(path.join(projDir, 'app', 'src', 'main'), { recursive: true })
+    await fsp.writeFile(path.join(projDir, 'app', 'src', 'main', 'AndroidManifest.xml'), '<manifest/>', 'utf-8')
+    await fsp.writeFile(path.join(projDir, 'app', 'src', 'main', 'MainActivity.kt'), 'class MainActivity {}', 'utf-8')
+    const oldApk = path.join(projDir, 'old.apk')
+    const newApk = path.join(projDir, 'new.apk')
+    await fsp.writeFile(oldApk, 'old', 'utf-8')
+    await fsp.writeFile(newApk, 'new', 'utf-8')
+    const oldDate = new Date(Date.now() - 10 * 60 * 1000)
+    await fsp.utimes(oldApk, oldDate, oldDate)
+    const scan = scanAppProject(projDir, Date.now(), true)
+    assert.equal(scan.apks.some((a) => a.includes('new.apk')), true)
+    assert.equal(scan.apks.some((a) => a.includes('old.apk')), false)
+  } finally {
+    await fsp.rm(projDir, { recursive: true, force: true })
+  }
+
+  // 3. Explicit filename/command must NOT trigger isGoAhead rewrite to previous comparison question
+  const h: { role: 'user' | 'assistant'; content: string }[] = [
+    { role: 'user', content: 'قرا الملف و قلي شو الزيادة فيه عن برنامجك' },
+    { role: 'assistant', content: 'قريت ملف noortv_design_system.md وهي الفروقات... بدك نبدأ نطبق هالتعديلات؟' }
+  ]
+  const execCmd = 'نفذ يلي ب الملف الجديد\nnoortv_design_system.md'
+  assert.equal(isGoAhead(execCmd, h), false)
+  assert.equal(modelInput(execCmd, h), execCmd)
+
+  // 4. Bare go-ahead after a read/compare question tells executor to implement proposed changes, NOT repeat comparison
+  const approved = modelInput('اي بلش', h)
+  assert.match(approved, /approving implementation of the changes\/plan you just proposed/i)
+  assert.equal(/nothing else:/i.test(approved), false)
+
+  // 5. Reviewing additions inside an active code project routes as complex code task
+  const rev = await analyzeRequest('راجع الرابط و شوف الاضافات', false, 'auto', { inCodeProject: true })
+  assert.equal(rev.type, 'code')
+  assert.equal(rev.complexity, 'complex')
+})

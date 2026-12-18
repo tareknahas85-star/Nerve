@@ -103,6 +103,7 @@ export async function executeWithFallback(
   history: { role: 'user' | 'assistant'; content: string }[] = [],
   opts: { requireTools?: boolean; escalate?: boolean; costGate?: CostGate } = {}
 ): Promise<FallbackResult> {
+  const runStartedAt = Date.now()
   // 5.17.8: بناء مشروع مع أدوات تحكم بالجهاز: موديلات apinex المجانية ما بتنفّذ بثقة، ما بننزّل مهمة تنفيذ عليها. إذا ما بقي غيرها نوقف برسالة واضحة.
   let list = customExecutorFirst(models, toolset)
   const isEng = (m: string): boolean => (m === GEMINI_CLI || m.startsWith('cli:gemini:')) ? hasAgySubscription() : (isCliModel(m) || isAgentEngine(m))
@@ -200,7 +201,7 @@ export async function executeWithFallback(
       const priorAsk = (history ?? []).filter((m) => m.role === 'user').slice(-5, -1).map((m) => String(m.content ?? '').slice(0, 700)).join('\n---\n')
       const reviewTask = priorAsk ? userInput + '\n\n[EARLIER USER MESSAGES in this conversation, oldest first; the requirements (links, reference, exact-copy demands) may be here]:\n' + priorAsk : userInput
       const wantNative = isNativeRequest(reviewTask)
-      let scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt ?? 0, wantNative) : null
+      let scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt || runStartedAt, wantNative) : null
       if (scan?.text) ctx.trace = (ctx.trace + '\n\n' + scan.text).slice(-18000)
       advanceStepsToStage('review')
       let rv = await independentReview(who, reviewTask, r.content, ctx)
@@ -235,7 +236,7 @@ export async function executeWithFallback(
           r.toolsUsed = redo.toolsUsed
         }
         ctx.trace = traceOf(r.toolCalls)
-        scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt ?? 0, wantNative) : null
+        scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt || runStartedAt, wantNative) : null
         if (scan?.text) ctx.trace = (ctx.trace + '\n\n' + scan.text).slice(-18000)
         advanceStepsToStage('review')
         rv = mergeScanIntoReview((await independentReview(who, reviewTask, r.content, ctx)) ?? rv, scan)

@@ -59,6 +59,23 @@ function findApks(roots: string[], since: number): string[] {
     .map((x) => x.p + ' (' + Math.round(x.s / 1024) + ' KB, ' + new Date(x.t).toLocaleString('en-GB') + ')')
 }
 
+/** Return ONLY subdirectories under C:\Temp that match this project's name (never other projects like JeebtyBuild). */
+export function tempRootsForProject(projectDir: string, tempRoot = 'C:\\Temp'): string[] {
+  const slug = path.basename(projectDir).toLowerCase().replace(/[^a-z0-9]+/g, '')
+  if (slug.length < 3 || !fs.existsSync(tempRoot)) return []
+  const out: string[] = []
+  try {
+    for (const e of fs.readdirSync(tempRoot, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue
+      const norm = e.name.toLowerCase().replace(/[^a-z0-9]+/g, '')
+      if (norm.includes(slug)) out.push(path.join(tempRoot, e.name))
+    }
+  } catch {
+    /* ignore */
+  }
+  return out
+}
+
 export function scanAppProject(dir: string, since: number, wantNative: boolean): AppScan {
   const res: AppScan = { isAndroid: false, high: [], medium: [], apks: [], text: '' }
   try {
@@ -94,8 +111,8 @@ export function scanAppProject(dir: string, since: number, wantNative: boolean):
     if (web > 0) (wantNative ? res.high : res.medium).push('WebView/loadUrl found in ' + web + ' file(s)' + (wantNative ? ': the user asked for a NATIVE app, a WebView wrapper is not acceptable.' : '.'))
     if (ph >= 3) res.medium.push('Placeholder/unavailable texts hardcoded ' + ph + ' times (e.g. "غير متاح", "بانتظار الاتصال", TODO): features shown but not implemented.')
     const roots = [dir]
-    if (process.platform === 'win32' && fs.existsSync('C:\\Temp')) roots.push('C:\\Temp')
-    res.apks = findApks(roots, since - 60000)
+    if (process.platform === 'win32') roots.push(...tempRootsForProject(dir))
+    res.apks = findApks(roots, since > 0 ? since - 60000 : 0)
     res.text =
       'APP SCAN (made by the app itself from the real files, NOT by the executor; treat as ground truth):\n' +
       'kotlin/java files: ' + code.length + ', empty handlers: ' + empty + ', db writes: ' + writes + ', webview files: ' + web + '\n' +

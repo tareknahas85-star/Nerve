@@ -165,7 +165,7 @@ export function isCodeProjectDir(dir?: string): boolean {
 }
 
 export const PROJECT_EDIT_RE =
-  /خلي|خلّي|حطلي|حط\s*لي|حط|ضيف|أضف|اضف|عدّل|عدل|غيّر|غير|بدّل|بدل|شيل|احذف|امسح|صلّح|صلح|ظبّط|ظبط|كبّر|كبر|صغّر|صغر|لوّن|لون|ثيم|خلفية|زر|أزرار|ازرار|شاشة|واجهة|لانشر|مفضلة|أيقونة|ايقونة|قائمة|كود|بناء|ابني|بني|تحديث|حدّث|حدث|اعمل|اعملي|ساوي|سوي|نفّذ|نفذ|اربط|فعّل|فعل|\b(add|edit|change|update|fix|remove|delete|replace|set|make|create|button|theme|wallpaper|background|favorite|favourite|screen|layout|ui|apk|gradle|build|compile)\b/i
+  /خلي|خلّي|حطلي|حط\s*لي|حط|ضيف|أضف|اضف|إضافات|اضافات|راجع|قارن|فروقات|عدّل|عدل|غيّر|غير|بدّل|بدل|شيل|احذف|امسح|صلّح|صلح|ظبّط|ظبط|كبّر|كبر|صغّر|صغر|لوّن|لون|ثيم|خلفية|زر|أزرار|ازرار|شاشة|واجهة|لانشر|مفضلة|أيقونة|ايقونة|قائمة|كود|بناء|ابني|بني|تحديث|حدّث|حدث|اعمل|اعملي|ساوي|سوي|نفّذ|نفذ|اربط|فعّل|فعل|\b(add|edit|change|update|fix|remove|delete|replace|set|make|create|button|theme|wallpaper|background|favorite|favourite|screen|layout|ui|apk|gradle|build|compile)\b/i
 
 export const isProjectEditRequest = (input: string): boolean => PROJECT_EDIT_RE.test(input)
 

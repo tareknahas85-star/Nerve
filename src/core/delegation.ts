@@ -32,6 +32,11 @@ const EXEC_GO_RE =
 // صيغة طلب جديد (عطيني برومت / اكتبلي / فحص…) مو موافقة لمجرد بدايتها بـ «طيب/اوك».
 const NEW_ASK_RE =
   /(^|\s)(عطيني|اعطيني|أعطيني|اكتبلي|اكتب لي|بدي|ابعتلي|ابعثلي|قلي|قولي|اشرحلي|اشرح لي|لخصلي|ترجملي|اقترحلي|فوت علي|فوت على|شيك علي|شيك على|دورلي|ابحث|برومت|برومبت|prompt|give me|write me|show me|tell me)(\s|$)/
+// أي رسالة بتسمّي ملف/مسار/رابط هي أمر مستقل موجّه إلو، مو مجرّد «تمام كمّل».
+const HAS_TARGET_RE = /\.[a-z0-9]{2,5}\b|https?:\/\/|[a-z]:[\\/]|📎/i
+// إذا الطلب السابق كان فحص/مقارنة/قراءة فقط، الموافقة اللاحقة («بلش») بتقصد تنفيذ التعديلات المقترحة بالرد السابق، مو تكرار المقارنة.
+const READ_ONLY_PREV_RE =
+  /(?:قرا|اقرا|اقرأ|راجع|شوف|شو الزيادة|شو الفرق|شو الفروقات|قارن|حلل|اشرح|قلي شو|قولي شو|\b(read|review|compare|explain|what(?:'s| is) the difference)\b)/i
 
 /** رسالة قصيرة معناها «إي، كمّل/نفّذ» (مو طلب جديد). */
 export function isGoAhead(input: string, history: Turn[] = []): boolean {
@@ -39,6 +44,7 @@ export function isGoAhead(input: string, history: Turn[] = []): boolean {
   if (!s || s.length > LONG) return false
   if (STOP_RE.test(s)) return false
   if (DELEGATE_RE.test(s)) return true
+  if (HAS_TARGET_RE.test(input ?? '')) return false
   if (QUESTION_RE.test((input ?? '').trim()) || QUESTION_RE.test(s)) return false
   if (!GO_RE.test(s)) return false
   if (!EXEC_GO_RE.test(s) && NEW_ASK_RE.test(s)) return false
@@ -75,6 +81,14 @@ export function modelInput(input: string, history: Turn[] = []): string {
   if (!isGoAhead(input, history)) return input
   const prev = carriedRequest(history)
   if (!prev) return input
+  if (READ_ONLY_PREV_RE.test(prev)) {
+    return (
+      input +
+      '\n\n[APP NOTE: the user is approving implementation of the changes/plan you just proposed in your previous reply (for context, the earlier question was: «' +
+      prev +
+      '»). Execute the proposed edits/implementation NOW with your tools and verify the build — do NOT repeat the comparison or ask again.]'
+    )
+  }
   return input + '\n\n[APP NOTE: this reply approves the earlier request. The task to execute now is exactly this one, nothing else: «' + prev + '». Follow the plan already agreed in this conversation. Do not search the computer for what to do.]'
 }
 
