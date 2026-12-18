@@ -61,7 +61,8 @@ function findApks(roots: string[], since: number): string[] {
 
 /** Return ONLY subdirectories under C:\Temp that match this project's name (never other projects like JeebtyBuild). */
 export function tempRootsForProject(projectDir: string, tempRoot = 'C:\\Temp'): string[] {
-  const slug = path.basename(projectDir).toLowerCase().replace(/[^a-z0-9]+/g, '')
+  const baseName = projectDir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
+  const slug = baseName.toLowerCase().replace(/[^a-z0-9]+/g, '')
   if (slug.length < 3 || !fs.existsSync(tempRoot)) return []
   const out: string[] = []
   try {
