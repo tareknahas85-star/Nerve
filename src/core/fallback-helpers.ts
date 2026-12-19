@@ -161,7 +161,7 @@ export function unverifiedClaimWarning(
   )
 }
 
-export const CANT_USE_TOOLS = /(ما\s*(بقدّ?ر|أقدر|اقدر)(ش)?|لا\s*(أقدر|يمكنني)|cannot|can't|unable)[^\n]{0,80}(أدوات|ادوات|tools?|pc_run|ملف|تنفيذ)/i
+export const CANT_USE_TOOLS = /(ما\s*(بقدّ?ر|أقدر|اقدر|قدرت|فيني)(ش)?|لا\s*(أقدر|يمكنني)|cannot|can't|unable)[^\n]{0,90}(أدوات|ادوات|tools?|pc_run|pc_read_file|ملف|تنفيذ|أوصل|اوصل)/i
 
 function probedToolOk(model: string): boolean {
   try {

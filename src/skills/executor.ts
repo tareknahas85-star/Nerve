@@ -7,7 +7,7 @@ import { getCostPolicy } from '../core/cost-policy'
 import { subscriptionEnginesEnabled } from '../core/feature-flags'
 import { executeWithFallback, BUILD_REQ } from '../core/fallback'
 import { loadSkill } from './loader'
-import { buildToolset, hasSavedWorkspaceCred } from '../mcp/runtime'
+import { buildToolset, hasSavedWorkspaceCred, stripPathPrefixes } from '../mcp/runtime'
 import { getAccounts } from '../core/accounts'
 import type { Project } from '../core/workspace'
 import { currentMode, currentSignal, isStandupRun } from '../core/progress'
@@ -154,7 +154,7 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
         fresh,
         confidential: !!project?.confidential,
         recentContext: standup ? '' : recentUserCtx,
-        lean: standup || ((mode?.kind === 'auto' || (!!project && (buildReq || analysis.type === 'code')) || (buildReq && computerEnabled())) && (buildReq || analysis.type === 'code' || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */))
+        lean: standup || ((mode?.kind === 'auto' || (!!project && (buildReq || analysis.type === 'code')) || (buildReq && computerEnabled())) && (buildReq || analysis.type === 'code' || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(stripPathPrefixes(ri)) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */))
       })
     } catch (err) {
       console.warn('[Tools] toolset failed:', err)

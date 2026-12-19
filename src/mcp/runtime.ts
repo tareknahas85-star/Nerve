@@ -188,9 +188,17 @@ const DOMAIN_SERVER_MATCH: [RegExp, RegExp][] = [
   [/filesystem|desktopcommander|system-monitor|windows/i, /file|folder|directory|desktop|process|cpu|ram|disk|window|ملف|مجلد|سطح المكتب|معالج|رام|قرص|جهازي/i]
 ]
 
+/** Strips OS directory prefixes (e.g. C:\Users\...\Desktop\, C:\...\My Drive\...) so folder names never trigger unrelated MCP servers or disable lean mode, while keeping filenames/extensions like report.xlsx. */
+export function stripPathPrefixes(text: string): string {
+  return text
+    .replace(/[A-Za-z]:\\(?:[^\\\r\n]+\\)+/g, '')
+    .replace(/(?:^|[\s(])\/(?:[^\s/\r\n]+\/)+/g, ' ')
+    .replace(/\bGoogleDriveFS\b/gi, '')
+}
+
 /** Picks at most 4 uncached MCP servers relevant to the prompt, avoiding cold-booting idle servers. */
 export function relevantMcpServers(servers: MCPServer[], query: string, opts?: { fresh?: boolean }): string[] {
-  const q = query.trim().toLowerCase()
+  const q = stripPathPrefixes(query).trim().toLowerCase()
   const matched: string[] = []
   for (const s of servers) {
     if (matched.length >= 4) break
@@ -522,15 +530,23 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   if (needsDocTools(userInput) && computerEnabled()) addDocTools(defs, handlers, projectPath)
 
   const mcpQuery = [userInput, opts.recentContext ?? ''].filter(Boolean).join('\n')
+  const cleanMcpQuery = stripPathPrefixes(mcpQuery)
   const hasEnabledMcp = (await loadMCPConfig().catch(() => ({ servers: [] as MCPServer[] }))).servers.some((s) => s.enabled !== false)
   let mcp: McpToolInfo[] = []
   try {
-    mcp = await listMcpTools({ query: mcpQuery, fresh: opts.fresh })
+    mcp = await listMcpTools({ query: cleanMcpQuery, fresh: opts.fresh })
   } catch {
     mcp = []
   }
-  const words = new Set(mcpQuery.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
-  for (const [re, ex] of SYN) if (re.test(mcpQuery)) ex.forEach((w) => words.add(w))
+  const words = new Set(cleanMcpQuery.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+  for (const [re, ex] of SYN) if (re.test(cleanMcpQuery)) ex.forEach((w) => words.add(w))
+  const wantsGoogleWorkspace = DOMAIN_SERVER_MATCH[0][1].test(cleanMcpQuery)
+  const wantsMs365 = DOMAIN_SERVER_MATCH[1][1].test(cleanMcpQuery)
+  const allowServer = (srv: string): boolean => {
+    if (/^google-workspace$/i.test(srv)) return wantsGoogleWorkspace
+    if (/^ms365$/i.test(srv)) return wantsMs365
+    return true
+  }
   const acc = getAccounts()
   const writeOn = new Set(acc.writeServers)
   const all = mcp.map((t) => {
@@ -543,12 +559,12 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
     return { t, sc }
   })
   const scored = all
-    .filter((x) => x.sc > 0 && !disabled.includes(x.t.fullName) && !HARD_BLOCK.test(x.t.name) && (!RISKY.test(x.t.name) || writeOn.has(x.t.server)))
+    .filter((x) => x.sc > 0 && allowServer(x.t.server) && !disabled.includes(x.t.fullName) && !HARD_BLOCK.test(x.t.name) && (!RISKY.test(x.t.name) || writeOn.has(x.t.server)))
     .sort((a, b) => b.sc - a.sc)
     .slice(0, MAX_MCP)
   // Tools that matched the request but were held back because they change state and the server has no write access.
   const lockedServers = new Set(
-    all.filter((x) => x.sc > 0 && !disabled.includes(x.t.fullName) && !HARD_BLOCK.test(x.t.name) && RISKY.test(x.t.name) && !writeOn.has(x.t.server)).map((x) => x.t.server)
+    all.filter((x) => x.sc > 0 && allowServer(x.t.server) && !disabled.includes(x.t.fullName) && !HARD_BLOCK.test(x.t.name) && RISKY.test(x.t.name) && !writeOn.has(x.t.server)).map((x) => x.t.server)
   )
   const notes: string[] = [...locNote]
   for (const n of neededConnectors(userInput, acc.connected, !!acc.googleEmail)) notes.push('the request needs the ' + n.title + ' connector, which is not connected; tell the user to connect it in Plugins (الإضافات) (it needs his own sign-in, you cannot do it for him)')
@@ -557,7 +573,6 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
   if (lockedServers.size) notes.push(`tools that write, create, send or run exist for [${[...lockedServers].join(', ')}] but are locked until the user enables write access for that server (Accounts page)`)
   if (!computerEnabled()) notes.push('PC control (pc_* tools: run commands, build, save files) is switched off')
   const hints: string[] = []
-  const wantsGoogleWorkspace = DOMAIN_SERVER_MATCH[0][1].test(mcpQuery)
   if (wantsGoogleWorkspace && acc.googleEmail && hasSavedWorkspaceCred(acc.googleEmail)) {
     hints.push(
       `GOOGLE WORKSPACE READY: User account ${acc.googleEmail} is ALREADY authenticated and active via google-workspace MCP tools. ` +
@@ -574,7 +589,7 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
     'google-workspace__list_calendars'
   ])
   const selectedMcp = [...scored.map((x) => x.t)]
-  if (wantsGoogleWorkspace || selectedMcp.some((t) => t.server === 'google-workspace')) {
+  if (wantsGoogleWorkspace) {
     const seenMcp = new Set(selectedMcp.map((t) => t.fullName))
     for (const t of mcp) {
       if (GOOGLE_CORE_READ.has(t.fullName) && !seenMcp.has(t.fullName) && !disabled.includes(t.fullName) && !HARD_BLOCK.test(t.name)) {

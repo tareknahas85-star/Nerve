@@ -193,7 +193,7 @@ export async function executeWithFallback(
     const reviewCwd = buildProject()?.path
     const reviewNeeded = !!reviewCwd || BUILD_REQ.test(userInput)
     let finalVerdict: 'PASS' | 'FAIL' | 'UNKNOWN' | undefined
-    if (action && r.success && reviewAllowed && reviewNeeded && (longRun || autoPc) && who) {
+    if (action && r.success && reviewAllowed && reviewNeeded && (longRun || autoPc) && who && !r.content.startsWith('⚠️ المهمة ما اكتملت')) {
       const ctx = { signal: currentSignal(), emit: emitProgress, effort: getEffort(), cwd: reviewCwd, reviewer: runMasterOn() ? masterReviewer() : undefined, trace: traceOf(r.toolCalls) }
       const reviewT0 = Date.now()
       // 5.21.40: the reviewer only saw the last message and could not read files. Give it the earlier user messages (so it knows the reference link/requirements) and a real scan of the project files.
@@ -460,6 +460,7 @@ async function executeWithFallbackInner(
       }
     }
     triedModels.push(model)
+    const attemptTools: string[] = []
     try {
       console.log(`[Fallback] Trying model: ${model}`)
       emitProgress('يجرّب: ' + (model.startsWith(CUSTOM_PREFIX) ? (getCustomModel(model.slice(CUSTOM_PREFIX.length))?.model ?? model) : model) + ' · ' + COST_LABEL[costClassOf(model, isEng0)])
@@ -493,7 +494,11 @@ async function executeWithFallbackInner(
           for (const eng of candidates) {
             try {
               if (eng !== model) emitProgress('جرّب محرّك تاني: ' + eng)
-              ar = await runEngine(eng)
+              const res = await runEngine(eng)
+              if (res.tools.length === 0 && (REFUSES_TOOLS.test(res.text) || CANT_USE_TOOLS.test(res.text))) {
+                throw new Error('ادّعى عدم توفر الأدوات مع إنو محرّك التنفيذ متاح (ما نفّذ ولا أداة)')
+              }
+              ar = res
               usedEng = eng
               break
             } catch (e) {
@@ -530,6 +535,7 @@ async function executeWithFallbackInner(
           }
           if (ar.model) modelDetail = ar.usedPaidKey ? ar.model + ' · عبر مفتاح API' : ar.model
           toolsUsed.push(...ar.tools)
+          attemptTools.push(...ar.tools)
           emitStream('chunk', ar.text)
           return {
             content: ar.text,
@@ -541,7 +547,7 @@ async function executeWithFallbackInner(
             effort: getEffort() === 'auto' ? '' : getEffort(),
             success: true,
             triedModels,
-            toolsUsed,
+            toolsUsed: attemptTools,
             toolCalls: ar.toolTrace,
             failures,
             usage: { promptTokens: 0, completionTokens: Math.ceil(ar.text.length / 3.5), genMs: Date.now() - t0, estimated: true }
@@ -577,6 +583,7 @@ async function executeWithFallbackInner(
               emitProgress('أداة: ' + n)
               emitTool({ id: 'txt-' + Date.now() + '-' + toolsUsed.length, name: n, state: 'ok' })
               toolsUsed.push(n)
+              attemptTools.push(n)
             },
             call: async (p) => {
               const r1 = await runCliWithQuotaFallback(buildCliPrompt(undefined, history, userInput + p), sys)
@@ -587,7 +594,10 @@ async function executeWithFallbackInner(
           })
           effortApplied = getEffort() === 'auto' ? '' : getEffort()
           let text = r.content
-          const why = attemptFailure(r.calls, r.capHit, text, unverifiedClaimWarning(model, userInput, text, toolsUsed, toolset, false, false, history))
+          const refusedTools = r.calls.length === 0 && (REFUSES_TOOLS.test(text) || CANT_USE_TOOLS.test(text))
+          const why = refusedTools
+            ? 'ادّعى إنو الأدوات مو مفعّلة/مو متاحة مع إنو الأدوات متاحة (ما جرّب ولا أداة)'
+            : attemptFailure(r.calls, r.capHit, text, unverifiedClaimWarning(model, userInput, text, attemptTools, toolset, false, false, history))
           if (why) {
             failures.push({ model, reason: 'ما كمّل المهمة (' + why + ')' })
             lastFailed = { content: text, model, reason: why }
@@ -608,7 +618,7 @@ async function executeWithFallbackInner(
             usedPaidKey: cliPaidKey,
             success: true,
             triedModels,
-            toolsUsed,
+            toolsUsed: attemptTools,
             failures,
             usage: { promptTokens: 0, completionTokens: Math.ceil(text.length / 3.5), genMs: Date.now() - t0, estimated: true }
           }
@@ -621,7 +631,7 @@ async function executeWithFallbackInner(
         if (r0.usedPaidKey) cliPaidKey = true
         effortApplied = getEffort() === 'auto' ? '' : getEffort()
         emitStream('chunk', text)
-        const cliWarn = unverifiedClaimWarning(model, userInput, text, toolsUsed, null, false, true, history)
+        const cliWarn = unverifiedClaimWarning(model, userInput, text, attemptTools, null, false, true, history)
         return {
           content: cliWarn ? cliWarn + '\n\n' + text : text,
           modelUsed: model,
@@ -630,7 +640,7 @@ async function executeWithFallbackInner(
           usedPaidKey: cliPaidKey,
           success: true,
           triedModels,
-          toolsUsed,
+          toolsUsed: attemptTools,
           failures,
           usage: { promptTokens: 0, completionTokens: Math.ceil(text.length / 3.5), genMs: Date.now() - t0, estimated: true }
         }
@@ -737,6 +747,7 @@ async function executeWithFallbackInner(
               emitProgress('أداة: ' + n)
               emitTool({ id: 'txt-' + Date.now() + '-' + toolsUsed.length, name: n, state: 'ok' })
               toolsUsed.push(n)
+              attemptTools.push(n)
             },
             call: async (p) => {
               const t1 = Date.now()
@@ -848,6 +859,7 @@ async function executeWithFallbackInner(
             emitTool({ id: toolEvId, name: c.function.name, state: 'run', detail: argSummary })
             const toolStart = Date.now()
             toolsUsed.push(c.function.name)
+            attemptTools.push(c.function.name)
             // watchdog: أي أداة بتعلّق أكتر من سقفها بنرجّع خطأ للموديل بدل ما نبقى واقفين (مثلاً بحث بمجلد ضخم).
             const tSecs = Number((args as Record<string, unknown>)?.timeout_seconds) || 0
             // pc_run/pc_job_* عندن مهلتهن ومنتظرين موافقة المستخدم أحياناً، فبنعطيهن سقف واسع؛ باقي الأدوات 3 دقايق.
@@ -940,7 +952,7 @@ async function executeWithFallbackInner(
       }
       // Objective failure signals (not the model's own opinion): ran out of rounds, got stuck repeating itself / failing, or claimed success without proof.
       if (toolset && toolset.defs.length && (!toolsRejected || textMode)) {
-        const why = attemptFailure(calls_, capHit, content, unverifiedClaimWarning(model, userInput, content, toolsUsed, toolset, toolsRejected && !textMode, false, history))
+        const why = attemptFailure(calls_, capHit, content, unverifiedClaimWarning(model, userInput, content, attemptTools, toolset, toolsRejected && !textMode, false, history))
         if (why) {
           failures.push({ model, reason: 'ما كمّل المهمة (' + why + ')' })
           lastFailed = { content, model, reason: why }
@@ -974,7 +986,7 @@ async function executeWithFallbackInner(
           continue
         }
         // 5.17.8: عنده أدوات تحكم بالجهاز بس الموديل رد "ما عندي أدوات/صلاحية" وما نفّذ ولا أداة: ردّو غلط، نكمّل بموديل أقوى بدل ما نعرضو.
-        if (pcMode && calls_.length === 0 && queue.length && opts.escalate !== false && REFUSES_TOOLS.test(content)) {
+        if ((pcMode || !!toolset?.defs.length) && calls_.length === 0 && queue.length && opts.escalate !== false && (REFUSES_TOOLS.test(content) || CANT_USE_TOOLS.test(content))) {
           failures.push({ model, reason: 'ادّعى إنو ما عنده أدوات مع إنو أدوات الجهاز متاحة (ما جرّب ولا أداة)' })
           queue.sort((a, b) => Number(/claude/i.test(b)) - Number(/claude/i.test(a)))
           handoff = '\n\nHANDOFF: a previous model (' + model + ') wrongly replied that it has no tools. You DO have PC-control tools (shell/PowerShell, files). Use them now to do the task; if something is missing (e.g. credentials), ask for exactly that item instead of telling the user to do it by hand.'
@@ -1025,9 +1037,9 @@ async function executeWithFallbackInner(
         notePinOutcome(model, triedModels)
         noteModelOk(model)
         // Safety net that does not depend on the model being honest: it claimed an action but used no tool.
-        const warn = unverifiedClaimWarning(model, userInput, content, toolsUsed, toolset, toolsRejected && !textMode, false, history)
+        const warn = unverifiedClaimWarning(model, userInput, content, attemptTools, toolset, toolsRejected && !textMode, false, history)
         if (warn) content = warn + '\n\n' + content
-        else if (!toolsUsed.length && !isCliModel(model) && ACTION_REQ.test(userInput) && CANT_USE_TOOLS.test(content)) {
+        else if (!attemptTools.length && !isCliModel(model) && ACTION_REQ.test(userInput) && CANT_USE_TOOLS.test(content)) {
           content = '⚠️ تنبيه من البرنامج (مو من الموديل): «' + model + '» قال إنو ما بقدر يستعمل أدوات الجهاز. السبب الأرجح إنو هالموديل ما بيدعم الأدوات (شائع بالمجاني). اختار موديل عليه علامة «🛠 أدوات» من القائمة وأعد الطلب. تفسيره تحت تخمين منو.\n\n' + content
           failures.push({ model, reason: 'رفض/ما قدر يستعمل الأدوات (غالباً ما بيدعمها)' })
         }
@@ -1050,7 +1062,7 @@ async function executeWithFallbackInner(
           effort: effortApplied,
           success: true,
           triedModels,
-          toolsUsed,
+          toolsUsed: attemptTools,
           toolCalls: calls_,
           failures,
           usage: {

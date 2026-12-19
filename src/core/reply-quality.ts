@@ -18,7 +18,8 @@ export function looksLooping(text: string): boolean {
 export const ENDS_WITH_STALL = /(هل\s*(تريد|تبي|بدك)\s*(مني\s*)?(أن\s*)?(أبدأ|ابدأ|أكمل|اكمل)|هل\s*عندك\s*أي\s*مشكل|أبدأ\s*الآن\s*في\s*تنفيذ|(عندك|في|بدك)\s*(أي|اي|ايا|أيا)?\s*تعديل(ات)?|(بدك|بتحب|تحب|تريد)\s*(إني|اني|أن|ان)?\s*(أبلش|ابلش|أبدأ|ابدأ|أكمل|اكمل|كمّل|كمل|أنفذ|انفذ|نفّذ|نفذ)|(نبلش|منبلش|نكمل|منكمل)\s*؟|shall i (start|proceed|begin)|do you want me to (start|proceed|continue|go ahead)|any changes)[^\n]{0,60}$/i
 
 // الموديل بيدّعي إنو ما عنده أدوات/صلاحية.
-export const REFUSES_TOOLS = /ما\s*(عندي|معي|لدي)\s*((أي|اي|ولا)\s*)?(أدوات|ادوات|صلاحية)|ما\s*(أقدر|اقدر)\s*(أنفّذ|أنفذ|انفذ|انفّذ|أرفع|ارفع)|no tools available|i (do not|don't|cannot|can't) (have|run|execute|access|upload)/i
+export const REFUSES_TOOLS =
+  /ما\s*(عندي|معي|لدي)\s*((أي|اي|ولا)\s*)?(أدوات|ادوات|صلاحية)|ما\s*(أقدر|اقدر|بقدّ?ر|قدرت|فيني)\s*(أنفّذ|أنفذ|انفذ|انفّذ|نفّذ|نفذ|أرفع|ارفع|أراجع|اراجع|راجع|أعدّل|اعدل|أوصل|اوصل)|(أدوات|ادوات)[^\n]{0,60}(مو|غير|مش|ليست)\s*(مفعّ?لة|متاحة|موجودة)|(البيئة|الجلسة)[^\n]{0,50}(ما\s*بتسمح|لا\s*تسمح|ما\s*فيها\s*(أدوات|ادوات))|(فعّ?ل|شغّ?ل)\s*(PC Control|Project Tools|التحكم بالجهاز)|افتح\s+الجلسة\s+بموديل\s+بيدعم|no tools available|i (do not|don't|cannot|can't) (have|run|execute|access|upload)/i
 
 // رد مو صالح كمثال/سكيل: رفض، وقوف عند سؤال، تكرار، أو تحذير من البرنامج.
 export function badReplyReason(text: string): string | null {

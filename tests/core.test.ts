@@ -3102,3 +3102,30 @@ test('Nerve v1.6.17: عزل فحص APK بالمشروع والجولة ومنع 
   assert.equal(rev.type, 'code')
   assert.equal(rev.complexity, 'complex')
 })
+
+test('Nerve v1.6.20: stripPathPrefixes isolates coding turns from MCP hijack & REFUSES_TOOLS catches Codex refusals', async () => {
+  const { stripPathPrefixes, relevantMcpServers } = await import('../src/mcp/runtime')
+  const { REFUSES_TOOLS } = await import('../src/core/reply-quality')
+
+  const imgMsg = 'شايف التنسيق 📎 C:\\Users\\tarek\\Desktop\\WhatsApp Image 2026-12-20.jpeg'
+  const strippedImg = stripPathPrefixes(imgMsg)
+  assert.equal(/Desktop|Users/i.test(strippedImg), false)
+
+  const xlsxMsg = 'لخّص C:\\Users\\tarek\\My Drive\\report.xlsx'
+  const strippedXlsx = stripPathPrefixes(xlsxMsg)
+  assert.equal(/My Drive/i.test(strippedXlsx), false)
+  assert.equal(strippedXlsx.includes('report.xlsx'), true)
+
+  const srvs = [{ name: 'google-workspace', command: 'workspace-mcp', args: [], enabled: true }]
+  assert.deepEqual(
+    relevantMcpServers(srvs, 'راجع كود المشروع C:\\Users\\tarek\\My Drive\\TV_launcher\\app\\MainActivity.kt 📎 C:\\Users\\tarek\\Desktop\\WhatsApp Image.jpeg'),
+    []
+  )
+  assert.deepEqual(relevantMcpServers(srvs, 'شوف ايميلاتي بـ Gmail'), ['google-workspace'])
+
+  assert.equal(
+    REFUSES_TOOLS.test('ما قدرت نفّذ المراجعة هالمرة لأن أدوات المشروع المطلوبة مثل pc_run وpc_read_file مو مفعّلة فعلياً بهالجلسة، والبيئة الحالية ما بتسمحلي أوصل لمسار المشروع خارج مساحة العمل.'),
+    true
+  )
+  assert.equal(REFUSES_TOOLS.test('راجعت كود اللانشر وصلّحت التعليقة وبنيت الـ APK بنجاح'), false)
+})

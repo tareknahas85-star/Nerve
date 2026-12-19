@@ -1,5 +1,11 @@
 # سجل التغييرات / Changelog
 
+## 1.6.20
+
+- **إبقاء مهام البرمجة والمشاريع على محركات التنفيذ الفعلية + تصعيد تلقائي عند رفض الأدوات**:
+  - **تنظيف بادئات المسارات وحصر خادمي `google-workspace` / `ms365` بالنية الفعلية** ([runtime.ts](src/mcp/runtime.ts), [executor.ts](src/skills/executor.ts)): إضافة `stripPathPrefixes` لمنع أسماء مجلدات مثل `Desktop` أو `My Drive` في المرفقات من إطفاء وضع `lean` أو تفعيل أدوات Google/Microsoft بالخطأ (الشي اللي كان يمنع `runGeminiAgent` / `runClaudeAgent` / `runCodexAgent` من التشغيل الفعلي).
+  - **توسيع رصد رفض الأدوات وعزل `toolsUsed` لكل محاولة** ([reply-quality.ts](src/core/reply-quality.ts), [fallback-helpers.ts](src/core/fallback-helpers.ts), [fallback.ts](src/core/fallback.ts)): رصد صياغات الرفض مثل «ما قدرت نفّذ / أدوات مو مفعّلة / البيئة ما بتسمح» في `isAgentEngine` و`textToolLoop` وحلقة API، وعزل `attemptTools` لكل موديل حتى لا يرث الموديل الرافض أدوات المحاولة السابقة، وتخطّي المراجعة المستقلة عندما يحمل الرد تنبيه «المهمة ما اكتملت».
+
 ## 1.6.19
 
 - **إصلاح خروج نقاط مراحل المحادثة عن المستطيل + تنظيف سريع للكود**:
