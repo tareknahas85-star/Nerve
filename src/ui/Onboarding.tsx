@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, X } from 'lucide-react'
+import { Check, Globe, X } from 'lucide-react'
 import { DONE_KEY, NAME_KEY } from './onboarding-storage'
 import { useLang } from './language-context'
 
@@ -7,7 +7,7 @@ type Msg = { ok: boolean; text: string } | null
 
 // First-run wizard: name, OpenRouter key (free tier is enough), pull + enable models, then done.
 export function Onboarding({ onClose }: { onClose: () => void }) {
-  const { isEn, tr, dir } = useLang()
+  const { lang, setLang, isEn, tr, dir } = useLang()
   const STEPS = isEn ? ['Welcome', 'OpenRouter Key', 'Models', 'Ready'] : ['أهلاً', 'مفتاح OpenRouter', 'الموديلات', 'جاهز']
   const [step, setStep] = useState(0)
   const [name, setName] = useState(() => {
@@ -127,6 +127,37 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
         {step === 0 && (
           <div className="space-y-3 text-sm">
             <div className="text-lg font-semibold">{tr('أهلاً فيك في Nerve', 'Welcome to Nerve')}</div>
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+                <Globe size={14} className="text-primary" />
+                <span>اختار اللغة · Choose Language</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLang('ar')}
+                  className={
+                    'rounded-xl border px-3 py-2.5 text-start transition ' +
+                    (lang === 'ar' ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/30' : 'border-outline bg-surface2/50 hover:bg-surface2')
+                  }
+                >
+                  <div className="font-semibold">العربية (الشامية)</div>
+                  <div className="mt-0.5 text-[11px] text-muted">RTL · واجهة عربية وردود شامية</div>
+                </button>
+                <button
+                  type="button"
+                  dir="ltr"
+                  onClick={() => setLang('en')}
+                  className={
+                    'rounded-xl border px-3 py-2.5 text-start transition ' +
+                    (lang === 'en' ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/30' : 'border-outline bg-surface2/50 hover:bg-surface2')
+                  }
+                >
+                  <div className="font-semibold">English</div>
+                  <div className="mt-0.5 text-[11px] text-muted">LTR · English UI &amp; replies</div>
+                </button>
+              </div>
+            </div>
             <p className="text-muted">
               {tr(
                 'البرنامج بيشتغل بمفاتيح API من حسابك انت (OpenRouter أو Google أو Claude أو ChatGPT). كل شي بيبقى على جهازك.',
