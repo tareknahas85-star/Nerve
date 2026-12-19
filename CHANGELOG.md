@@ -1,5 +1,11 @@
 # سجل التغييرات / Changelog
 
+## 1.6.19
+
+- **إصلاح خروج نقاط مراحل المحادثة عن المستطيل + تنظيف سريع للكود**:
+  - **شريط نقاط المراحل (`ChatTimelineDots`)** ([ChatTimelineDots.tsx](src/ui/chat/ChatTimelineDots.tsx)): وضع النقاط داخل حاوية تمرير داخلية مخفية السكرول بار مع تتبّع تلقائي للنقطة النشطة حتى تبقى كل النقاط داخل الكبسولة الدائرية مهما طال الحوار، وفصل بطاقة المعاينة (`tooltip`) خارج حاوية التمرير حتى لا تُقص، مع تموضع متجاوب حسب الاتجاه (`RTL`/`LTR`).
+  - **إصلاح تحذيرات React Hooks وتنظيف توجيهات lint قديمة**: تثبيت `all` عبر `useMemo` في [TasksReportPage.tsx](src/ui/TasksReportPage.tsx)، وإصلاح تبعيات `useEffect` / `useCallback` في [ChatWindow.tsx](src/ui/ChatWindow.tsx) و[MediaPanel.tsx](src/ui/MediaPanel.tsx) و[StandupRoomPage.tsx](src/ui/StandupRoomPage.tsx)، وإزالة تعليقَيْ `eslint-disable` غير المستخدمين من [fallback.ts](src/core/fallback.ts) و[ChatWindow.tsx](src/ui/ChatWindow.tsx).
+
 ## 1.6.18
 
 - **إضافة اختيار اللغة عند أول تشغيل للبرنامج**:

@@ -55,7 +55,6 @@ import {
 export { VERIFY_HINT, BUILD_REQ, ACTION_REQ, shouldUsePcAgentOrder, hasManagedMcpTools, calculateSavedCost }
 
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 export type FallbackResult = {
   content: string
   modelUsed: string

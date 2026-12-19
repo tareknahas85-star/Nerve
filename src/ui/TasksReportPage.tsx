@@ -84,7 +84,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   }
   useEffect(load, [])
 
-  const all = rows ?? []
+  const all = useMemo(() => rows ?? [], [rows])
   const models = useMemo(() => [...new Set(all.map((r) => r.model))].sort(), [all])
   const list = useMemo(() => {
     const since = period === 'all' ? 0 : now - Number(period) * 86400000

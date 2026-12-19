@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ExternalLink, FolderOpen, Loader2, Play, Sparkles } from 'lucide-react'
 import { Modal, inputCls, primaryBtn } from './components/ui'
 import type { MediaKind, ModelStatus } from '../core/media-registry'
@@ -56,12 +56,15 @@ export function MediaPanel({
   const [res, setRes] = useState<{ ok: boolean; path?: string; model?: string; modelId?: string; color?: string; note: string } | null>(null)
   const [img, setImg] = useState('')
 
-  const load = (first = false): void =>
-    void window.api.media.models(kind).then((l) => {
-      setModels(l)
-      if (first && excludeId) setSel(nextModelId(l.filter((m) => m.available && m.route !== 'site').map((m) => m.id), excludeId))
-    })
-  useEffect(() => load(true), [kind])
+  const load = useCallback(
+    (first = false): void =>
+      void window.api.media.models(kind).then((l) => {
+        setModels(l)
+        if (first && excludeId) setSel(nextModelId(l.filter((m) => m.available && m.route !== 'site').map((m) => m.id), excludeId))
+      }),
+    [kind, excludeId]
+  )
+  useEffect(() => load(true), [load])
 
   async function go(): Promise<void> {
     if (!prompt.trim() || busy) return

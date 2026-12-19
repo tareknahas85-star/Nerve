@@ -642,7 +642,7 @@ export function ChatWindow({
       stop = r.stop
     })
     return () => { dead = true; stop?.() }
-  }, [wakeOn, active, talk])
+  }, [wakeOn, active, talk, tr])
   const addAtts = (list: AttachmentInfo[]): void => {
     for (const item of list) cancelledAttsRef.current.delete(item.path)
     setAtts((a) => [...a, ...list.filter((x) => !a.some((y) => y.path === x.path))])
@@ -814,7 +814,7 @@ export function ChatWindow({
       setFreeWait((w) => (w ? { ...w, left: w.left - 1 } : null))
     }, 1000)
     return () => clearTimeout(t)
-  }, [freeWait, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [freeWait, loading])
   useEffect(() => {
     if (!loading) return
     const t0 = Date.now()

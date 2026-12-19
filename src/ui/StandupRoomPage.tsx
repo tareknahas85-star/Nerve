@@ -696,7 +696,7 @@ export function StandupRoomPage({ onOpenConv }: { onOpenConv?: (id: string) => v
 
       return { cleanText: lastCleanReply, canceled: false }
     },
-    [autoSpeak, isEn, persistMemories, projectBriefContextText, projectId, runMode, scopePicked, speakForAgent, stopAudio, tr]
+    [autoSpeak, isEn, persistMemories, projectBriefContextText, projectId, runMode, speakForAgent, stopAudio, tr]
   )
 
   const handleSendText = useCallback(
