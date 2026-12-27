@@ -10,56 +10,102 @@
 </p>
 <!-- TANA-LAB-BRAND-V2-END -->
 
-<h1 align="center">Nerve</h1>
+<div align="center">
 
-<p align="center">
-  <b>Your Digital Nervous System — Universal Desktop AI Studio for Every Creator, Architect, Analyst &amp; Developer</b><br>
-  <b>جهازك العصبي الرقمي — استوديو ذكاء اصطناعي شامل على ويندوز وأوبونتو: للدردشة، التصميم، البرمجة، وبناء المشاريع</b>
-</p>
+# Nerve
 
-<div dir="rtl">
+**جهازك العصبي الرقمي: استوديو ذكاء اصطناعي كامل على ويندوز وأوبونتو، للدردشة والتصميم والبرمجة وبناء المشاريع.**
+*Your digital nervous system: a desktop AI studio for Windows and Ubuntu, for chat, design, code and full projects.*
 
-## ليش Nerve (العصب / الجهاز العصبي)؟
+[![License: Source-Available](https://img.shields.io/badge/license-Source--Available-D84A32.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/tareknahas85-star/Nerve?color=D84A32)](https://github.com/tareknahas85-star/Nerve/releases/latest)
 
-في جسم الإنسان، **الجهاز العصبي** هو حلقة الوصل بين الفكرة والفعل، وهو تماماً التصميم الذي يعكسه شعار **Nerve**:
+[بالعربي](#arabic) &nbsp;·&nbsp; [English](#english) &nbsp;·&nbsp; [للمطورين · Development](#development) &nbsp;·&nbsp; [Changelog](CHANGELOG.md)
 
-1. **التغصّنات الخمسة**: تستقبل الإشارات من كل مصادر عملك — نصوصك، صوتك، صورك، ملفاتك ومستنداتك (`Word / Excel / PDF`)، ومشاريعك المفتوحة.
-2. **جسم الخلية العصبية (المنسّق / Orchestrator)**: يحلّل الطلب ويرسم خطة خطوة بخطوة، ويوجّه المهمة إلى المجاني أو حسابات اشتراكك (`Google / Claude / ChatGPT`) قبل مفاتيح API المدفوعة.
-3. **المحور العصبي**: ينفّذ عبر بطاقة خطوات حيّة، ويتحقق بمراجعة مستقلة في وضع بناء المشاريع لضمان نتيجة حقيقية.
+</div>
 
 ---
 
-## الأقسام الخمسة النظيفة
+## ⚡ التحميل · Download
 
-1. **💬 المحادثة (`Chat`)**: شات ذكي مع خطة وبطاقة خطوات حيّة، أوامر الصوت والملفات، قفل الصرف السريع، وزر **«✨ حسّن طلبي»**.
-2. **🎨 استوديو الإبداع (`Studio`)**: توليد الصور والفيديو والصوت بقوالب جاهزة.
-3. **📁 مساحات العمل (`Workspaces`)**: المشاريع، المهام المجدولة، الدفتر الذكي، والملاحظات.
-4. **🧩 الإضافات (`Plugins`)**: مركز موحّد لربط حسابات الذكاء الاصطناعي، الموصلات، حزم Plugins، السكيلز، وMCP.
-5. **⚙️ الحسابات والإعدادات (`Settings`)**: تسجيل دخول بنقرة (`OpenRouter PKCE OAuth`)، ربط المفاتيح وOllama، أدوات النظام، والتحديث التلقائي عبر GitHub Releases.
+**ويندوز** — نزّل `Nerve-<version>-setup.exe` من [صفحة الإصدارات](https://github.com/tareknahas85-star/Nerve/releases/latest) وشغّلو.
+***Windows** — download `Nerve-<version>-setup.exe` from the [releases page](https://github.com/tareknahas85-star/Nerve/releases/latest) and run it.*
+
+**أوبونتو / لينكس** — أمر واحد بالتيرمينال، وبيفحص بصمة SHA-256 لحالو:
+***Ubuntu / Linux** — one command, with an automatic SHA-256 check:*
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tareknahas85-star/Nerve/master/scripts/install-linux.sh | bash
+```
+
+<details>
+<summary><b>تنصيب يدوي على لينكس · Manual install on Linux</b></summary>
+
+```bash
+# Ubuntu / Debian
+sudo apt install ./Nerve-*-linux.deb
+
+# AppImage (updates itself · بيتحدّث لحالو)
+chmod +x Nerve-*-linux.AppImage
+./Nerve-*-linux.AppImage
+```
+
+</details>
+
+ملفات التنصيب مو موقّعة بشهادة مدفوعة، فقارن البصمة مع `SHA256SUMS.txt` المرفق بكل إصدار.
+*The installers are not code-signed, so check them against the `SHA256SUMS.txt` attached to every release (`sha256sum -c SHA256SUMS.txt`).*
 
 ---
 
-## التنزيل والتثبيت (Windows & Ubuntu Linux)
+<a id="arabic"></a>
 
-آخر إصدارات التثبيت الرسمية متوفرة في [GitHub Releases](https://github.com/tareknahas85-star/Nerve/releases/latest):
+## 🇸🇾 بالعربي
 
-- **ويندوز (`Windows x64`)**: نزّل وشغّل `Nerve-<version>-setup.exe` (يدعم التحديث التلقائي من داخل الإعدادات).
-  - **أوبونتو / لينكس (أمر واحد بالتيرمينال مع فحص SHA256 تلقائياً)**:
-    ```bash
-    curl -fsSL https://raw.githubusercontent.com/tareknahas85-star/Nerve/master/scripts/install-linux.sh | bash
-    ```
-  - _ملاحظة أمان_: حزم التثبيت غير موقّعة بشهادة مدفوعة (Unsigned) حالياً؛ يُفضّل دائماً التحقق من البصمة عبر `SHA256SUMS.txt` المرفق بكل إصدار.
-- **أوبونتو / ديبيان (`.deb` يدوي)**:
-  ```bash
-  sudo apt install ./Nerve-*-linux.deb
-  ```
-- **أوبونتو / لينكس (`AppImage` مع تحديث تلقائي)**:
-  ```bash
-  chmod +x Nerve-*-linux.AppImage
-  ./Nerve-*-linux.AppImage
-  ```
+**Nerve** بيجمع شغلك مع الذكاء الاصطناعي بمكان واحد: بتكتب طلبك، وهو بيرسم خطة، وبيختار المحرّك المناسب، وبينفّذ قدامك خطوة بخطوة. بيبدأ بالمجاني وبحسابات اشتراكك قبل أي مفتاح مدفوع.
 
-## البناء من المصدر
+### الأقسام الخمسة
+
+- **💬 المحادثة (Chat)**: شات مع خطة وبطاقة خطوات حيّة، أوامر بالصوت والملفات، قفل سريع للصرف، وزر **«✨ حسّن طلبي»**.
+- **🎨 استوديو الإبداع (Studio)**: توليد صور وفيديو وصوت بقوالب جاهزة.
+- **📁 مساحات العمل (Workspaces)**: المشاريع، المهام المجدولة، الدفتر الذكي، والملاحظات.
+- **🧩 الإضافات (Plugins)**: مكان واحد لربط حسابات الذكاء الاصطناعي والموصلات وحزم Plugins والسكيلز وMCP.
+- **⚙️ الحسابات والإعدادات (Settings)**: تسجيل دخول بنقرة (OpenRouter PKCE OAuth)، ربط المفاتيح وOllama، أدوات النظام، والتحديث التلقائي عبر GitHub Releases.
+
+### شو بيميّزو؟
+
+- **بيوفّر عليك**: بيوجّه المهمة للمجاني أو لحسابات اشتراكك (Google وClaude وChatGPT) قبل مفاتيح API المدفوعة.
+- **بيتحقق من النتيجة**: بوضع بناء المشاريع في مراجعة مستقلة قبل ما يقلك خلصت.
+- **بيشتغل على النظامين**: PowerShell والتحكم بالواجهة على ويندوز، وBash على أوبونتو.
+- **بيتحدّث من جوّاتو**: بنقرة وحدة من الإعدادات.
+
+---
+
+<a id="english"></a>
+
+## 🇬🇧 In English
+
+**Nerve** brings your AI work into one desktop app. You write a request; it draws up a plan, picks a suitable engine, and works through the steps in front of you. It starts with free tiers and the subscriptions you already have before any paid key.
+
+### The five sections
+
+- **💬 Chat**: a live step checklist, voice and file input, a quick spending lock, and an **"✨ Improve my prompt"** button.
+- **🎨 Studio**: image, video and audio generation with ready-made templates.
+- **📁 Workspaces**: projects, scheduled tasks, a smart notebook, and notes.
+- **🧩 Plugins**: one hub for AI accounts, connectors, plugin packs, skills and MCP.
+- **⚙️ Settings**: one-click sign-in (OpenRouter PKCE OAuth), API keys and Ollama, system tools, and automatic updates through GitHub Releases.
+
+### What makes it different
+
+- **Cost first**: free tiers and your signed-in Google, Claude and ChatGPT accounts come before paid API keys.
+- **Checked results**: project builds go through an independent review before they count as done.
+- **Two platforms**: PowerShell and UI automation on Windows, Bash and terminal sign-in helpers on Ubuntu.
+- **In-app updates**: one click from Settings.
+
+---
+
+<a id="development"></a>
+
+## Development · للمطورين
 
 ```bash
 npm install
@@ -68,14 +114,19 @@ npm test
 npm run build
 ```
 
-</div>
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
----
+## ليش اسمو Nerve؟ · Why "Nerve"?
 
-## Why "Nerve"?
+الجهاز العصبي هو اللي بيوصل الفكرة بالفعل، وهاد اللي بيرسمو الشعار:
 
-- **Clean 5-Section Desktop Studio:** Chat (with live step checklist & activity footer), Creative Studio, Workspaces & Schedules, unified Plugins/MCP hub, and Accounts & Settings.
-- **Cost-First Smart Routing:** Prioritizes free tiers and your signed-in personal CLI subscriptions before touching paid API keys, backed by independent build verification.
-- **Cross-Platform Desktop Agent (`Windows` & `Ubuntu Linux`):** Native PowerShell/UI automation on Windows, native Bash execution and terminal auth helpers on Ubuntu/Linux, with one-click in-app updates via GitHub Releases (`latest.yml` and `latest-linux.yml`).
-- **Download Installers:** Grab the latest Windows `.exe` or Ubuntu `.deb` / `.AppImage` from [Releases](https://github.com/tareknahas85-star/Nerve/releases/latest) along with `SHA256SUMS.txt` (installers are currently unsigned, so verify checksums with `sha256sum -c SHA256SUMS.txt`).
-- **License:** Distributed under the **Nerve Source-Available License** — see [LICENSE](LICENSE) for terms and restrictions (this is **not** an OSI open-source license).
+1. **التغصّنات الخمسة** بتستقبل الإشارات من كل مصادر شغلك: نصوصك وصوتك وصورك وملفاتك (Word وExcel وPDF) ومشاريعك المفتوحة.
+2. **جسم الخلية (المنسّق)** بيحلّل الطلب، وبيرسم الخطة، وبيوجّه المهمة.
+3. **المحور العصبي** بينفّذ ببطاقة خطوات حيّة، وبيتحقق من النتيجة.
+
+*A nervous system connects thought to action, and the logo draws exactly that: five dendrites take in your text, voice, images, files and open projects; the cell body (the orchestrator) plans and routes the task; the axon carries it out and checks the result.*
+
+## License · الرخصة
+
+**Nerve Source-Available License**: مجاني للاستخدام غير التجاري، ومو رخصة مفتوحة المصدر (OSI). الشروط كاملة بملف [LICENSE](LICENSE).
+*Free for non-commercial use. This is **not** an OSI open-source license; see [LICENSE](LICENSE) for the full terms.*
