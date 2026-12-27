@@ -15,6 +15,7 @@
 # Nerve
 
 **جهازك العصبي الرقمي: استوديو ذكاء اصطناعي كامل على ويندوز وأوبونتو، للدردشة والتصميم والبرمجة وبناء المشاريع.**
+
 *Your digital nervous system: a desktop AI studio for Windows and Ubuntu, for chat, design, code and full projects.*
 
 [![License: Source-Available](https://img.shields.io/badge/license-Source--Available-D84A32.svg)](LICENSE)
@@ -29,9 +30,11 @@
 ## ⚡ التحميل · Download
 
 **ويندوز** — نزّل `Nerve-<version>-setup.exe` من [صفحة الإصدارات](https://github.com/tareknahas85-star/Nerve/releases/latest) وشغّلو.
+
 ***Windows** — download `Nerve-<version>-setup.exe` from the [releases page](https://github.com/tareknahas85-star/Nerve/releases/latest) and run it.*
 
 **أوبونتو / لينكس** — أمر واحد بالتيرمينال، وبيفحص بصمة SHA-256 لحالو:
+
 ***Ubuntu / Linux** — one command, with an automatic SHA-256 check:*
 
 ```bash
@@ -53,6 +56,7 @@ chmod +x Nerve-*-linux.AppImage
 </details>
 
 ملفات التنصيب مو موقّعة بشهادة مدفوعة، فقارن البصمة مع `SHA256SUMS.txt` المرفق بكل إصدار.
+
 *The installers are not code-signed, so check them against the `SHA256SUMS.txt` attached to every release (`sha256sum -c SHA256SUMS.txt`).*
 
 ---
@@ -129,4 +133,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License · الرخصة
 
 **Nerve Source-Available License**: مجاني للاستخدام غير التجاري، ومو رخصة مفتوحة المصدر (OSI). الشروط كاملة بملف [LICENSE](LICENSE).
+
 *Free for non-commercial use. This is **not** an OSI open-source license; see [LICENSE](LICENSE) for the full terms.*
