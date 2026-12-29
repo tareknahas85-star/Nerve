@@ -29,9 +29,9 @@
 | **الإضافات وربط الحسابات**<br>**Plugins and accounts** | **الحسابات والإعدادات**<br>**Accounts and settings** |
 | ![Nerve: Plugins and accounts](docs/screenshots/plugins.png) | ![Nerve: Accounts and settings](docs/screenshots/settings.png) |
 
-<sub>لقطات حقيقية من Nerve 1.6.20 بأول تشغيل، بلا حسابات مربوطة.</sub>
+<sub>لقطات حقيقية من Nerve 1.6.21 بأول تشغيل، بلا حسابات مربوطة.</sub>
 
-<sub>Real screenshots of Nerve 1.6.20 on a fresh profile, with no accounts connected.</sub>
+<sub>Real screenshots of Nerve 1.6.21 on a fresh profile, with no accounts connected.</sub>
 
 </div>
 
