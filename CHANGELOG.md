@@ -1,5 +1,10 @@
 # سجل التغييرات / Changelog
 
+## 1.6.21
+
+- **أيقونة جديدة لـ Nerve** بالبرنامج والواجهة، وصارت غير أيقونة Alto. باقي الميزات ما تغيّرت.
+- **New Nerve icon** in the app and the interface, now different from Alto's. Nothing else changed.
+
 ## 1.6.20
 
 - **إبقاء مهام البرمجة والمشاريع على محركات التنفيذ الفعلية + تصعيد تلقائي عند رفض الأدوات**:
