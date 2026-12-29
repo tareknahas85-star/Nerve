@@ -68,7 +68,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
         title={tr('عن Nerve', 'About Nerve')}
         className={`flex items-center gap-2.5 rounded-2xl text-start transition hover:bg-surface2 ${collapsed ? 'h-10 w-10 justify-center p-1' : 'min-w-0 flex-1 px-2 py-1.5'}`}
       >
-        <img src={appIcon} alt="Nerve" className="h-9 w-9 shrink-0 rounded-2xl shadow-card" />
+        <img src={appIcon} alt="Nerve" className="h-9 w-9 shrink-0 rounded-[27%] shadow-card" />
         {!collapsed && (
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5">
@@ -84,7 +84,7 @@ function AboutBadge({ onSetup, collapsed }: { onSetup: () => void; collapsed?: b
           <div className="w-[410px] max-w-[92vw] rounded-card border border-outline bg-surface p-5 shadow-card" onClick={(e) => e.stopPropagation()}>
             <img src={nerveBanner} alt="Nerve" className="mb-4 w-full rounded-2xl border border-outline object-cover shadow-card" />
             <div className="mb-3 flex items-start gap-3">
-              <img src={appIcon} alt="Nerve" className="h-12 w-12 rounded-2xl shadow-card" />
+              <img src={appIcon} alt="Nerve" className="h-12 w-12 rounded-[27%] shadow-card" />
               <div className="flex-1">
                 <div className="text-lg font-bold">Nerve</div>
                 <div className="text-xs text-muted" dir="ltr">
